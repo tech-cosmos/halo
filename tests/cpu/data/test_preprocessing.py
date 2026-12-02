@@ -208,6 +208,40 @@ def test_never_matching_template_raises_at_preprocessing_time():
         tokenize_dataset(dataset, tokenizer, config)
 
 
+@pytest.mark.parametrize(("pack_sequences", "append_eos"), [(False, True), (True, True), (False, False)])
+def test_text_mode_ids_match_one_tokenizer_call_per_document(pack_sequences, append_eos):
+    """Batched encoding emits, in order, what one tokenizer call per document returns, cut and closed as the config
+    says, across map batches and workers, with empty and non-string documents dropped."""
+    tokenizer = load_cached_tokenizer(QWEN3_0_6B)
+    words = "Tokenizers merge bytes  across\twhitespace, digits 12345, émoji 🙂 and\n\nnewlines differently. "
+    texts = [(words * (1 + i % 7))[i % 11 : 5 + 13 * i % 500] for i in range(2100)]
+    texts[3], texts[1500] = "", None
+    config = PreprocessingConfig(
+        model_name_or_path=QWEN3_0_6B,
+        mode="text",
+        max_length=64,
+        pack_sequences=pack_sequences,
+        append_eos=append_eos,
+        num_proc=2,
+    )
+
+    dataset = Dataset.from_dict({"text": texts, "index": list(range(len(texts)))})
+
+    tokenized = tokenize_dataset(dataset, tokenizer, config)
+
+    expected = []
+    for text in texts:
+        if not text:
+            continue
+        ids = tokenizer(text, add_special_tokens=False)["input_ids"]
+        if not pack_sequences:
+            ids = ids[: config.max_length - append_eos]
+        expected.append(ids + [tokenizer.eos_token_id] * append_eos)
+    assert any(len(ids) > config.max_length for ids in expected) == pack_sequences
+    assert tokenized["input_ids"] == expected
+    assert tokenized["attention_mask"] == [[1] * len(ids) for ids in expected]
+
+
 @pytest.mark.parametrize("knob", ["min_pixels", "max_pixels"])
 def test_a_pixel_bound_needs_the_vlm_bake(knob):
     with pytest.raises(ValueError, match=rf"{knob}.*is_vlm=False"):
