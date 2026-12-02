@@ -85,7 +85,9 @@ def test_row_bytes_sum_nested_values_and_skip_nulls():
     )
     np.testing.assert_array_equal(_row_data_bytes(messages), [2 + 4, 0, 4 + 4 + 0 + 4, 0])
     np.testing.assert_array_equal(_row_data_bytes(messages.slice(2)), [12, 0])
-    np.testing.assert_array_equal(_row_data_bytes(pa.array([[1, 2, 3], [4]], type=pa.list_(pa.int64()))), [24, 8])
+    tokens = pa.array([[1, 2, 3], None, [4]], type=pa.list_(pa.int32()))
+    np.testing.assert_array_equal(_row_data_bytes(tokens), [12, 0, 4])
+    np.testing.assert_array_equal(_row_data_bytes(tokens.slice(1)), [0, 4])
 
 
 if __name__ == "__main__":

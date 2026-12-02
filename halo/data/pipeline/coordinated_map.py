@@ -186,6 +186,10 @@ def _row_data_bytes(array: pa.Array) -> np.ndarray:
         for is_type in (pa.types.is_string, pa.types.is_large_string, pa.types.is_binary, pa.types.is_large_binary)
     ):
         return pc.binary_length(array).fill_null(0).to_numpy(zero_copy_only=False).astype(np.float64)
+    if (pa.types.is_list(kind) or pa.types.is_large_list(kind)) and pa.types.is_primitive(kind.value_type):
+        # Read off the offsets: a token column holds a value per token.
+        lengths = pc.list_value_length(array).fill_null(0).to_numpy(zero_copy_only=False)
+        return lengths * (kind.value_type.bit_width / 8)
     if pa.types.is_list(kind) or pa.types.is_large_list(kind):
         parents = pc.list_parent_indices(array).to_numpy(zero_copy_only=False)
         return np.bincount(parents, weights=_row_data_bytes(pc.list_flatten(array)), minlength=len(array))
