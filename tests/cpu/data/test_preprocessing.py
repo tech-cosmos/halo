@@ -243,6 +243,14 @@ def test_text_mode_ids_match_one_tokenizer_call_per_document(pack_sequences, app
     assert tokenized["attention_mask"] == [[1] * len(ids) for ids in expected]
 
 
+def test_text_mode_refuses_a_missing_text_field_before_the_map():
+    config = PreprocessingConfig(model_name_or_path=QWEN3_0_6B, mode="text", text_field="body", max_length=64)
+    dataset = Dataset.from_dict({"text": ["a document"]})
+
+    with pytest.raises(ValueError, match=r"text_field='body'.*columns: \['text'\].*Point text_field"):
+        tokenize_dataset(dataset, load_cached_tokenizer(QWEN3_0_6B), config)
+
+
 @pytest.mark.parametrize("knob", ["min_pixels", "max_pixels"])
 def test_a_pixel_bound_needs_the_vlm_bake(knob):
     with pytest.raises(ValueError, match=rf"{knob}.*is_vlm=False"):

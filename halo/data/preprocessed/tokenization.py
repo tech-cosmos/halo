@@ -239,6 +239,11 @@ def tokenize_dataset(
     tokenizer = resolve_tokenizer_backend(tokenizer, config.tokenizer_backend)
     if config.mode != "text" and eos_token_ids is None:
         eos_token_ids = resolve_label_eos_token_ids(config, tokenizer)
+    if config.mode == "text" and config.text_field not in dataset.column_names:
+        raise ValueError(
+            f"text_field='{config.text_field}' names no column of the {split_name} split (columns: "
+            f"{dataset.column_names}). Point text_field at an existing column."
+        )
 
     logger.info(f"Tokenizing {split_name} split ({len(dataset)} examples)...")
     map_fn, map_kwargs = _tokenizing_map(config, tokenizer, eos_token_ids)
