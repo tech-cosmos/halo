@@ -208,10 +208,11 @@ def test_never_matching_template_raises_at_preprocessing_time():
         tokenize_dataset(dataset, tokenizer, config)
 
 
+@pytest.mark.parametrize("num_proc", [1, 2])
 @pytest.mark.parametrize(("pack_sequences", "append_eos"), [(False, True), (True, True), (False, False)])
-def test_text_mode_ids_match_one_tokenizer_call_per_document(pack_sequences, append_eos):
+def test_text_mode_ids_match_one_tokenizer_call_per_document(pack_sequences, append_eos, num_proc):
     """Batched encoding emits, in order, what one tokenizer call per document returns, cut and closed as the config
-    says, across map batches and workers, with empty and non-string documents dropped."""
+    says, across map batches, in process and in workers, with empty and non-string documents dropped."""
     tokenizer = load_cached_tokenizer(QWEN3_0_6B)
     words = "Tokenizers merge bytes  across\twhitespace, digits 12345, émoji 🙂 and\n\nnewlines differently. "
     texts = [(words * (1 + i % 7))[i % 11 : 5 + 13 * i % 500] for i in range(2100)]
@@ -222,7 +223,7 @@ def test_text_mode_ids_match_one_tokenizer_call_per_document(pack_sequences, app
         max_length=64,
         pack_sequences=pack_sequences,
         append_eos=append_eos,
-        num_proc=2,
+        num_proc=num_proc,
     )
 
     dataset = Dataset.from_dict({"text": texts, "index": list(range(len(texts)))})
