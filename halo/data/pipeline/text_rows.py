@@ -4,7 +4,7 @@ import functools
 from collections.abc import Callable
 from typing import Any
 
-from transformers import PreTrainedTokenizer
+from transformers import PreTrainedTokenizer, PreTrainedTokenizerFast
 
 from halo.data.chat_render import (
     render_chat_template,
@@ -152,31 +152,60 @@ def build_chat_row_processor(
     return process_row
 
 
-def build_text_row_processor(
+def _encodes_through_backend(tokenizer: PreTrainedTokenizer) -> bool:
+    """Whether ``tokenizer``'s call is the stock fast one, so its backend's ``encode_batch_fast`` returns the same ids.
+    ``type()``, not ``isinstance()``: a backend proxy (gigatoken) reports the class it wraps."""
+    cls = type(tokenizer)
+    return (
+        issubclass(cls, PreTrainedTokenizerFast)
+        and cls.__call__ is PreTrainedTokenizerFast.__call__
+        and cls._encode_plus is PreTrainedTokenizerFast._encode_plus
+    )
+
+
+def build_text_batch_processor(
     tokenizer: PreTrainedTokenizer,
     max_length: int,
-    text_field: str = "text",
     append_eos: bool = True,
     truncate: bool = True,
-) -> Callable[[dict[str, Any]], dict[str, Any]]:
-    """Row map for raw-text (pretraining) documents: a trailing EOS per document so packing keeps boundaries, the typed
-    rejection row for empty text. ``truncate=False`` when packing leaves the overflow to the strategy (``bfd_split``
-    keeps it, ``bfd`` drops it)."""
+) -> Callable[[list[Any]], dict[str, list[list[int]]]]:
+    """Batched map over a raw-text (pretraining) column, its one input column: a trailing EOS per document so packing
+    keeps boundaries, the typed rejection row for empty text. A batch is one tokenizer call; a stock fast tokenizer
+    encodes it in one backend call that skips the offsets and tokens the map never reads. ``truncate=False`` when
+    packing leaves the overflow to the strategy (``bfd_split`` keeps it, ``bfd`` drops it)."""
     eos_id = tokenizer.eos_token_id
+    add_eos = append_eos and eos_id is not None
+    # Reserve the last slot for EOS before appending, so an at/over-max_length doc keeps its EOS.
+    cap = max_length - 1 if add_eos else max_length
+    rejected = build_rejection_row()
+    through_backend = _encodes_through_backend(tokenizer)
 
-    def process_row(row: dict[str, Any]) -> dict[str, Any]:
-        text = row.get(text_field)
-        if not isinstance(text, str) or not text:
-            return build_rejection_row()
-        ids = tokenizer(text, add_special_tokens=False, truncation=False)["input_ids"]
-        add_eos = append_eos and eos_id is not None
-        # Reserve the last slot for EOS before appending, so an at/over-max_length doc keeps its EOS.
-        if truncate:
-            cap = max_length - 1 if add_eos else max_length
-            if len(ids) > cap:
+    def process_batch(texts: list[Any]) -> dict[str, list[list[int]]]:
+        kept = [i for i, text in enumerate(texts) if isinstance(text, str) and text]
+        documents = [texts[i] for i in kept]
+        backend = tokenizer.backend_tokenizer if through_backend else None
+        if not documents:  # not every tokenizer takes an empty batch
+            encoded = []
+        # The call clears a truncation or padding the backend was loaded with, and syncs ``split_special_tokens`` set
+        # since load; a direct encode would run the backend as it stands.
+        elif (
+            backend is None
+            or backend.truncation is not None
+            or backend.padding is not None
+            or backend.encode_special_tokens != tokenizer.split_special_tokens
+        ):
+            encoded = tokenizer(documents, add_special_tokens=False, truncation=False)["input_ids"]
+        else:
+            encoded = [encoding.ids for encoding in backend.encode_batch_fast(documents, add_special_tokens=False)]
+        input_ids = [rejected["input_ids"]] * len(texts)
+        attention_mask = [rejected["attention_mask"]] * len(texts)
+        for i, ids in zip(kept, encoded, strict=True):
+            if truncate and len(ids) > cap:
                 ids = ids[:cap]
-        if add_eos:
-            ids = ids + [eos_id]
-        return {"input_ids": ids, "attention_mask": [1] * len(ids)}
+            if add_eos:
+                ids = ids + [eos_id]
+            input_ids[i] = ids
+            attention_mask[i] = [1] * len(ids)
+        return {"input_ids": input_ids, "attention_mask": attention_mask}
 
-    return process_row
+    return process_batch

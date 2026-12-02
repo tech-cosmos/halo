@@ -11,6 +11,7 @@ from datasets import Dataset, load_from_disk
 from huggingface_hub.errors import EntryNotFoundError
 
 from halo.data.chat_render import resolve_final_turn_closers
+from halo.data.pipeline.text_rows import build_text_batch_processor
 from halo.data.preprocessed import metadata as mod
 from halo.data.preprocessed.metadata import (
     _RENDER_CHECKED_FIELDS,
@@ -206,6 +207,75 @@ def test_never_matching_template_raises_at_preprocessing_time():
 
     with pytest.raises(ValueError, match="ignore index"):
         tokenize_dataset(dataset, tokenizer, config)
+
+
+@pytest.mark.parametrize("num_proc", [1, 2])
+@pytest.mark.parametrize(("pack_sequences", "append_eos"), [(False, True), (True, True), (False, False)])
+def test_text_mode_ids_match_one_tokenizer_call_per_document(pack_sequences, append_eos, num_proc):
+    """Batched encoding emits, in order, what one tokenizer call per document returns, cut and closed as the config
+    says, across map batches, in process and in workers, with empty and non-string documents dropped."""
+    tokenizer = load_cached_tokenizer(QWEN3_0_6B)
+    words = "Tokenizers merge bytes  across\twhitespace, digits 12345, émoji 🙂 and\n\nnewlines differently. "
+    texts = [(words * (1 + i % 7))[i % 11 : 5 + 13 * i % 500] for i in range(2100)]
+    texts[3], texts[1500] = "", None
+    config = PreprocessingConfig(
+        model_name_or_path=QWEN3_0_6B,
+        mode="text",
+        max_length=64,
+        pack_sequences=pack_sequences,
+        append_eos=append_eos,
+        num_proc=num_proc,
+    )
+
+    dataset = Dataset.from_dict({"text": texts, "index": list(range(len(texts)))})
+
+    tokenized = tokenize_dataset(dataset, tokenizer, config)
+
+    expected = []
+    for text in texts:
+        if not text:
+            continue
+        ids = tokenizer(text, add_special_tokens=False)["input_ids"]
+        if not pack_sequences:
+            ids = ids[: config.max_length - append_eos]
+        expected.append(ids + [tokenizer.eos_token_id] * append_eos)
+    assert any(len(ids) > config.max_length for ids in expected) == pack_sequences
+    assert tokenized["input_ids"] == expected
+    assert tokenized["attention_mask"] == [[1] * len(ids) for ids in expected]
+
+
+@pytest.mark.parametrize("backend_drift", [None, "truncation", "split_special_tokens"])
+def test_a_stock_fast_tokenizer_encodes_text_through_its_backend_with_the_call_ids(backend_drift):
+    """The text batch skips the tokenizer call on a stock fast tokenizer and keeps its ids, special-token text
+    included; a backend the call would reset (a loaded truncation, ``split_special_tokens`` set after load) keeps
+    the call."""
+    tokenizer = load_cached_tokenizer(QWEN3_0_6B)
+    texts = ["Plain prose, digits 12345 and émoji 🙂.", f"a {tokenizer.eos_token} inside\n\n text", "x" * 40]
+    tokenizer.split_special_tokens = backend_drift == "split_special_tokens"
+    # The call syncs the backend's encode_special_tokens to the attribute.
+    expected = [ids + [tokenizer.eos_token_id] for ids in tokenizer(texts, add_special_tokens=False)["input_ids"]]
+    calls = []
+    stock_encode_plus = tokenizer._encode_plus
+    tokenizer._encode_plus = lambda *args, **kwargs: calls.append(args) or stock_encode_plus(*args, **kwargs)
+    if backend_drift == "truncation":
+        tokenizer.backend_tokenizer.enable_truncation(4)
+    if backend_drift == "split_special_tokens":
+        assert tokenizer.eos_token_id not in expected[1][:-1]
+        tokenizer.backend_tokenizer.encode_special_tokens = False  # the attribute flipped after the last call
+
+    batch = build_text_batch_processor(tokenizer, max_length=1 << 20)(texts)
+
+    assert batch["input_ids"] == expected
+    assert batch["attention_mask"] == [[1] * len(ids) for ids in expected]
+    assert len(calls) == (backend_drift is not None)
+
+
+def test_text_mode_refuses_a_missing_text_field_before_the_map():
+    config = PreprocessingConfig(model_name_or_path=QWEN3_0_6B, mode="text", text_field="body", max_length=64)
+    dataset = Dataset.from_dict({"text": ["a document"]})
+
+    with pytest.raises(ValueError, match=r"text_field='body'.*columns: \['text'\].*Point text_field"):
+        tokenize_dataset(dataset, load_cached_tokenizer(QWEN3_0_6B), config)
 
 
 @pytest.mark.parametrize("knob", ["min_pixels", "max_pixels"])
