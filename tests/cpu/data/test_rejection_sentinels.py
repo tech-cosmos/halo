@@ -9,7 +9,12 @@ from datasets import Dataset
 
 from halo.configs.grpo_online import OnlineGRPOScriptArguments
 from halo.data.pipeline.coordinated_map import coordinated_map_and_filter
-from halo.data.pipeline.rejected_rows import blank_conversation, build_rejection_row, is_valid_example
+from halo.data.pipeline.rejected_rows import (
+    blank_conversation,
+    build_rejection_row,
+    is_valid_example,
+    valid_token_rows,
+)
 from halo.data.pipeline.text_rows import build_chat_row_processor
 from halo.data.preprocessed.metadata import PreprocessingConfig
 from halo.data.preprocessed.tokenization import tokenize_dataset, tokenize_vlm_dataset
@@ -101,6 +106,40 @@ def test_is_valid_example_predicate():
     # Non-sequence filter fields (prompt-style maps) are judged by content alone.
     assert is_valid_example({"prompt": "hello", "answer": "42"}, filter_field="prompt")
     assert not is_valid_example({"prompt": None, "answer": None}, filter_field="prompt")
+
+
+_TOKEN_ROWS = [
+    {"input_ids": [1, 2], "attention_mask": [1, 1]},
+    {"input_ids": [0], "attention_mask": [0]},
+    {"input_ids": [1, 2, 0], "attention_mask": [1, 1, 0]},
+    {"input_ids": None, "attention_mask": None},
+    {"input_ids": [], "attention_mask": []},
+    {"input_ids": [5], "attention_mask": None},
+    {"input_ids": [5, 6], "attention_mask": [0, 0]},
+    {"input_ids": [5, 6], "attention_mask": [0, 3]},
+    {"input_ids": [5], "attention_mask": [None]},
+    {"input_ids": [None], "attention_mask": [1]},
+]
+
+
+@pytest.mark.parametrize("list_type", [pa.list_, pa.large_list])
+def test_valid_token_rows_matches_is_valid_example(list_type):
+    """The vectorized filter keeps exactly the rows the row predicate keeps, over a sliced, many-chunk table."""
+    ids_type = list_type(pa.int64())
+    schema = pa.schema({"input_ids": ids_type, "attention_mask": list_type(pa.int8())})
+    rows = [*_TOKEN_ROWS, *_TOKEN_ROWS]
+    chunks = [pa.Table.from_pylist(rows[i : i + 3], schema=schema) for i in range(0, len(rows), 3)]
+    table = pa.concat_tables(chunks).slice(1)
+    expected = [is_valid_example(row) for row in table.to_pylist()]
+    assert valid_token_rows(table).tolist() == expected
+    assert True in expected and False in expected
+    without_mask = table.drop_columns(["attention_mask"])
+    assert valid_token_rows(without_mask).tolist() == [is_valid_example(row) for row in without_mask.to_pylist()]
+
+
+def test_valid_token_rows_refuses_a_non_token_column():
+    with pytest.raises(TypeError, match="not a list of integer ids"):
+        valid_token_rows(pa.table({"input_ids": ["a", "b"]}))
 
 
 def test_is_valid_example_blank_string_and_conversation_sentinels():
