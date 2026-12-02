@@ -40,6 +40,7 @@ def _rows_without_rank(mapped: Dataset) -> pa.Table:
 def test_worker_shards_hold_equal_bytes_and_the_single_process_rows():
     dataset = Dataset.from_dict({"text": _TEXTS})
     pooled = _map(dataset, _WORKERS)
+    assert type(pooled) is Dataset  # the view reaches no caller: its shard bounds would follow the result
     bytes_per_rank = np.bincount(pooled["rank"], weights=pooled["length"], minlength=_WORKERS)
     heaviest_row = max(len(text) for text in _TEXTS)
     assert bytes_per_rank.max() - bytes_per_rank.min() <= heaviest_row, bytes_per_rank
