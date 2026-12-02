@@ -74,6 +74,14 @@ def test_every_split_of_a_dataset_dict_is_balanced_and_an_empty_one_maps():
     assert len(pooled["test"]) == 0
 
 
+def test_one_heavy_row_still_leaves_every_worker_a_row():
+    """Its bytes alone pass every equal-bytes cut, which would hand all but the last worker no row."""
+    texts = ["h" * 1000] + ["l"] * 7
+    pooled = _map(Dataset.from_dict({"text": texts}), _WORKERS)
+    assert np.bincount(pooled["rank"], minlength=_WORKERS).min() >= 1
+    assert _rows_without_rank(pooled) == _rows_without_rank(_map(Dataset.from_dict({"text": texts}), 1))
+
+
 def test_row_bytes_sum_nested_values_and_skip_nulls():
     messages = pa.array(
         [

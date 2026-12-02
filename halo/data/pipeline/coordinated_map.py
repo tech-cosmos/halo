@@ -221,13 +221,14 @@ class _ByteBalancedShards(Dataset):
 
     def shard(self, num_shards: int, index: int, contiguous: bool = True, **select_kwargs) -> Dataset:
         total = self._cumulative_bytes[-1]
-        if not contiguous or not total or not 0 <= index < num_shards:
+        if not contiguous or not total or not 0 <= index < num_shards <= len(self):
             return super().shard(num_shards, index, contiguous, **select_kwargs)
-        start, end = (
-            len(self) if cut == num_shards else int(np.searchsorted(self._cumulative_bytes, total * cut / num_shards))
-            for cut in (index, index + 1)
-        )
-        return self.select(range(start, end), **select_kwargs)
+        cuts = np.searchsorted(self._cumulative_bytes, total * np.arange(num_shards + 1) / num_shards)
+        cuts[-1] = len(self)
+        # At least one row per shard: datasets hands an empty shard back unmapped, in its input's columns.
+        steps = np.arange(num_shards + 1)
+        bounds = np.minimum(np.maximum.accumulate(cuts - steps), len(self) - num_shards) + steps
+        return self.select(range(int(bounds[index]), int(bounds[index + 1])), **select_kwargs)
 
 
 def _with_byte_balanced_shards(dataset: Dataset | DatasetDict) -> Dataset | DatasetDict:
