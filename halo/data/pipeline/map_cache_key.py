@@ -331,10 +331,8 @@ def map_cache_file_name(
     op_kwargs_fp = kwargs_fingerprint(op_kwargs)
     extras_fp = kwargs_fingerprint(cache_key_extras or {})
     ds_fingerprint = dataset_identity_key(dataset)
-    # A multi-worker map shards at equal data bytes: a cache that equal-row shards left partly written never resumes.
-    shards = "_byte-balanced-shards" if operation == "map" else ""
     cache_key = (
-        f"{operation}{shards}_{desc or 'default'}_{func_id}_{closure_fp}_{fn_kwargs_fp}_{op_kwargs_fp}"
+        f"{operation}_{desc or 'default'}_{func_id}_{closure_fp}_{fn_kwargs_fp}_{op_kwargs_fp}"
         f"_{extras_fp}_{ds_fingerprint}_{_RENDER_LIBRARY_VERSIONS}"
     )
     return f"cache-{hashlib.md5(cache_key.encode()).hexdigest()}.arrow"
