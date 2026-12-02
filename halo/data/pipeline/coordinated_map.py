@@ -178,6 +178,61 @@ class _PickledOnceCallable:
         return _load_map_callable, (self._payload, self._cache_key)
 
 
+def _row_data_bytes(array: pa.Array) -> np.ndarray:
+    """Each row's bytes of string, binary and fixed-width values, those in nested lists and structs included."""
+    kind = array.type
+    if any(
+        is_type(kind)
+        for is_type in (pa.types.is_string, pa.types.is_large_string, pa.types.is_binary, pa.types.is_large_binary)
+    ):
+        return pc.binary_length(array).fill_null(0).to_numpy(zero_copy_only=False).astype(np.float64)
+    if pa.types.is_list(kind) or pa.types.is_large_list(kind):
+        parents = pc.list_parent_indices(array).to_numpy(zero_copy_only=False)
+        return np.bincount(parents, weights=_row_data_bytes(pc.list_flatten(array)), minlength=len(array))
+    if pa.types.is_struct(kind):
+        return sum((_row_data_bytes(field) for field in array.flatten()), np.zeros(len(array)))
+    if pa.types.is_primitive(kind):
+        return np.full(len(array), kind.bit_width / 8)
+    return np.zeros(len(array))
+
+
+class _ByteBalancedShards(Dataset):
+    """A dataset whose contiguous shards hold about equal data bytes rather than equal rows, read by ``datasets``'
+    multi-worker map, which cuts its worker shards with ``shard``: a map's cost follows its rows' bytes, and on equal
+    rows of uneven documents the heaviest share sets the time. Shares the dataset's tables, format and fingerprint."""
+
+    def __init__(self, dataset: Dataset):
+        self.__dict__.update(dataset.__dict__)
+        table = dataset.data
+        row_bytes = sum(
+            (
+                np.concatenate([_row_data_bytes(chunk) for chunk in table.column(name).chunks] or [np.zeros(0)])
+                for name in table.column_names
+            ),
+            np.zeros(table.num_rows),
+        )
+        if dataset._indices is not None:
+            row_bytes = row_bytes[dataset._indices.column(0).to_numpy()]
+        self._cumulative_bytes = np.cumsum(row_bytes)
+
+    def shard(self, num_shards: int, index: int, contiguous: bool = True, **select_kwargs) -> Dataset:
+        total = self._cumulative_bytes[-1]
+        if not contiguous or not total or not 0 <= index < num_shards:
+            return super().shard(num_shards, index, contiguous, **select_kwargs)
+        start, end = (
+            len(self) if cut == num_shards else int(np.searchsorted(self._cumulative_bytes, total * cut / num_shards))
+            for cut in (index, index + 1)
+        )
+        return self.select(range(start, end), **select_kwargs)
+
+
+def _with_byte_balanced_shards(dataset: Dataset | DatasetDict) -> Dataset | DatasetDict:
+    """An empty split stays as it is: ``datasets`` hands an empty input back as the map's result."""
+    if isinstance(dataset, DatasetDict):
+        return DatasetDict({name: _with_byte_balanced_shards(split) for name, split in dataset.items()})
+    return _ByteBalancedShards(dataset) if len(dataset) else dataset
+
+
 def _remove_columns_by_split(
     dataset: DatasetDict, remove_columns: str | list[str] | None
 ) -> dict[str, list[str]] | None:
@@ -241,11 +296,12 @@ def _cached_map_or_filter(
     if _maps_in_workers(num_proc) and not inspect.iscoroutinefunction(fn):
         fn = _PickledOnceCallable(fn, op_kwargs.pop("fn_kwargs", None), cache_file_name)
 
-    run_operation = getattr(dataset, operation)
+    source = _with_byte_balanced_shards(dataset) if operation == "map" and _maps_in_workers(num_proc) else dataset
+    run_operation = getattr(source, operation)
     if operation == "map" and isinstance(dataset, DatasetDict):
         by_split = _remove_columns_by_split(dataset, op_kwargs.get("remove_columns"))
         if by_split is not None:
-            run_operation = functools.partial(_map_with_columns_by_split, dataset)
+            run_operation = functools.partial(_map_with_columns_by_split, source)
             op_kwargs = {**op_kwargs, "remove_columns": by_split}
 
     return coordinated_dataset_operation(
