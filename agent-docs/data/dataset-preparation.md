@@ -271,8 +271,8 @@ copies, plus the baked dataset for an S3 or Hub output. The directory is named a
 output first removes the copies a killed bake left there. Completion-only labels are stored at the integer
 width of `input_ids` (`int32`).
 
-A map's callable is pickled once per map, not per worker task (`_PickledOnceCallable`,
-`halo/data/pipeline/coordinated_map.py`), so a 190-worker bake of `HuggingFaceH4/ultrachat_200k` takes 69 s as chat
+A map's callable is pickled at most once per map, not per worker task, and not at all under the fork start
+method, whose workers inherit it (`_PickledOnceCallable`, `halo/data/pipeline/coordinated_map.py`), so a 190-worker bake of `HuggingFaceH4/ultrachat_200k` takes 69 s as chat
 rows and 50 s as packed text.
 
 The pack runs on the `--num_proc` workers too. TRL packs each 1000-row batch on its own, so every worker

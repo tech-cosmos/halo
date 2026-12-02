@@ -48,6 +48,14 @@ def _scaled(batch, indices, state):
     return {"y": [x * state.scale + i for x, i in zip(batch["x"], indices, strict=True)]}
 
 
+def _times(batch, factor):
+    return {"y": [x * factor for x in batch["x"]]}
+
+
+def _plus(batch, factor):
+    return {"y": [x + factor for x in batch["x"]]}
+
+
 def _divisible(row, state):
     return row["x"] % state.scale == 0
 
@@ -187,6 +195,27 @@ def test_the_cache_name_enters_the_fingerprint_datasets_takes():
     assert mapped[0]._fingerprint != mapped[1]._fingerprint
     copied = [result.map(_copied) for result in mapped]
     assert copied[0].cache_files != copied[1].cache_files
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ((_times, {"factor": 3}), (_times, {"factor": 5})),
+        ((_times, {"factor": 3}), (_plus, {"factor": 3})),
+    ],
+    ids=["fn-kwargs", "callable"],
+)
+def test_a_forked_map_fingerprints_what_its_callable_computes(monkeypatch, first, second):
+    """Under fork the reduction ``datasets`` hashes carries only the cache name, so that name alone must tell two
+    callables or two ``fn_kwargs`` apart."""
+    monkeypatch.setattr(multiprocess, "get_start_method", lambda: "fork")
+    mapped = [
+        coordinated_map(_ROWS, fn, desc="forked", num_proc=_WORKERS, batched=True, fn_kwargs=fn_kwargs)
+        for fn, fn_kwargs in (first, second)
+    ]
+    assert mapped[0]["y"] != mapped[1]["y"]
+    assert getattr(mapped[0], CACHE_KEY_ATTR) != getattr(mapped[1], CACHE_KEY_ATTR)
+    assert mapped[0]._fingerprint != mapped[1]._fingerprint
 
 
 def _scale_on_rank(rank: int, out_dir: str, per_node: bool) -> None:
