@@ -186,8 +186,14 @@ def build_text_batch_processor(
         backend = tokenizer.backend_tokenizer if through_backend else None
         if not documents:  # not every tokenizer takes an empty batch
             encoded = []
-        # The call clears a truncation or padding the backend was loaded with; a direct encode would apply it.
-        elif backend is None or backend.truncation is not None or backend.padding is not None:
+        # The call clears a truncation or padding the backend was loaded with, and syncs ``split_special_tokens`` set
+        # since load; a direct encode would run the backend as it stands.
+        elif (
+            backend is None
+            or backend.truncation is not None
+            or backend.padding is not None
+            or backend.encode_special_tokens != tokenizer.split_special_tokens
+        ):
             encoded = tokenizer(documents, add_special_tokens=False, truncation=False)["input_ids"]
         else:
             encoded = [encoding.ids for encoding in backend.encode_batch_fast(documents, add_special_tokens=False)]

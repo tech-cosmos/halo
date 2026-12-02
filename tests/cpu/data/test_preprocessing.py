@@ -244,24 +244,30 @@ def test_text_mode_ids_match_one_tokenizer_call_per_document(pack_sequences, app
     assert tokenized["attention_mask"] == [[1] * len(ids) for ids in expected]
 
 
-@pytest.mark.parametrize("backend_truncation", [False, True])
-def test_a_stock_fast_tokenizer_encodes_text_through_its_backend_with_the_call_ids(backend_truncation):
+@pytest.mark.parametrize("backend_drift", [None, "truncation", "split_special_tokens"])
+def test_a_stock_fast_tokenizer_encodes_text_through_its_backend_with_the_call_ids(backend_drift):
     """The text batch skips the tokenizer call on a stock fast tokenizer and keeps its ids, special-token text
-    included; a backend loaded with truncation, which the call would clear, keeps the call."""
+    included; a backend the call would reset (a loaded truncation, ``split_special_tokens`` set after load) keeps
+    the call."""
     tokenizer = load_cached_tokenizer(QWEN3_0_6B)
     texts = ["Plain prose, digits 12345 and émoji 🙂.", f"a {tokenizer.eos_token} inside\n\n text", "x" * 40]
+    tokenizer.split_special_tokens = backend_drift == "split_special_tokens"
+    # The call syncs the backend's encode_special_tokens to the attribute.
     expected = [ids + [tokenizer.eos_token_id] for ids in tokenizer(texts, add_special_tokens=False)["input_ids"]]
     calls = []
     stock_encode_plus = tokenizer._encode_plus
     tokenizer._encode_plus = lambda *args, **kwargs: calls.append(args) or stock_encode_plus(*args, **kwargs)
-    if backend_truncation:
+    if backend_drift == "truncation":
         tokenizer.backend_tokenizer.enable_truncation(4)
+    if backend_drift == "split_special_tokens":
+        assert tokenizer.eos_token_id not in expected[1][:-1]
+        tokenizer.backend_tokenizer.encode_special_tokens = False  # the attribute flipped after the last call
 
     batch = build_text_batch_processor(tokenizer, max_length=1 << 20)(texts)
 
     assert batch["input_ids"] == expected
     assert batch["attention_mask"] == [[1] * len(ids) for ids in expected]
-    assert len(calls) == backend_truncation
+    assert len(calls) == (backend_drift is not None)
 
 
 def test_text_mode_refuses_a_missing_text_field_before_the_map():
