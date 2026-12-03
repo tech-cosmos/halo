@@ -1,5 +1,6 @@
 """Specs are deterministic per (split, seed), keep held-out families and canvases out of train, and serialize."""
 
+import hashlib
 import json
 import re
 
@@ -35,6 +36,22 @@ def test_eval_covers_every_family_and_the_held_out_canvas():
     assert {s["family"] for s in specs} == set(FAMILIES)
     assert any(tuple(s["canvas"]) in HELD_OUT_CANVASES for s in specs)
     assert all(s["held_out"] for s in specs if s["family"] in HELD_OUT_FAMILIES)
+
+
+def test_no_train_canvas_is_a_held_canvas_turned_either_way():
+    """A held canvas on its side is not unseen: training on 400x250 would void the 250x400 cell."""
+    held = {c for w, h in HELD_OUT_CANVASES for c in ((w, h), (h, w))}
+    assert not held & set(TRAIN_CANVASES + TRAIN_ONLY_CANVASES)
+    assert not held & {tuple(build_spec("train", seed)["canvas"]) for seed in range(400)}
+
+
+def test_reported_and_dev_eval_sets_are_the_ones_scored_so_far():
+    """Sets 0-3 and 7-9 hash to their digest at 6fe5c8ad: a generator change that moves one voids stored answers."""
+    digest = hashlib.sha256()
+    for n in (0, 1, 2, 3, 7, 8, 9):
+        for spec in eval_specs(n, 25):
+            digest.update(json.dumps([spec["id"], spec["prompt"], spec["constraints"], spec["gold_svg"]]).encode())
+    assert digest.hexdigest() == "c14245a2ddaa793592347ab168555442641979d68ef56f76b5e813a808a85b30"
 
 
 def test_a_held_out_family_is_refused_in_train():
