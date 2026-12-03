@@ -17,6 +17,7 @@ import time
 from pathlib import Path
 
 from general_tasks import AREA_SIZES, MAX_NEW_TOKENS, SOURCES, build_items, score
+from sample import MODEL, REVISION
 from textgen import ChatGenerator
 
 BOOTSTRAP_RESAMPLES = 4000
@@ -89,8 +90,9 @@ def _run(args: argparse.Namespace) -> int:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     items = build_items(args.areas, args.limit)
-    generator = ChatGenerator(args.model, args.adapter, revision=args.revision)
-    header = {"model": args.model, "revision": args.revision, "sources": SOURCES, "limit": args.limit}
+    revision = args.revision or (REVISION if args.model == MODEL else None)
+    generator = ChatGenerator(args.model, args.adapter, revision=revision)
+    header = {"model": args.model, "revision": revision, "sources": SOURCES, "limit": args.limit}
     with generator.base_only():
         base = header | {"adapter": None} | _score_side(generator, items, args.batch_size, "base")
     (out / "base.json").write_text(json.dumps(base, indent=1))
@@ -110,8 +112,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     run = commands.add_parser("run", help="score the base (and an adapter) on the fixed set")
-    run.add_argument("--model", default="Qwen/Qwen3-4B-Instruct-2507")
-    run.add_argument("--revision", default="cdbee75f17c01a7cc42f958dc650907174af0554")
+    run.add_argument("--model", default=MODEL)
+    run.add_argument("--revision", help="hub revision of --model; defaults to the pin of the training config")
     run.add_argument("--adapter", help="PEFT adapter directory; without it only the base is scored")
     run.add_argument("--out", required=True, help="directory for base.json and adapter.json")
     run.add_argument("--areas", nargs="+", default=list(AREA_SIZES), choices=list(AREA_SIZES))
