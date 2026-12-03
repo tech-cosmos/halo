@@ -78,6 +78,7 @@ def main():
     parser.add_argument("--split", choices=SPLITS, default="eval")
     parser.add_argument("--families", default=None, help="comma list; default every family of the split")
     parser.add_argument("--per-family", type=int, default=25)
+    parser.add_argument("--counts", default=None, help="family=n,... specs per family; replaces the two options above")
     parser.add_argument("--first-seed", type=int, default=0)
     parser.add_argument("--samples", type=int, default=8)
     parser.add_argument("--temperature", type=float, default=1.0)
@@ -88,7 +89,10 @@ def main():
     args = parser.parse_args()
 
     families = args.families.split(",") if args.families else (FAMILIES if args.split == "eval" else TRAIN_FAMILIES)
-    specs = build_specs(args.split, families, args.per_family, args.first_seed)
+    counts = dict.fromkeys(families, args.per_family)
+    if args.counts:
+        counts = {family: int(n) for family, n in (item.split("=") for item in args.counts.split(","))}
+    specs = [spec for family, n in counts.items() for spec in build_specs(args.split, [family], n, args.first_seed)]
     start = time.time()
     generator = ChatGenerator(
         args.model, args.adapter, revision=args.revision or (REVISION if args.model == MODEL else None)

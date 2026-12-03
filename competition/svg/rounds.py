@@ -34,6 +34,7 @@ WARMUP_CONFIG = REPO / "examples/sft/qwen3/qwen3-4b-svg-warmup-lora.yaml"
 GROUPS_PER_STEP = 16  # groups' worth of rows per optimizer step: the config's batch x accumulation = this x --samples
 RUN_SEED_STRIDE = 1_000_000  # train-spec seeds of runs --seed N and N + 1 never meet
 WARMUP_SEED_OFFSET = 500_000  # warm-up specs start here within a run's stride; round specs stay below it
+HARD_MIX_FLOOR = 0.25  # under --hard-mix a family keeps this share of an even split at least, so it stays measured
 DOT_SIDE = 10  # px, the golds' smallest side: an answer's area shape below it is a dot
 
 
@@ -75,12 +76,17 @@ def read_jsonl(path):
         return [json.loads(line) for line in f]
 
 
+def is_varied(row):
+    """True when a sampled group's rewards are not all equal: the only groups GRPO can learn from."""
+    return len({a["reward"] for a in row["completions"]}) > 1
+
+
 def training_groups(rows, steps, rng, eval_index=None):
     """Pick `steps` x GROUPS_PER_STEP groups whose rewards are not all equal, as few full steps as there are.
 
     A spec that `eval_index` (an OverlapIndex of eval specs) matches exactly or nearly is never trained on.
     """
-    varied = [r for r in rows if len({a["reward"] for a in r["completions"]}) > 1]
+    varied = [r for r in rows if is_varied(r)]
     if eval_index is not None:
         varied = [r for r in varied if eval_index.match(r) not in ("exact", "near")]
     rng.shuffle(varied)
@@ -94,6 +100,20 @@ def warmup_rows(specs, eval_index):
         for s in specs
         if eval_index.match(s) not in ("exact", "near")
     ]
+
+
+def hard_mix_counts(sampled, total):
+    """Split `total` specs over TRAIN_FAMILIES in proportion to each family's share of varied groups among its specs
+    in `sampled` (the previous round): a family the model passes 8 of 8 or fails alike yields no GRPO signal."""
+    yields = {}
+    for family in TRAIN_FAMILIES:
+        mine = [r for r in sampled if r["family"] == family]
+        yields[family] = sum(map(is_varied, mine)) / len(mine) if mine else 1.0
+    weight = sum(yields.values())
+    if not weight:
+        return dict.fromkeys(TRAIN_FAMILIES, total // len(TRAIN_FAMILIES))
+    floor = math.ceil(HARD_MIX_FLOOR * total / len(TRAIN_FAMILIES))
+    return {family: max(floor, round(total * y / weight)) for family, y in yields.items()}
 
 
 def offline_row(row):
@@ -307,6 +327,11 @@ def build_parser():
     parser.add_argument("--steps-per-round", type=int, default=20, help="GRPO steps; sizes every round's sampling")
     parser.add_argument("--samples", type=int, default=8, help="answers per spec, the GRPO group size")
     parser.add_argument("--oversample", type=float, default=1.5, help="specs sampled per group trained")
+    parser.add_argument(
+        "--hard-mix",
+        action="store_true",
+        help="from round 1, draw each family's specs in proportion to its share of varied groups the round before",
+    )
     parser.add_argument("--max-new-tokens", type=int, default=1024)
     parser.add_argument("--sample-batch-size", type=int, default=16)
     parser.add_argument("--dev-seed", type=int, default=3, help="eval.py seed that decides stopping and the model")
@@ -362,8 +387,10 @@ def main(argv=None):
     args.out.mkdir(parents=True, exist_ok=True)
     rng = random.Random(args.seed)
     per_family = -(-round(args.steps_per_round * GROUPS_PER_STEP * args.oversample) // len(TRAIN_FAMILIES))
-    if args.rounds * per_family * len(FAMILIES) > WARMUP_SEED_OFFSET:
-        raise ValueError(f"{args.rounds} rounds of {per_family} specs per family reach the warm-up seeds")
+    total = per_family * len(TRAIN_FAMILIES)
+    round_stride = (total if args.hard_mix else per_family) * len(FAMILIES)  # a hard-mixed family may take every spec
+    if args.rounds * round_stride > WARMUP_SEED_OFFSET:
+        raise ValueError(f"{args.rounds} rounds of {total} specs reach the warm-up seeds")
     train_dir = args.out / "train"
     log = args.out / "rounds.jsonl"
     log.write_text("")  # rebuilt in full: a resumed run recomputes every record from its stages' outputs
@@ -386,14 +413,17 @@ def main(argv=None):
             cmd = [sys.executable, str(REPO / "scripts/after_training/merge_peft_adapters.py")]
             cmd += ["--adapter_dir", str(chosen[1]), "--output_dir", str(policy), "--base_revision", REVISION]
             cached_stage(args.resume, "merge", cmd, warm / "merge.log")
-    adapter, steps_done, first_distinct = None, 0, None
+    adapter, steps_done, first_distinct, sampled = None, 0, None, None
     for r in range(args.rounds):
         start = time.time()
         here = args.out / f"round-{r}"
         here.mkdir(exist_ok=True)
-        first_seed = args.seed * RUN_SEED_STRIDE + r * per_family * len(FAMILIES)
+        first_seed = args.seed * RUN_SEED_STRIDE + r * round_stride
         cmd = [sys.executable, str(HERE / "sample.py"), "--model", str(policy), "--split", "train"]
         cmd += ["--per-family", str(per_family), "--first-seed", str(first_seed), "--samples", str(args.samples)]
+        counts = hard_mix_counts(sampled, total) if args.hard_mix and sampled else None
+        if counts:
+            cmd += ["--counts", ",".join(f"{family}={n}" for family, n in counts.items())]
         cmd += ["--batch-size", str(args.sample_batch_size), "--max-new-tokens", str(args.max_new_tokens)]
         cmd += ["--seed", str(args.seed * 1000 + r), "--out", str(here / "samples")]
         if adapter is not None:
@@ -406,10 +436,12 @@ def main(argv=None):
         record = {
             "round": r,
             "kind": args.round_kind,
+            "family_counts": counts,
             **fields,
             "sampled_prompts": len(sampled),
             "eval_overlap_dropped": sum(eval_index.match(s) in ("exact", "near") for s in sampled),
-            "varied_groups": sum(len({a["reward"] for a in s["completions"]}) > 1 for s in sampled),
+            "varied_groups": sum(map(is_varied, sampled)),
+            "varied_by_family": {f: sum(is_varied(s) for s in sampled if s["family"] == f) for f in TRAIN_FAMILIES},
             "sample_reward": statistics.fmean(a["reward"] for s in sampled for a in s["completions"]),
             "distinct_share": distinct,
             **answer_sizes(sampled),

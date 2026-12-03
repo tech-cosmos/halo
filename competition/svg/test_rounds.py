@@ -13,8 +13,10 @@ from overlap import OverlapIndex
 from rounds import (
     DOT_SIDE,
     GROUPS_PER_STEP,
+    HARD_MIX_FLOOR,
     answer_sizes,
     distinct_share,
+    hard_mix_counts,
     offline_row,
     paired,
     pin_model,
@@ -125,6 +127,7 @@ class _FakeStages:
 
     def __init__(self, dev_pass):
         self.dev_pass, self.evals, self.sampled_seeds, self.configs, self.merged = dev_pass, [], [], [], []
+        self.counts = []
 
     def __call__(self, name, cmd, log):
         Path(log).write_text("")  # as run_stage opens it: the stage's directory must already exist
@@ -138,11 +141,18 @@ class _FakeStages:
             _write(Path(_flag(cmd, "--out")) / "eval_rows.jsonl", rows)
         elif script == "sample.py":
             per, first = int(_flag(cmd, "--per-family")), int(_flag(cmd, "--first-seed"))
-            specs = build_specs("train", TRAIN_FAMILIES, per, first)
+            counts = dict.fromkeys(TRAIN_FAMILIES, per)
+            if "--counts" in cmd:
+                counts = {f: int(n) for f, n in (item.split("=") for item in _flag(cmd, "--counts").split(","))}
+            self.counts.append(counts)
+            specs = [s for f, n in counts.items() for s in build_specs("train", [f], n, first)]
             self.sampled_seeds.append({s["seed"] for s in specs})
             self.configs.append(("sample", _flag(cmd, "--model")))
             answers = [{**a, "all_passed": a["reward"] == 1.0} for a in _answers([0.0, 1.0])]
-            rows = [{**_answered(s, 0.0, False), "completions": answers} for s in specs]
+            tied = _answers([1.0, 1.0], passed=True)  # only `count` is tied: 8 of 8 passed, nothing for GRPO
+            rows = [
+                {**_answered(s, 0.0, False), "completions": tied if s["family"] == "count" else answers} for s in specs
+            ]
             _write(Path(_flag(cmd, "--out")) / "samples.jsonl", rows)
         elif script in ("offline.py", "sft.py"):
             config = yaml.safe_load(Path(cmd[2]).read_text())
@@ -362,3 +372,34 @@ def test_runs_sharing_a_warmup_dir_train_and_merge_it_once(tmp_path, monkeypatch
     assert str(shared / "train" / "checkpoint-2") not in [m for m, _ in second.evals]
     with pytest.raises(ValueError, match="another warm-up"):
         rounds.main(["--out", str(tmp_path / "other"), *args, "--seed", "1"])
+
+
+def test_hard_mix_draws_families_by_their_share_of_varied_groups_with_a_floor():
+    varied, tied = [0.0, 0.5], [1.0, 1.0]
+    rows = [
+        {"family": f, "completions": _answers(varied if k < share else tied)}
+        for f, share in zip(TRAIN_FAMILIES, (4, 2, 2, 0, 0, 0), strict=True)
+        for k in range(4)
+    ]
+    counts = hard_mix_counts(rows, 120)
+    floor = -(-int(HARD_MIX_FLOOR * 120) // len(TRAIN_FAMILIES))
+    assert counts == {**dict.fromkeys(TRAIN_FAMILIES, floor), "count": 60, "absolute": 30, "relative": 30}
+    tied_rows = [{"family": f, "completions": _answers(tied)} for f in TRAIN_FAMILIES]
+    assert hard_mix_counts(tied_rows, 120) == dict.fromkeys(TRAIN_FAMILIES, 20)
+
+
+def test_hard_mix_rounds_resample_where_groups_varied_on_fresh_seeds(tmp_path, monkeypatch):
+    stages = _FakeStages(dev_pass={})
+    monkeypatch.setattr(rounds, "run_stage", stages)
+    args = ["--out", str(tmp_path), "--rounds", "3", "--steps-per-round", "1", "--eval-per-family", "2"]
+    rounds.main([*args, "--eval-sets", "--hard-mix"])
+    records = [json.loads(line) for line in (tmp_path / "rounds.jsonl").read_text().splitlines()]
+    per = stages.counts[0]["row"]
+    assert stages.counts[0] == dict.fromkeys(TRAIN_FAMILIES, per)  # round 0 has nothing to mix by
+    floor = -(-int(HARD_MIX_FLOOR * per * len(TRAIN_FAMILIES)) // len(TRAIN_FAMILIES))
+    mixed = {**dict.fromkeys(TRAIN_FAMILIES, round(per * len(TRAIN_FAMILIES) / 5)), "count": floor}
+    assert stages.counts[1] == stages.counts[2] == mixed  # `count` groups were all tied
+    assert records[1]["family_counts"] == mixed and records[0]["family_counts"] is None
+    assert records[0]["varied_by_family"] == {**dict.fromkeys(TRAIN_FAMILIES, per), "count": 0}
+    seeds = stages.sampled_seeds
+    assert not seeds[0] & seeds[1] and not seeds[1] & seeds[2] and not seeds[0] & seeds[2]
