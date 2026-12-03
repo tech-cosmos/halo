@@ -135,8 +135,11 @@ CHECKS = {
 
 
 def follows_all(text: str, instruction_ids: list[str], kwargs: list[dict]) -> bool:
-    """IFEval's strict prompt-level verdict: every instruction of the item holds for the response."""
-    return all(
+    """IFEval's strict prompt-level verdict: every instruction of the item holds for the response.
+
+    As in IFEval's own scorer, a blank response follows no instruction.
+    """
+    return bool(text.strip()) and all(
         CHECKS[iid](text, **{k: v for k, v in kw.items() if v is not None})
         for iid, kw in zip(instruction_ids, kwargs, strict=True)
     )

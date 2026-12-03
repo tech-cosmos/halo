@@ -91,7 +91,10 @@ def _openai_schema(node: Any) -> Any:
     """BFCL writes parameter types in Python words (dict, float, tuple); a chat template expects JSON Schema."""
     if isinstance(node, dict):
         renamed = {"dict": "object", "float": "number", "tuple": "array", "any": "string"}
-        return {k: renamed.get(v, v) if k == "type" else _openai_schema(v) for k, v in node.items()}
+        # A parameter may itself be named "type": only a string under "type" is a type word.
+        return {
+            k: renamed.get(v, v) if k == "type" and isinstance(v, str) else _openai_schema(v) for k, v in node.items()
+        }
     if isinstance(node, list):
         return [_openai_schema(v) for v in node]
     return node

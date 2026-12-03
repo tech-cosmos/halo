@@ -80,6 +80,11 @@ def test_bfcl_python_types_become_json_schema():
     }
 
 
+def test_a_parameter_named_type_keeps_its_schema():
+    schema = {"type": "dict", "properties": {"type": {"type": "string", "enum": ["a", "b"]}}}
+    assert _openai_schema(schema) == {"type": "object", "properties": {"type": {"type": "string", "enum": ["a", "b"]}}}
+
+
 @pytest.mark.parametrize(
     ("reply", "ids", "kwargs", "expected"),
     [
@@ -99,6 +104,7 @@ def test_bfcl_python_types_become_json_schema():
         ("first\n\nSecond word", ["length_constraints:nth_paragraph_first_word"],
          [{"num_paragraphs": 2, "nth_paragraph": 2, "first_word": "second"}], True),
         ("no comma, here", ["punctuation:no_comma", "detectable_format:title"], [{}, {}], False),
+        ("  \n", ["punctuation:no_comma"], [{}], False),
     ],
 )
 def test_ifeval_checks_follow_the_official_rules(reply, ids, kwargs, expected):
