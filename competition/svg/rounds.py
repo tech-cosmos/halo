@@ -5,7 +5,7 @@ and is merged, so the rounds and their KL anchor start from it. Each round sampl
 spec (sample.py), trains offline GRPO on groups whose rewards differ (--round-kind imitation: SFT on the specs' own
 passing answers, imitation.py), and scores the adapter on the dev set (eval.py), which only stops a collapse: the run
 reports its last model, the round count being fixed in advance. The reported eval sets are scored once, at the end,
-on the base and that model. Prints wall time per stage.
+on the base and that model; a probe lists none and reads dev alone. Prints wall time per stage.
 Run: python competition/svg/rounds.py --out <dir> --seed 0
 """
 
@@ -162,19 +162,21 @@ def round_data(kind, sampled, args, rng, eval_index):
     """Return (training rows, steps, record fields) of one round over its samples; specs matching eval never train.
 
     GRPO trains groups whose rewards differ; imitation trains one pass over the passing answers (gold for specs
-    with none), family-balanced, in full steps of the warm-up config's batch."""
+    with none unless --no-gold-for-misses), family-balanced, in full steps of the warm-up config's batch."""
     if kind == "grpo":
         groups = training_groups(sampled, args.steps_per_round, rng, eval_index)
         return (
             [offline_row(g) for g in groups],
             len(groups) // GROUPS_PER_STEP,
-            {"spec_seeds": [g["seed"] for g in groups]},
+            {"spec_seeds": [g["seed"] for g in groups], "train_rows": len(groups)},
         )
     kept = [r for r in sampled if eval_index.match(r) not in ("exact", "near")]
-    rows, counts = imitation_rows(kept)
+    rows, counts = imitation_rows(kept, gold_for_misses=args.gold_for_misses)
     rng.shuffle(rows)
     steps = len(rows) // rows_per_step(yaml.safe_load(WARMUP_CONFIG.read_text()))
-    return rows, steps, {"spec_seeds": [r["seed"] for r in kept], "imitation": counts}
+    golds = sum(c["golds"] for c in counts.values())
+    fields = {"spec_seeds": [r["seed"] for r in kept], "imitation": counts, "train_rows": len(rows), "golds": golds}
+    return rows, steps, fields
 
 
 def write_round_config(path, args, data, train_dir, max_steps, resume, model=MODEL, kind="grpo"):
@@ -283,7 +285,20 @@ def main(argv=None):
     parser.add_argument("--dev-seed", type=int, default=3, help="eval.py seed that decides stopping and the model")
     parser.add_argument("--eval-per-family", type=int, default=25)
     parser.add_argument(
-        "--eval-sets", type=int, nargs="+", default=[0, 1, 2], help="eval.py seeds reported at the end"
+        "--eval-sets", type=int, nargs="*", default=[0, 1, 2], help="eval.py seeds reported at the end; none: a probe"
+    )
+    parser.add_argument(
+        "--never-train-sets",
+        type=int,
+        nargs="*",
+        default=[0, 1, 2, 7, 8, 9],
+        help="eval.py seeds ever reported, kept out of training beside --eval-sets and --dev-seed",
+    )
+    parser.add_argument(
+        "--gold-for-misses",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="imitation rounds answer a spec with no passing sample by its gold SVG",
     )
     parser.add_argument("--min-distinct", type=float, default=0.5, help="stop below this share of round 0's")
     parser.add_argument("--warmup-steps", type=int, default=0, help="SFT steps on gold SVGs before round 0; 0 = none")
@@ -295,7 +310,7 @@ def main(argv=None):
         0 < s < args.warmup_steps for s in args.warmup_evals
     ):
         raise ValueError(f"--warmup-evals {args.warmup_evals}: increasing steps below --warmup-steps are expected")
-    if args.dev_seed in args.eval_sets:
+    if args.dev_seed in {*args.eval_sets, *args.never_train_sets}:
         raise ValueError(f"--dev-seed {args.dev_seed} is a reported eval set: choosing on it tunes on the test items")
     args.out.mkdir(parents=True, exist_ok=True)
     rng = random.Random(args.seed)
@@ -304,7 +319,7 @@ def main(argv=None):
         raise ValueError(f"{args.rounds} rounds of {per_family} specs per family reach the warm-up seeds")
     train_dir = args.out / "train"
     log = args.out / "rounds.jsonl"
-    sets = [*args.eval_sets, args.dev_seed]
+    sets = sorted({*args.eval_sets, *args.never_train_sets, args.dev_seed})
     eval_index = OverlapIndex([spec for n in sets for spec in eval_specs(n, args.eval_per_family)])
 
     base_rows, seconds = evaluate(args, MODEL, args.dev_seed, args.out / "eval-base")
@@ -379,15 +394,16 @@ def main(argv=None):
         )
         append_jsonl(log, record)
         held = record["vs_previous"]["held_out"]
-        brief = {k: record[k] for k in ("steps", "distinct_share", "median_tokens", "median_side", "eval", "vs_base")}
+        keys = ("steps", "train_rows", "golds", "distinct_share", "median_tokens", "median_side", "eval", "vs_base")
+        brief = {k: record[k] for k in keys if k in record}
         print(f"round {r} (dev): {json.dumps(brief)}", flush=True)  # noqa: T201
         print(f"round {r}: seconds {json.dumps(record['seconds'])}", flush=True)  # noqa: T201
         if held["reward"]["hi"] < 0 or held["pass"]["hi"] < 0:
             print(f"round {r}: STOP, dev held-out score fell, the previous model is reported: {held}", flush=True)  # noqa: T201
             break
         chosen, previous_rows = (f"round-{r}", adapter), rows
-    if chosen is None:
-        print("no model was trained: nothing to report", flush=True)  # noqa: T201
+    if chosen is None or not args.eval_sets:
+        print(f"no final eval: model {chosen}, eval sets {args.eval_sets}", flush=True)  # noqa: T201
         return
     record = final_eval(args, chosen, args.out / "final", rng)
     append_jsonl(log, record)

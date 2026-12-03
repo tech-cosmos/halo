@@ -1,5 +1,6 @@
 """The rounds driver trains only groups whose rewards differ, in full steps, and pairs eval rewards by spec."""
 
+import argparse
 import json
 import random
 from pathlib import Path
@@ -258,3 +259,39 @@ def test_imitation_rounds_train_sft_on_passing_answers_and_resume_one_adapter(tm
     records = [json.loads(line) for line in (tmp_path / "rounds.jsonl").read_text().splitlines()]
     assert [(r["round"], r.get("kind")) for r in records] == [(0, "imitation"), (1, "imitation"), ("final", None)]
     assert all(c["passing_specs"] == c["specs"] and c["golds"] == 0 for c in records[0]["imitation"].values())
+
+
+def test_the_no_gold_control_trains_only_passing_answers_and_counts_golds():
+    specs = build_specs("train", TRAIN_FAMILIES, 6, 0)  # half of each family's specs hold one pass
+    sampled = []
+    for i, spec in enumerate(specs):
+        miss, hit = _answers([0.0, 1.0])
+        sampled.append({**_answered(spec, 0.0, False), "completions": [miss, {**hit, "all_passed": i % 2 == 0}]})
+    golds = {s["gold_svg"] for s in specs}
+    for gold_for_misses, n_golds in ((True, len(specs) // 2), (False, 0)):
+        args = argparse.Namespace(gold_for_misses=gold_for_misses)
+        rows, steps, fields = rounds.round_data("imitation", sampled, args, random.Random(0), OverlapIndex([]))
+        answers = [r["messages"][1]["content"] for r in rows]
+        assert fields["golds"] == sum(a in golds for a in answers) == n_golds
+        assert answers.count("<svg>1.0</svg>") == len(specs) // 2 and "<svg>0.0</svg>" not in answers
+        assert fields["train_rows"] == len(rows) == len(specs) // 2 + n_golds and steps == len(rows) // 16
+
+
+def test_a_probe_with_no_reported_sets_scores_dev_only(tmp_path, monkeypatch):
+    stages = _FakeStages(dev_pass={})
+    monkeypatch.setattr(rounds, "run_stage", stages)
+    args = ["--out", str(tmp_path), "--rounds", "1", "--steps-per-round", "1", "--eval-per-family", "2"]
+    rounds.main(args + ["--eval-sets"])
+    assert {seed for _, seed in stages.evals} == {3}
+    records = [json.loads(line) for line in (tmp_path / "rounds.jsonl").read_text().splitlines()]
+    assert [r["round"] for r in records] == [0]
+
+
+def test_every_set_ever_reported_is_kept_out_of_training(tmp_path, monkeypatch):
+    indexed = []
+    monkeypatch.setattr(rounds, "eval_specs", lambda n, per: indexed.append(n) or eval_specs(n, per))
+    monkeypatch.setattr(rounds, "run_stage", _FakeStages(dev_pass={}))
+    rounds.main(["--out", str(tmp_path), "--rounds", "0", "--eval-per-family", "2", "--eval-sets", "4"])
+    assert sorted(indexed) == [0, 1, 2, 3, 4, 7, 8, 9]
+    with pytest.raises(ValueError, match="dev-seed"):
+        rounds.main(["--out", str(tmp_path), "--dev-seed", "7", "--eval-sets"])
