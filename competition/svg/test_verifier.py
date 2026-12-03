@@ -247,6 +247,29 @@ def test_separate_needs_two_shapes_to_pass():
     assert not next(c for c in details["constraints"] if c["type"] == "separate")["passed"]
 
 
+@pytest.mark.parametrize(
+    ("kind", "body", "apart"),
+    [
+        ("square", '<circle cx="100" cy="100" r="20"/><rect x="115" y="115" width="20" height="20"/>', True),
+        ("square", '<circle cx="100" cy="100" r="20"/><rect x="105" y="105" width="20" height="20"/>', False),
+        ("triangle", '<circle cx="100" cy="70" r="10"/><polygon points="120,60 100,100 140,100"/>', True),
+        ("triangle", '<circle cx="100" cy="70" r="10"/><polygon points="100,65 80,105 120,105"/>', False),
+    ],
+)
+def test_separate_reads_the_shapes_not_their_boxes(kind, body, apart):
+    """A shape beside the empty corner of a circle's or a triangle's box does not overlap it."""
+    spec = {
+        "canvas": [200, 200],
+        "groups": [
+            {"id": "g0", "kind": "circle", "colour": "black", "count": 1},
+            {"id": "g1", "kind": kind, "colour": "black", "count": 1},
+        ],
+        "constraints": [{"type": "separate", "groups": ["g0", "g1"]}],
+    }
+    _, details = score(spec, _svg(body))
+    assert next(c for c in details["constraints"] if c["type"] == "separate")["passed"] == apart
+
+
 def _flip_triangles(svg):
     def flip(match):
         points = [tuple(map(float, p.split(","))) for p in match.group(1).split()]

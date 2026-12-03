@@ -14,6 +14,7 @@ OCCLUDER_ALPHA = 0.5  # at or above this a filled shape hides what lies under it
 MIN_VISIBLE_SHARE = 0.25  # share of a shape's own pixels that must show on the canvas
 MIN_SIDE = 2.0
 SAMPLES_PER_SIDE = 16
+ELLIPSE_SIDES = 64  # an inscribed 64-gon falls short of its ellipse by 0.12% of the radius
 IOU_CELLS = 60  # gaming check resolution: cells along the shorter canvas side
 
 _SPEC_CLASS = {"circle": "circle", "square": "rect", "rectangle": "rect", "triangle": "triangle", "line": "line"}
@@ -241,12 +242,34 @@ def _inside(c, members, canvas):
     return max(b[0] - a[0], a[2] - b[2], b[1] - a[1], a[3] - b[3])
 
 
+def _outline(shape):
+    """The convex outline of a member shape: a triangle's corners, an ellipse as a fine polygon, else the box."""
+    if shape.kind == "triangle":
+        return shape.params["points"]
+    if shape.kind == "circle":
+        (cx, cy), rx, ry = shape.centre, shape.params["rx"], shape.params["ry"]
+        steps = [2 * math.pi * i / ELLIPSE_SIDES for i in range(ELLIPSE_SIDES)]
+        return [(cx + rx * math.cos(a), cy + ry * math.sin(a)) for a in steps]
+    x0, y0, x1, y1 = shape.bbox
+    return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+
+
 def _overlap_depth(s, t):
+    """How far two shapes interpenetrate (negative: the gap between them), by separating axes on their outlines,
+    so a shape beside a circle's or a triangle's empty box corner does not overlap it."""
     if all(u.kind == "circle" and u.params["rx"] == u.params["ry"] for u in (s, t)):
         return s.params["rx"] + t.params["rx"] - math.dist(s.centre, t.centre)
-    dx = min(s.bbox[2], t.bbox[2]) - max(s.bbox[0], t.bbox[0])
-    dy = min(s.bbox[3], t.bbox[3]) - max(s.bbox[1], t.bbox[1])
-    return min(dx, dy)
+    outlines = _outline(s), _outline(t)
+    depth = math.inf
+    for points in outlines:
+        for (x1, y1), (x2, y2) in zip(points, points[1:] + points[:1], strict=True):
+            length = math.hypot(x2 - x1, y2 - y1)
+            if length == 0:
+                continue
+            nx, ny = (y1 - y2) / length, (x2 - x1) / length
+            (a0, a1), (b0, b1) = ((min(p), max(p)) for p in ([x * nx + y * ny for x, y in o] for o in outlines))
+            depth = min(depth, min(a1, b1) - max(a0, b0))
+    return depth + s.params.get("outline", 0.0) + t.params.get("outline", 0.0)
 
 
 def _min_size(c, members, canvas):
