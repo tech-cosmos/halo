@@ -1,10 +1,13 @@
 """Seeded layout specs for the SVG task: each spec is a prompt, its checkable constraints and a gold SVG.
 
 A spec is built from a gold scene, so the gold answer meets every constraint by construction. The split decides
-which families and canvas sizes a spec may use: `train` never sees HELD_OUT_FAMILIES or HELD_OUT_CANVASES.
+which families and canvas sizes a spec may use: `train` never sees HELD_OUT_FAMILIES or HELD_OUT_CANVASES. Train
+specs are wider than eval ones (more canvases, row spacings and wordings of the same constraints), so the warm-up
+cannot learn a shortcut that only the eval's narrower draws reward; eval specs are drawn as before.
 """
 
 import random
+import re
 
 from svg_subset import PALETTE
 from verifier import score
@@ -14,6 +17,7 @@ HELD_OUT_FAMILIES = ("symmetry", "grid")
 FAMILIES = TRAIN_FAMILIES + HELD_OUT_FAMILIES
 TRAIN_CANVASES = ((200, 200), (300, 200), (300, 300), (400, 300), (400, 400))
 HELD_OUT_CANVASES = ((250, 400),)
+TRAIN_ONLY_CANVASES = ((250, 250), (350, 250), (350, 350), (400, 250))
 SPLITS = ("train", "eval")
 MAX_LAYOUT_TRIES = 500
 KINDS = ("circle", "square", "rectangle", "triangle")
@@ -27,6 +31,19 @@ INSTRUCTIONS = (
     "of a horizontal base."
 )
 _NUMBER_WORDS = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six"}
+WORDINGS = {  # each phrase's wordings; eval specs say the first, train specs any (canonical_task maps them back)
+    "centred": ("centred at ({x}, {y})", "with its centre at ({x}, {y})", "whose centre is ({x}, {y})"),
+    "apart": ("No two shapes may overlap", "No shape may overlap another", "Shapes must not overlap"),
+    "spaced": ("evenly spaced", "equally spaced"),
+    "ends": (
+        "the first centred at ({x0}, {y0}) and the last at ({x1}, {y1})",
+        "from a first centre at ({x0}, {y0}) to a last centre at ({x1}, {y1})",
+        "the two end shapes centred at ({x0}, {y0}) and ({x1}, {y1})",
+    ),
+    "on_top": ("is drawn on top of it", "is drawn over it"),
+    "left_of": ("draw {a} entirely to the left of {b}.", "draw {b} entirely to the right of {a}."),
+    "above": ("draw {a} entirely above {b}.", "draw {b} entirely below {a}."),
+}
 
 
 def build_spec(split, seed, family=None):
@@ -34,14 +51,14 @@ def build_spec(split, seed, family=None):
     if split not in SPLITS:
         raise ValueError(f"split must be one of {SPLITS}, got {split!r}")
     families = TRAIN_FAMILIES if split == "train" else FAMILIES
-    canvases = TRAIN_CANVASES if split == "train" else TRAIN_CANVASES + HELD_OUT_CANVASES
+    canvases = TRAIN_CANVASES + (TRAIN_ONLY_CANVASES if split == "train" else HELD_OUT_CANVASES)
     if family is not None and family not in families:
         raise ValueError(f"family {family!r} is not in the {split} split")
     rng = random.Random(f"svg-spec:{split}:{seed}")
     family = family or rng.choice(families)
     canvas = rng.choice(canvases)
     for _ in range(MAX_LAYOUT_TRIES):  # a layout that does not fit is drawn again from the same stream
-        scene = _Scene(rng, canvas)
+        scene = _Scene(rng, canvas, wide=split == "train")
         if _BUILDERS[family](scene):
             spec = scene.spec(split, seed, family)
             reward, details = score(spec, spec["gold_svg"])
@@ -70,8 +87,8 @@ def eval_specs(seed, per_family):
 class _Scene:
     """Gold objects (in drawing order), their groups, constraints and spec sentences."""
 
-    def __init__(self, rng, canvas):
-        self.rng, self.canvas = rng, canvas
+    def __init__(self, rng, canvas, wide):
+        self.rng, self.canvas, self.wide = rng, canvas, wide
         self.groups, self.objects, self.constraints, self.sentences = [], [], [], []
         self._used = set()
 
@@ -94,6 +111,11 @@ class _Scene:
             h = 10 * max(1, round(w * self.rng.choice((0.4, 0.5, 2.0, 2.5)) / 10))
             return (w, h) if abs(w - h) >= max(10, 0.3 * max(w, h)) else (w, 2 * w)
         return (w, 10 * max(1, round(w * self.rng.choice((0.8, 1.0, 1.2)) / 10)))
+
+    def say(self, phrase, **values):
+        """`phrase` in one of its WORDINGS at random in a wide (train) scene, else in the first, drawing nothing."""
+        wordings = WORDINGS[phrase]
+        return (self.rng.choice(wordings) if self.wide else wordings[0]).format(**values)
 
     def lattice(self, low, high):
         """A multiple of 5 in [low, high], or None when there is none."""
@@ -193,6 +215,25 @@ def _at_constraint(group, points):
     return {"type": "at", "group": group["id"], "points": [list(p) for p in points]}
 
 
+def _pattern(wording):
+    """A regex matching `wording` with every {field} captured (numbers as digits, phrases up to a full stop)."""
+    parts = re.split(r"\{(\w+)\}", wording)
+    return "".join(
+        re.escape(part) if i % 2 == 0 else (rf"(?P<{part}>\d+)" if part[0] in "xy" else rf"(?P<{part}>[^.]+?)")
+        for i, part in enumerate(parts)
+    )
+
+
+_CANONICAL = [(re.compile(_pattern(other)), wordings[0]) for wordings in WORDINGS.values() for other in wordings[1:]]
+
+
+def canonical_task(text):
+    """`text` with every train-only wording replaced by the eval's first wording of the same phrase."""
+    for pattern, first in _CANONICAL:
+        text = pattern.sub(lambda m, first=first: first.format(**m.groupdict()), text)
+    return text
+
+
 def _build_count(scene):
     """Two or three groups of one to four shapes each, no two overlapping, every side at least a tenth of the
     canvas (a stated floor, so the inventory cannot be met by dots)."""
@@ -208,8 +249,9 @@ def _build_count(scene):
                 return False
             scene.place(group, centre)
     phrases = [f"{_NUMBER_WORDS[g['count']]} {_noun(g, g['count'] > 1)}" for g in groups]
+    apart = scene.say("apart")
     scene.sentences.append(
-        f"draw {', '.join(phrases[:-1])} and {phrases[-1]}. No two shapes may overlap, and every shape is at least "
+        f"draw {', '.join(phrases[:-1])} and {phrases[-1]}. {apart}, and every shape is at least "
         f"{smallest} wide and {smallest} tall."
     )
     ids = [g["id"] for g in groups]
@@ -226,7 +268,7 @@ def _build_absolute(scene):
         if centre is None:
             return False
         scene.place(group, centre)
-        phrases.append(f"{_sized(group)} centred at ({centre[0]}, {centre[1]})")
+        phrases.append(f"{_sized(group)} {scene.say('centred', x=centre[0], y=centre[1])}")
         scene.constraints += [_size_constraint(group), _at_constraint(group, [centre])]
     scene.sentences.append(f"draw {' and '.join(phrases)}.")
     return True
@@ -257,8 +299,7 @@ def _build_relative(scene):
             return False
         scene.place(first, a)
         scene.place(second, b)
-        words = "entirely to the left of" if relation == "left_of" else "entirely above"
-        scene.sentences.append(f"draw {_sized(first)} {words} {_sized(second)}.")
+        scene.sentences.append(scene.say(relation, a=_sized(first), b=_sized(second)))
         scene.constraints.append({"type": relation, "a": first["id"], "b": second["id"]})
         pair = (first, second)
     scene.constraints += [_size_constraint(g) for g in pair]
@@ -284,7 +325,11 @@ def _row(scene, group, horizontal):
     """Place `group` evenly spaced along a row (or column) clear of placed objects; return the end centres or None."""
     count, size = group["count"], group["size"]
     along, across = (0, 1) if horizontal else (1, 0)
-    gap = scene.lattice(size[along] + 10, size[along] + 30)
+    gap = (
+        scene.lattice(size[along] + 5, size[along] + 80)
+        if scene.wide
+        else scene.lattice(size[along] + 10, size[along] + 30)
+    )
     span = gap * (count - 1)
     start = scene.lattice(size[along] / 2 + 10, scene.canvas[along] - span - size[along] / 2 - 10)
     line = scene.lattice(size[across] / 2 + 10, scene.canvas[across] - size[across] / 2 - 10)
@@ -311,10 +356,8 @@ def _build_row(scene):
         return False
     (x0, y0), (x1, y1) = ends
     shape = "horizontal row" if horizontal else "vertical column"
-    scene.sentences.append(
-        f"draw {_sized(group)} in a {shape}, evenly spaced, the first centred at ({x0}, {y0}) "
-        f"and the last at ({x1}, {y1})."
-    )
+    spaced, ends = scene.say("spaced"), scene.say("ends", x0=x0, y0=y0, x1=x1, y1=y1)
+    scene.sentences.append(f"draw {_sized(group)} in a {shape}, {spaced}, {ends}.")
     scene.constraints += [
         _size_constraint(group),
         {"type": "aligned", "groups": [group["id"]], "axis": "y" if horizontal else "x"},
@@ -338,8 +381,9 @@ def _build_z_order(scene):
     scene.place(bottom, a)
     scene.place(top, b)
     scene.sentences.append(
-        f"draw {_sized(bottom)} centred at ({a[0]}, {a[1]}) and {_sized(top)} centred at ({b[0]}, {b[1]}). "
-        f"The {_noun(top)} overlaps the {_noun(bottom)} and is drawn on top of it."
+        f"draw {_sized(bottom)} {scene.say('centred', x=a[0], y=a[1])} and "
+        f"{_sized(top)} {scene.say('centred', x=b[0], y=b[1])}. "
+        f"The {_noun(top)} overlaps the {_noun(bottom)} and {scene.say('on_top')}."
     )
     scene.constraints += [
         _size_constraint(bottom),

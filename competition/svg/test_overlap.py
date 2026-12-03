@@ -26,3 +26,14 @@ def test_match_grades_exact_near_and_structure():
 def test_eval_sets_share_no_spec():
     first, second = eval_specs(0, 5), eval_specs(1, 5)
     assert not {s["prompt"] for s in first} & {s["prompt"] for s in second}
+
+
+def test_a_reworded_spec_matches_exactly():
+    """A train-only wording of an eval spec (the relation told the other way round) is still its duplicate."""
+    spec = next(s for s in eval_specs(0, 25) if "entirely to the left of" in s["prompt"])
+    task, rest = spec["prompt"].split("\n", 1)
+    reworded = re.sub(
+        r"draw ([^.]+?) entirely to the left of ([^.]+?)\.", r"draw \2 entirely to the right of \1.", task
+    )
+    assert reworded != task
+    assert OverlapIndex([spec]).match({**spec, "prompt": f"{reworded}\n{rest}"}) == "exact"

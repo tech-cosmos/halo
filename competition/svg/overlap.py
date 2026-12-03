@@ -1,7 +1,8 @@
 """Exact and near-duplicate overlap between training specs and eval specs.
 
-Two specs are near duplicates when their task sentences match once every number is masked (same canvas, shapes,
-colours, counts and relations) and each stated number differs by at most NEAR_TOLERANCES verifier tolerances.
+Two specs are near duplicates when their task sentences, in the eval's wording (`canonical_task`), match once every
+number is masked (same canvas, shapes, colours, counts and relations) and each stated number differs by at most
+NEAR_TOLERANCES verifier tolerances.
 `OverlapIndex` lets a training-data builder drop such specs; run this file to report the overlap.
 Run: python competition/svg/overlap.py --train-seeds 20000 --eval-sets 0 1 2 --fresh-sets 7 8 9
 """
@@ -11,7 +12,7 @@ import re
 import sys
 from collections import Counter
 
-from generator import FAMILIES, build_spec, eval_specs
+from generator import FAMILIES, build_spec, canonical_task, eval_specs
 from verifier import tolerance
 
 NEAR_TOLERANCES = 2
@@ -19,7 +20,7 @@ _NUMBER = re.compile(r"\d+")
 
 
 def _task(spec):
-    return spec["prompt"].split("\n", 1)[0]
+    return canonical_task(spec["prompt"].split("\n", 1)[0])
 
 
 def _signature(spec):

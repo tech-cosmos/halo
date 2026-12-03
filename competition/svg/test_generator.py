@@ -9,7 +9,11 @@ from generator import (
     HELD_OUT_FAMILIES,
     TRAIN_CANVASES,
     TRAIN_FAMILIES,
+    TRAIN_ONLY_CANVASES,
+    WORDINGS,
     build_spec,
+    canonical_task,
+    eval_specs,
 )
 from verifier import score
 
@@ -54,7 +58,7 @@ def test_every_family_and_canvas_has_a_gold_meeting_every_constraint():
     """The eval's ceiling and the SFT warm-up data: each gold passes all constraints with no stray."""
     built = set()
     for split, families, canvases in (
-        ("train", TRAIN_FAMILIES, TRAIN_CANVASES),
+        ("train", TRAIN_FAMILIES, TRAIN_CANVASES + TRAIN_ONLY_CANVASES),
         ("eval", FAMILIES, TRAIN_CANVASES + HELD_OUT_CANVASES),
     ):
         for family in families:
@@ -80,3 +84,39 @@ def test_the_prompt_states_every_convention_the_verifier_grades():
             if c["type"] == "min_size":
                 assert f"every shape is at least {c['value']} wide and {c['value']} tall" in spec["prompt"]
         assert ("min_size" in types) == (spec["family"] == "count")
+
+
+def _row_steps(split, seeds):
+    """(step between centres minus the shape's size along the row) of every row spec built from `seeds`."""
+    steps = []
+    for seed in seeds:
+        spec = build_spec(split, seed, "row")
+        at = next(c for c in spec["constraints"] if c["type"] == "at")
+        size = next(c for c in spec["constraints"] if c["type"] == "size")
+        along = 0 if at["points"][0][1] == at["points"][1][1] else 1
+        count = spec["groups"][0]["count"]
+        steps.append((at["points"][1][along] - at["points"][0][along]) / (count - 1) - (size["w"], size["h"])[along])
+    return steps
+
+
+def test_train_rows_space_wider_than_eval_rows():
+    """The eval's rows step by size + 10 to 30; a warm-up row that always did would teach that shortcut."""
+    assert all(10 <= gap <= 30 for gap in _row_steps("eval", range(200)))
+    train = _row_steps("train", range(200))
+    assert any(gap < 10 for gap in train) and sum(gap > 30 for gap in train) > len(train) / 3
+
+
+def test_eval_says_first_wordings_and_train_maps_back_to_them():
+    """Eval prompts are their own canonical text; train draws every other wording, and a train prompt's canonical
+    text keeps its numbers and holds none of them."""
+    for spec in eval_specs(0, 25):
+        assert canonical_task(spec["prompt"]) == spec["prompt"]
+    marks = {max(re.split(r"\{\w+\}", w), key=len) for wordings in WORDINGS.values() for w in wordings[1:]}
+    drawn = set()
+    for seed in range(600):
+        task = build_spec("train", seed)["prompt"].split("\n")[0]
+        canonical = canonical_task(task)
+        assert sorted(re.findall(r"\d+", canonical)) == sorted(re.findall(r"\d+", task)), task
+        assert not [mark for mark in marks if mark in canonical], canonical
+        drawn |= {mark for mark in marks if mark in task}
+    assert drawn == marks
