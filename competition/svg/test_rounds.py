@@ -25,8 +25,8 @@ def test_tied_groups_are_dropped_and_only_full_steps_are_kept():
 def test_specs_matching_eval_are_never_trained():
     specs = [build_spec("train", s) for s in range(2 * GROUPS_PER_STEP)]
     rows = [{**_row(s["seed"], [0.0, 0.5]), "prompt": s["prompt"], "canvas": s["canvas"]} for s in specs]
-    held = OverlapIndex(specs[:3])
-    groups = training_groups(rows, steps=2, rng=random.Random(0), held=held)
+    eval_index = OverlapIndex(specs[:3])
+    groups = training_groups(rows, steps=2, rng=random.Random(0), eval_index=eval_index)
     assert len(groups) == GROUPS_PER_STEP  # 29 unmatched groups make one full step
     assert not {g["seed"] for g in groups} & {s["seed"] for s in specs[:3]}
 

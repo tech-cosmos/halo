@@ -52,14 +52,14 @@ def read_jsonl(path):
         return [json.loads(line) for line in f]
 
 
-def training_groups(rows, steps, rng, held=None):
+def training_groups(rows, steps, rng, eval_index=None):
     """Pick `steps` x GROUPS_PER_STEP groups whose rewards are not all equal, as few full steps as there are.
 
-    A spec that `held` (an OverlapIndex of eval specs) matches exactly or nearly is never trained on.
+    A spec that `eval_index` (an OverlapIndex of eval specs) matches exactly or nearly is never trained on.
     """
     varied = [r for r in rows if len({a["reward"] for a in r["completions"]}) > 1]
-    if held is not None:
-        varied = [r for r in varied if held.match(r) not in ("exact", "near")]
+    if eval_index is not None:
+        varied = [r for r in varied if eval_index.match(r) not in ("exact", "near")]
     rng.shuffle(varied)
     return varied[: min(steps, len(varied) // GROUPS_PER_STEP) * GROUPS_PER_STEP]
 
@@ -145,7 +145,7 @@ def main():
     train_dir = args.out / "train"
     log = args.out / "rounds.jsonl"
     sets = sorted({*args.eval_sets, args.eval_seed})
-    held = OverlapIndex([spec for n in sets for spec in eval_specs(n, args.eval_per_family)])
+    eval_index = OverlapIndex([spec for n in sets for spec in eval_specs(n, args.eval_per_family)])
 
     base_eval = args.out / "eval-base"
     base_rows, seconds = evaluate(args, MODEL, base_eval)
@@ -166,13 +166,13 @@ def main():
         sampled = read_jsonl(here / "samples" / "samples.jsonl")
         distinct = distinct_share(sampled)
         first_distinct = first_distinct or distinct
-        groups = training_groups(sampled, args.steps_per_round, rng, held)
+        groups = training_groups(sampled, args.steps_per_round, rng, eval_index)
         steps = len(groups) // GROUPS_PER_STEP
         record = {
             "round": r,
             "spec_seeds": [g["seed"] for g in groups],
             "sampled_prompts": len(sampled),
-            "eval_overlap_dropped": sum(held.match(s) in ("exact", "near") for s in sampled),
+            "eval_overlap_dropped": sum(eval_index.match(s) in ("exact", "near") for s in sampled),
             "varied_groups": sum(len({a["reward"] for a in s["completions"]}) > 1 for s in sampled),
             "sample_reward": statistics.fmean(a["reward"] for s in sampled for a in s["completions"]),
             "distinct_share": distinct,
