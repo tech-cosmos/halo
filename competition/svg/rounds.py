@@ -21,6 +21,7 @@ import yaml
 from generator import FAMILIES, TRAIN_FAMILIES, build_specs, eval_specs
 from overlap import OverlapIndex
 from sample import MODEL, REVISION
+from svg_subset import parse_answer
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
@@ -29,6 +30,7 @@ WARMUP_CONFIG = REPO / "examples/sft/qwen3/qwen3-4b-svg-warmup-lora.yaml"
 GROUPS_PER_STEP = 16  # groups' worth of rows per optimizer step: the config's batch x accumulation = this x --samples
 RUN_SEED_STRIDE = 1_000_000  # train-spec seeds of runs --seed N and N + 1 never meet
 WARMUP_SEED_OFFSET = 500_000  # warm-up specs start here within a run's stride; round specs stay below it
+DOT_SIDE = 10  # px, the golds' smallest side: an answer's area shape below it is a dot
 
 
 def run_stage(name, cmd, log):
@@ -87,6 +89,24 @@ def offline_row(row):
 def distinct_share(rows):
     """Mean share of distinct answer texts per prompt: 1.0 when no two samples of a prompt are equal."""
     return statistics.fmean(len({a["text"] for a in r["completions"]}) / len(r["completions"]) for r in rows)
+
+
+def answer_sizes(rows):
+    """Median answer tokens, share cut at the token cap, and the shorter side of every drawn area shape: its median
+    and the share of dots below DOT_SIDE (not rewarded: shrinking shapes makes "no overlap" free)."""
+    answers = [(r, a) for r in rows for a in r["completions"]]
+    sides = [
+        min(shape.width, shape.height)
+        for r, a in answers
+        for shape in parse_answer(a["text"], tuple(r["canvas"])).shapes
+        if shape.kind in ("rect", "circle", "triangle", "polygon") and not shape.hidden
+    ]
+    return {
+        "median_tokens": statistics.median(a["tokens"] for _, a in answers),
+        "cap_share": statistics.fmean(a["finish"] == "length" for _, a in answers),
+        "median_side": statistics.median(sides) if sides else None,
+        "dot_share": statistics.fmean(side < DOT_SIDE for side in sides) if sides else None,
+    }
 
 
 def paired(before, after, held_out, rng, resamples=2000):
@@ -296,6 +316,7 @@ def main(argv=None):
             "varied_groups": sum(len({a["reward"] for a in s["completions"]}) > 1 for s in sampled),
             "sample_reward": statistics.fmean(a["reward"] for s in sampled for a in s["completions"]),
             "distinct_share": distinct,
+            **answer_sizes(sampled),
             "steps": steps,
         }
         if distinct < args.min_distinct * first_distinct or steps == 0:
@@ -324,7 +345,7 @@ def main(argv=None):
         )
         append_jsonl(log, record)
         held = record["vs_previous"]["held_out"]
-        brief = {k: record[k] for k in ("steps", "distinct_share", "eval", "vs_base")}
+        brief = {k: record[k] for k in ("steps", "distinct_share", "median_tokens", "median_side", "eval", "vs_base")}
         print(f"round {r} (dev): {json.dumps(brief)}", flush=True)  # noqa: T201
         print(f"round {r}: seconds {json.dumps(record['seconds'])}", flush=True)  # noqa: T201
         if held["reward"]["hi"] < 0 or held["pass"]["hi"] < 0:

@@ -10,7 +10,9 @@ import yaml
 from generator import TRAIN_FAMILIES, build_spec, build_specs, eval_specs
 from overlap import OverlapIndex
 from rounds import (
+    DOT_SIDE,
     GROUPS_PER_STEP,
+    answer_sizes,
     choose,
     distinct_share,
     offline_row,
@@ -57,6 +59,22 @@ def test_offline_row_keeps_every_answer_with_its_reward():
 
 def test_distinct_share_counts_repeated_answers():
     assert distinct_share([_row(1, [0, 0, 0, 0], texts=["a", "a", "b", "c"])]) == 0.75
+
+
+def test_answer_sizes_measure_drawn_area_shapes_and_find_dots():
+    head = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 200 200">'
+    texts = [
+        head + '<rect x="10" y="10" width="40" height="30" fill="red"/><circle cx="100" cy="100" r="3" fill="blue"/>'
+        '<line x1="0" y1="0" x2="50" y2="0" stroke="red"/></svg>',
+        head + '<polygon points="100,20 120,60 80,60" fill="green"/></svg>',
+        "no svg here",
+    ]
+    row = {**_row(1, [0.5] * 3, texts=texts), "canvas": [200, 200]}
+    for answer, tokens, finish in zip(row["completions"], (30, 50, 1024), ("stop", "stop", "length"), strict=True):
+        answer.update(tokens=tokens, finish=finish)
+    sizes = answer_sizes([row])
+    assert 6 < DOT_SIDE < 30  # the 6-px circle is a dot, the 30-px rect side is not
+    assert sizes == {"median_tokens": 50, "cap_share": 1 / 3, "median_side": 30.0, "dot_share": 1 / 3}
 
 
 def test_paired_change_is_per_spec_and_per_split():
@@ -138,7 +156,8 @@ class _FakeStages:
 
 
 def _answers(rewards, passed=False):
-    return [{"text": f"<svg>{r}</svg>", "reward": r, "all_passed": passed, "gold_iou": None} for r in rewards]
+    answer = {"all_passed": passed, "gold_iou": None, "tokens": 40, "finish": "stop"}
+    return [{**answer, "text": f"<svg>{r}</svg>", "reward": r} for r in rewards]
 
 
 def _answered(spec, reward, passed):
@@ -167,6 +186,7 @@ def test_two_rounds_choose_on_dev_and_report_the_eval_sets_once(tmp_path, monkey
     reported = [(Path(m).name, seed) for m, seed in stages.evals if seed != 3]
     assert reported == [(MODEL.split("/")[-1], 0), ("checkpoint-1", 0), (MODEL.split("/")[-1], 1), ("checkpoint-1", 1)]
     assert final["vs_base"]["seen"]["pass"]["mean"] == 1.0
+    assert records[0]["median_tokens"] == 40 and records[0]["median_side"] is None
 
 
 def test_a_dev_seed_among_the_reported_sets_is_refused(tmp_path):
