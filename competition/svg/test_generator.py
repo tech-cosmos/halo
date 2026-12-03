@@ -3,7 +3,15 @@
 import json
 import re
 
-from generator import FAMILIES, HELD_OUT_CANVASES, HELD_OUT_FAMILIES, TRAIN_FAMILIES, build_spec
+from generator import (
+    FAMILIES,
+    HELD_OUT_CANVASES,
+    HELD_OUT_FAMILIES,
+    TRAIN_CANVASES,
+    TRAIN_FAMILIES,
+    build_spec,
+)
+from verifier import score
 
 
 def test_same_seed_same_spec_and_splits_differ():
@@ -40,3 +48,19 @@ def test_spec_round_trips_through_json_and_states_plain_lattice_numbers():
         sentence = spec["prompt"].split("\n")[0]
         numbers = [int(n) for n in re.findall(r"\d+", sentence)]
         assert all(n % 5 == 0 for n in numbers), sentence
+
+
+def test_every_family_and_canvas_has_a_gold_meeting_every_constraint():
+    """The eval's ceiling and the SFT warm-up data: each gold passes all constraints with no stray."""
+    built = set()
+    for split, families, canvases in (
+        ("train", TRAIN_FAMILIES, TRAIN_CANVASES),
+        ("eval", FAMILIES, TRAIN_CANVASES + HELD_OUT_CANVASES),
+    ):
+        for family in families:
+            for seed in range(60):
+                spec = build_spec(split, seed, family)
+                reward, details = score(spec, spec["gold_svg"])
+                assert reward == 1.0 and details["all_passed"] and details["strays"] == 0, spec["id"]
+                built.add((split, family, tuple(spec["canvas"])))
+        assert built >= {(split, f, c) for f in families for c in canvases}

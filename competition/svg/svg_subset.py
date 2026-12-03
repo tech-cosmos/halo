@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 MAX_ANSWER_CHARS = 20_000
 MAX_ELEMENTS = 200
 MAX_DEPTH = 16
+MAX_MAGNITUDE = 1e6  # a larger number is no canvas coordinate, and its square could overflow a float
 
 # The colours a spec may name, as CSS defines them; a drawn colour counts as the nearest one within
 # COLOUR_MATCH_DISTANCE (Euclidean, 0-255 RGB), so "#00f", "rgb(0,0,255)" and "blue" are the same colour.
@@ -190,7 +191,7 @@ def _number(value):
     if not _NUMBER.match(value):
         return None
     number = float(value.removesuffix("px"))
-    return number if math.isfinite(number) else None
+    return number if abs(number) <= MAX_MAGNITUDE else None
 
 
 def _check_canvas(root, canvas):

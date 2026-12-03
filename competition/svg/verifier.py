@@ -32,6 +32,11 @@ def score(spec, text, finished=True):
         return 0.0, {"gate": f"verifier fault: {type(exc).__name__}", "reward": 0.0}
 
 
+def is_fault(details):
+    """Whether the gate failed on a bug of the parser or verifier rather than on the answer."""
+    return " fault: " in (details.get("gate") or "")
+
+
 def _score(spec, text, finished):
     canvas = tuple(spec["canvas"])
     if not finished:
@@ -209,8 +214,9 @@ def _overlap_depth(s, t):
 def _separate(c, members, canvas):
     """No two shapes of the listed groups overlap; err is the deepest overlap."""
     shapes = [s for g in c["groups"] for s in _shapes(members, g)]
-    depths = [_overlap_depth(s, t) for i, s in enumerate(shapes) for t in shapes[i + 1 :]]
-    return max(depths, default=0.0)
+    if len(shapes) < 2:
+        return None
+    return max(_overlap_depth(s, t) for i, s in enumerate(shapes) for t in shapes[i + 1 :])
 
 
 def _aligned(c, members, canvas):

@@ -17,6 +17,7 @@ HELD_OUT_CANVASES = ((250, 400),)
 SPLITS = ("train", "eval")
 MAX_LAYOUT_TRIES = 500
 KINDS = ("circle", "square", "rectangle", "triangle")
+EVAL_SEED_STRIDE = 100_000  # eval sets N and N + 1 share no spec while per-family x families stays below it
 
 INSTRUCTIONS = (
     "Answer with only the SVG code: one <svg> element whose width, height and viewBox match the canvas, "
@@ -42,9 +43,26 @@ def build_spec(split, seed, family=None):
         if _BUILDERS[family](scene):
             spec = scene.spec(split, seed, family)
             reward, details = score(spec, spec["gold_svg"])
-            if reward == 1.0:
-                return spec
-    raise RuntimeError(f"no {family} layout on a {canvas} canvas met its own spec in {MAX_LAYOUT_TRIES} tries")
+            if reward != 1.0:  # a gold drawn from its own scene must meet its spec: anything else is a bug
+                raise RuntimeError(f"gold of {spec['id']} ({family}) scores {reward}: {details}")
+            return spec
+    raise RuntimeError(f"no {family} layout on a {canvas} canvas fit in {MAX_LAYOUT_TRIES} tries")
+
+
+def build_specs(split, families, per_family, first_seed):
+    """Return `per_family` specs of each family, with seeds first_seed, first_seed + 1, ... per family."""
+    return [
+        build_spec(split, first_seed + k * len(FAMILIES) + FAMILIES.index(family), family)
+        for family in families
+        for k in range(per_family)
+    ]
+
+
+def eval_specs(seed, per_family):
+    """Return eval set `seed`: `per_family` eval-split specs of every family, held-out ones included."""
+    if per_family * len(FAMILIES) > EVAL_SEED_STRIDE:
+        raise ValueError(f"per_family x {len(FAMILIES)} families must stay at or below {EVAL_SEED_STRIDE}")
+    return build_specs("eval", FAMILIES, per_family, seed * EVAL_SEED_STRIDE)
 
 
 class _Scene:

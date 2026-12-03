@@ -1,10 +1,11 @@
 """The verifier gates, grades and refuses each known exploit; it never raises on any answer."""
 
 import random
+import re
 
 import pytest
 from generator import FAMILIES, build_spec
-from verifier import score
+from verifier import is_fault, score
 
 ABSOLUTE = {
     "canvas": [200, 200],
@@ -113,6 +114,7 @@ def test_ellipse_counts_as_circle_only_when_round():
         '<circle cx="40" cy="40" r="0.5" fill="red"/>',
         '<circle cx="-60" cy="40" r="20" fill="red"/>',
         '<path d="M0 0 L10 10"/>',
+        '<circle cx="40" cy="40" r="20" fill="cyan"/>',
     ],
 )
 def test_invisible_or_unsupported_shapes_never_help(decoy):
@@ -163,22 +165,49 @@ def test_a_count_shortfall_fails_the_count_and_spacing():
     assert not details["all_passed"] and 0.0 < reward < 1.0
 
 
-def test_never_raises_on_mutated_answers():
-    rng = random.Random(0)
+def test_separate_needs_two_shapes_to_pass():
+    spec = {
+        "canvas": [200, 200],
+        "groups": [
+            {"id": "g0", "kind": "circle", "colour": "red", "count": 1},
+            {"id": "g1", "kind": "square", "colour": "blue", "count": 1},
+        ],
+        "constraints": [{"type": "separate", "groups": ["g0", "g1"]}],
+    }
+    _, details = score(spec, _svg(GOOD_CIRCLE))
+    assert not next(c for c in details["constraints"] if c["type"] == "separate")["passed"]
+
+
+EXTREME_NUMBERS = ("1e308", "-1e308", "1e-320", "nan", "inf", "-0", "0", "99999999999999999999", "1e", ".")
+
+
+def _mutate(rng, gold):
+    """`gold` with a few random character edits, or one number swapped for an extreme value."""
+    if rng.random() < 0.3:
+        numbers = list(re.finditer(r"\d+(\.\d+)?", gold))
+        hit = rng.choice(numbers)
+        return gold[: hit.start()] + rng.choice(EXTREME_NUMBERS) + gold[hit.end() :]
     alphabet = '<>/="#() ;:,.-0123456789abcdefgrstvwxyz\n'
-    for seed in range(300):
+    text = list(gold)
+    for _ in range(rng.randint(1, 12)):
+        i = rng.randrange(len(text))
+        choice = rng.random()
+        if choice < 0.4:
+            text[i] = rng.choice(alphabet)
+        elif choice < 0.7:
+            del text[i]
+        else:
+            text.insert(i, rng.choice(alphabet))
+    return "".join(text)
+
+
+def test_never_faults_on_golds_or_mutated_answers():
+    """A fault is reward 0 for a bug of ours: none on any gold or any mangled gold."""
+    rng = random.Random(0)
+    for seed in range(2000):
         spec = build_spec("eval", seed)
-        text = list(spec["gold_svg"])
-        for _ in range(rng.randint(1, 12)):
-            i = rng.randrange(len(text))
-            choice = rng.random()
-            if choice < 0.4:
-                text[i] = rng.choice(alphabet)
-            elif choice < 0.7:
-                del text[i]
-            else:
-                text.insert(i, rng.choice(alphabet))
-        reward, details = score(spec, "".join(text))
-        assert 0.0 <= reward <= 1.0 and isinstance(details, dict)
+        for text in (spec["gold_svg"], _mutate(rng, spec["gold_svg"])):
+            reward, details = score(spec, text)
+            assert 0.0 <= reward <= 1.0 and not is_fault(details), (text, details)
     for junk in (None, 3, b"<svg/>", "\x00" * 50, "<svg>" * 1000, "<svg " + "a" * 5000):
         assert score(ABSOLUTE, junk)[0] == 0.0

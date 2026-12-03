@@ -12,20 +12,11 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from generator import FAMILIES, SPLITS, TRAIN_FAMILIES, build_spec
+from generator import FAMILIES, SPLITS, TRAIN_FAMILIES, build_specs
 from textgen import Chat, ChatGenerator
 from verifier import score
 
 MODEL = "Qwen/Qwen3-4B-Instruct-2507"
-
-
-def build_specs(split, families, per_family, first_seed):
-    """Return `per_family` specs of each family, with seeds first_seed, first_seed + 1, ... per family."""
-    return [
-        build_spec(split, first_seed + k * len(FAMILIES) + FAMILIES.index(family), family)
-        for family in families
-        for k in range(per_family)
-    ]
 
 
 def scored_rows(specs, groups):
