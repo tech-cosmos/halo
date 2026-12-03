@@ -207,13 +207,18 @@ def evaluate(args, model, eval_seed, out):
     return read_jsonl(out / "eval_rows.jsonl"), seconds
 
 
+def warmup_specs(seed, steps):
+    """Return (first spec seed, train specs) the warm-up of run `seed` draws for `steps` steps of its config."""
+    rows = steps * rows_per_step(yaml.safe_load(WARMUP_CONFIG.read_text()))
+    first_seed = seed * RUN_SEED_STRIDE + WARMUP_SEED_OFFSET
+    return first_seed, build_specs("train", TRAIN_FAMILIES, -(-rows // len(TRAIN_FAMILIES)), first_seed)
+
+
 def warm_up(args, eval_index, out):
     """Train the SFT warm-up LoRA on gold SVGs, saving every step in --warmup-evals; return (train dir, record)."""
     out.mkdir(exist_ok=True)
     config = yaml.safe_load(WARMUP_CONFIG.read_text())
-    per_family = -(-args.warmup_steps * rows_per_step(config) // len(TRAIN_FAMILIES))
-    first_seed = args.seed * RUN_SEED_STRIDE + WARMUP_SEED_OFFSET
-    specs = build_specs("train", TRAIN_FAMILIES, per_family, first_seed)
+    first_seed, specs = warmup_specs(args.seed, args.warmup_steps)
     rows = warmup_rows(specs, eval_index)
     data = out / "train.jsonl"
     data.write_text("".join(json.dumps(r) + "\n" for r in rows))
@@ -271,7 +276,7 @@ def final_eval(args, chosen, out, rng):
     }
 
 
-def main(argv=None):
+def build_parser():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--seed", type=int, default=0, help="fixes train specs, sampling and training")
@@ -305,7 +310,17 @@ def main(argv=None):
     parser.add_argument(
         "--warmup-evals", type=int, nargs="*", default=[], help="earlier warm-up steps also saved and scored on dev"
     )
-    args = parser.parse_args(argv)
+    return parser
+
+
+def reported_eval_index(args):
+    """OverlapIndex of every eval set the run scores or keeps out of training: --eval-sets, --never-train-sets, dev."""
+    sets = sorted({*args.eval_sets, *args.never_train_sets, args.dev_seed})
+    return OverlapIndex([spec for n in sets for spec in eval_specs(n, args.eval_per_family)])
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
     if args.warmup_evals != sorted(set(args.warmup_evals)) or not all(
         0 < s < args.warmup_steps for s in args.warmup_evals
     ):
@@ -319,8 +334,7 @@ def main(argv=None):
         raise ValueError(f"{args.rounds} rounds of {per_family} specs per family reach the warm-up seeds")
     train_dir = args.out / "train"
     log = args.out / "rounds.jsonl"
-    sets = sorted({*args.eval_sets, *args.never_train_sets, args.dev_seed})
-    eval_index = OverlapIndex([spec for n in sets for spec in eval_specs(n, args.eval_per_family)])
+    eval_index = reported_eval_index(args)
 
     base_rows, seconds = evaluate(args, MODEL, args.dev_seed, args.out / "eval-base")
     print(f"base (dev): {json.dumps(eval_report(base_rows))}  eval {seconds:.0f} s", flush=True)  # noqa: T201
