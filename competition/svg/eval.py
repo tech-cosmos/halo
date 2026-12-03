@@ -2,9 +2,9 @@
 
 Run: python competition/svg/eval.py --model <hub id, or a LoRA adapter directory> --seed N
 Each seed fixes a different set of eval-split specs (every family, held-out ones included). Writes nothing
-unless --out is given; prints the pass rate (every constraint met: the headline, since a right inventory with no
-layout still earns about 0.6 mean reward), mean reward, the share of answers with text outside the SVG (allowed,
-not rewarded), the count of answers the verifier itself failed on (must be 0) and the per-family table.
+unless --out is given; prints the pass rate (every constraint met and no stray shape: the headline, since a right
+inventory with no layout still earns about 0.6 mean reward), mean reward, the share of answers with text outside the
+SVG (allowed, not rewarded), the count of answers the verifier itself failed on (must be 0) and the per-family table.
 """
 
 import argparse

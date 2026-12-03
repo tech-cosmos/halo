@@ -143,6 +143,22 @@ def test_a_white_background_is_neither_a_shape_nor_a_stray():
     assert _reward(ABSOLUTE, '<circle cx="100" cy="100" r="20" fill="#fff5f5"/>') == 0.0  # near-white, not pink
 
 
+@pytest.mark.parametrize(
+    "junk",
+    [
+        '<ellipse cx="100" cy="100" rx="60" ry="30" fill="gray"/>',
+        '<rect width="100%" height="100%" fill="gray"/>',
+        '<line x1="0" y1="0" x2="200" y2="200" stroke="gray" stroke-width="2"/>',
+        '<rect width="100%" height="100%" fill="white" stroke="red" stroke-width="1"/>',
+    ],
+)
+def test_a_pass_draws_nothing_else(junk):
+    """The prompt says "draw nothing else": one stray shape under the right drawing fails the pass."""
+    reward, details = score(ABSOLUTE, _svg(junk + GOOD_CIRCLE))
+    assert details["strays"] == 1 and not details["all_passed"], details
+    assert all(c["passed"] for c in details["constraints"]) and reward == pytest.approx(0.8)
+
+
 def test_a_misspelled_case_is_ignored_as_a_browser_ignores_it():
     """SVG names are case-sensitive: an attribute spelled in another case is not read, so it changes nothing."""
     assert _reward(ABSOLUTE, GOOD_CIRCLE.replace("/>", ' TRANSFORM="scale(2)"/>')) == 1.0

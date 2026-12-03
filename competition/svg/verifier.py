@@ -49,7 +49,7 @@ def _score(spec, text, finished):
     if not visible:
         return 0.0, {"gate": "draws nothing visible", "reward": 0.0}
     members, strays = _match(spec["groups"], visible, tol)
-    background = [s for s in drawing.shapes if _is_painted(s) and _is_backdrop(s, tol)]
+    background = [s for s in drawing.shapes if _is_painted(s) and _is_backdrop(s)]
     strays += len(drawing.shapes) - len(visible) - len(background)
     results = []
     for constraint in _all_constraints(spec):
@@ -61,7 +61,7 @@ def _score(spec, text, finished):
     details = {
         "gate": None,
         "reward": reward,
-        "all_passed": all(r["passed"] for r in results),
+        "all_passed": strays == 0 and all(r["passed"] for r in results),  # the prompt says "draw nothing else"
         "pass_share": pass_share,
         "soft_mean": soft_mean,
         "strays": strays,
@@ -93,7 +93,7 @@ def _visible_shapes(drawing, tol):
     occluders = [s for s in shapes if _is_painted(s) and s.filled and s.alpha >= OCCLUDER_ALPHA]
     visible = []
     for shape in shapes:
-        if not _is_painted(shape) or shape.kind == "other" or _is_backdrop(shape, tol):
+        if not _is_painted(shape) or shape.kind == "other" or _is_backdrop(shape):
             continue
         if shape.kind == "line":
             if math.hypot(shape.width, shape.height) < 2 * MIN_SIDE:
@@ -113,10 +113,10 @@ def _is_painted(shape):
     return not shape.hidden and shape.rgb is not None and shape.alpha >= VISIBLE_ALPHA
 
 
-def _is_backdrop(shape, tol):
-    """Whether a shape paints only the canvas's colour: a fill like the canvas and no outline wider than `tol`
-    in a colour that shows."""
-    outlined = shape.stroke_width > tol and not is_background(shape.stroke_rgb)
+def _is_backdrop(shape):
+    """Whether a shape paints only the canvas's colour: a fill like the canvas and no outline in a colour that
+    shows, at any width."""
+    outlined = shape.stroke_rgb is not None and not is_background(shape.stroke_rgb)
     return is_background(shape.rgb) and not outlined
 
 
