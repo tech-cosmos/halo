@@ -13,6 +13,7 @@ MAX_ANSWER_CHARS = 20_000
 MAX_ELEMENTS = 200
 MAX_DEPTH = 16
 MAX_MAGNITUDE = 1e6  # a larger number is no canvas coordinate, and its square could overflow a float
+VISIBLE_ALPHA = 0.1  # below this opacity a fill or stroke counts as not painted
 
 # The colours a spec may name, as CSS defines them; a drawn colour counts as the nearest one within
 # COLOUR_MATCH_DISTANCE (Euclidean, 0-255 RGB), so "#00f", "rgb(0,0,255)" and "blue" are the same colour.
@@ -81,6 +82,8 @@ class Shape:
     bbox: tuple = (0.0, 0.0, 0.0, 0.0)
     params: dict = field(default_factory=dict)
     hidden: bool = False  # display:none or visibility:hidden
+    stroke_rgb: tuple | None = None  # a painted outline of an area shape, which the geometry already includes
+    stroke_width: float = 0.0
 
     @property
     def centre(self):
@@ -100,11 +103,19 @@ class Shape:
         p = self.params
         if self.kind == "rect":
             x0, y0, x1, y1 = self.bbox
-            return x0 <= x <= x1 and y0 <= y <= y1
+            rx, ry = p.get("rx", 0.0), p.get("ry", 0.0)
+            if not (x0 <= x <= x1 and y0 <= y <= y1):
+                return False
+            dx, dy = max(x0 + rx - x, 0.0, x - (x1 - rx)), max(y0 + ry - y, 0.0, y - (y1 - ry))
+            return dx == 0 or dy == 0 or (dx / rx) ** 2 + (dy / ry) ** 2 <= 1.0
         if self.kind == "circle":
             return ((x - p["cx"]) / p["rx"]) ** 2 + ((y - p["cy"]) / p["ry"]) ** 2 <= 1.0
         if self.kind in ("triangle", "polygon"):
-            return _point_in_polygon(x, y, p["points"])
+            points, outline = p["points"], p.get("outline", 0.0)
+            if _point_in_polygon(x, y, points):
+                return True
+            edges = zip(points, points[1:] + points[:1], strict=True)
+            return outline > 0 and any(_distance_to_segment(x, y, *a, *b) <= outline for a, b in edges)
         if self.kind == "line":
             return _distance_to_segment(x, y, p["x1"], p["y1"], p["x2"], p["y2"]) <= max(p["stroke_width"], 1.0) / 2
         return False
@@ -311,7 +322,26 @@ def _shape(tag, attributes, style, opacity, order, canvas):
     if geometry is None:
         return shape  # malformed geometry draws nothing the verifier can place
     shape.kind, shape.bbox, shape.params = geometry
+    stroke = _paint(style.get("stroke"))
+    stroke_alpha = opacity * _unit_interval(style.get("stroke-opacity"), 1.0)
+    if tag != "line" and stroke is not None and stroke_alpha >= VISIBLE_ALPHA:
+        width = _number(style.get("stroke-width"))
+        if width is None:
+            shape.kind = "other"  # an outline of unknown width: neither its size nor its colour can be read
+        elif width > 0:
+            _grow(shape, width / 2)
+            shape.stroke_rgb, shape.stroke_width = stroke, width
     return shape
+
+
+def _grow(shape, margin):
+    """Widen `shape` by the outer half of its stroke (round joins: a polygon paints `margin` around its edges)."""
+    x0, y0, x1, y1 = shape.bbox
+    shape.bbox = (x0 - margin, y0 - margin, x1 + margin, y1 + margin)
+    if shape.kind == "circle":
+        shape.params = {**shape.params, "rx": shape.params["rx"] + margin, "ry": shape.params["ry"] + margin}
+    elif shape.kind in ("triangle", "polygon"):
+        shape.params = {**shape.params, "outline": margin}
 
 
 def _geometry(tag, a, style, canvas):
@@ -330,7 +360,10 @@ def _geometry(tag, a, style, canvas):
         x, y, w, h = num("x", 0.0), num("y", 0.0), num("width"), num("height")
         if None in (x, y, w, h) or w <= 0 or h <= 0:
             return None
-        return "rect", (x, y, x + w, y + h), {}
+        rx, ry = num("rx"), num("ry")
+        rx, ry = (rx if rx is not None else ry) or 0.0, (ry if ry is not None else rx) or 0.0
+        rx, ry = min(max(rx, 0.0), w / 2), min(max(ry, 0.0), h / 2)
+        return "rect", (x, y, x + w, y + h), {"rx": rx, "ry": ry} if rx > 0 and ry > 0 else {}
     if tag in ("circle", "ellipse"):
         cx, cy = num("cx", 0.0), num("cy", 0.0)
         rx, ry = (num("r"), num("r")) if tag == "circle" else (num("rx"), num("ry"))

@@ -4,12 +4,12 @@
 `generator.build_spec` returns: the canvas, the shape groups (kind, colour, count) and the constraints.
 """
 
+import itertools
 import math
 
-from svg_subset import is_background, nearest_palette_colour, parse_answer
+from svg_subset import VISIBLE_ALPHA, is_background, nearest_palette_colour, parse_answer
 
 STRAY_DISCOUNT = 0.8
-VISIBLE_ALPHA = 0.1  # below this opacity a shape counts as not drawn
 OCCLUDER_ALPHA = 0.5  # at or above this a filled shape hides what lies under it
 MIN_VISIBLE_SHARE = 0.25  # share of a shape's own pixels that must show on the canvas
 MIN_SIDE = 2.0
@@ -47,10 +47,10 @@ def _score(spec, text, finished):
     visible = _visible_shapes(drawing)
     if not visible:
         return 0.0, {"gate": "draws nothing visible", "reward": 0.0}
-    members, strays = _match(spec["groups"], visible)
+    tol = tolerance(canvas)
+    members, strays = _match(spec["groups"], visible, tol)
     background = [s for s in drawing.shapes if _is_painted(s) and is_background(s.rgb)]
     strays += len(drawing.shapes) - len(visible) - len(background)
-    tol = tolerance(canvas)
     results = []
     for constraint in _all_constraints(spec):
         err, passed, soft = _grade(constraint, members, canvas, tol)
@@ -113,11 +113,26 @@ def _is_painted(shape):
     return not shape.hidden and shape.rgb is not None and shape.alpha >= VISIBLE_ALPHA
 
 
-def _match(groups, visible):
+def _colour(shape, tol):
+    """The palette colour a viewer sees: none when an outline wider than `tol` is painted in another colour."""
+    colour = nearest_palette_colour(shape.rgb)
+    if shape.stroke_width > tol and nearest_palette_colour(shape.stroke_rgb) != colour:
+        return None
+    return colour
+
+
+def _class(shape, tol):
+    """The spec class a shape can stand for: a rect whose corners round by more than `tol` is no rect."""
+    if shape.kind == "rect" and max(shape.params.get("rx", 0.0), shape.params.get("ry", 0.0)) > tol:
+        return "rounded rect"
+    return shape.kind
+
+
+def _match(groups, visible, tol):
     """Assign visible shapes to spec groups by (class, colour) in document order; return (members, strays)."""
     pools = {}
     for shape in visible:
-        pools.setdefault((shape.kind, nearest_palette_colour(shape.rgb)), []).append(shape)
+        pools.setdefault((_class(shape, tol), _colour(shape, tol)), []).append(shape)
     members = {}
     for group in groups:
         pool = pools.pop((_SPEC_CLASS[group["kind"]], group["colour"]), [])
@@ -128,9 +143,11 @@ def _match(groups, visible):
 
 
 def _all_constraints(spec):
-    """The spec's constraints plus the implied ones: every group's count, and the aspect of squares and circles."""
+    """The spec's constraints plus the implied ones: every group's count, the aspect of squares and circles,
+    and that every triangle points up."""
     implied = [{"type": "count", "group": g["id"], "value": g["count"]} for g in spec["groups"]]
     implied += [{"type": "aspect", "group": g["id"]} for g in spec["groups"] if g["kind"] in ("square", "circle")]
+    implied += [{"type": "upright", "group": g["id"]} for g in spec["groups"] if g["kind"] == "triangle"]
     return implied + list(spec["constraints"])
 
 
@@ -164,6 +181,20 @@ def _union_bbox(shapes):
 def _aspect(c, members, canvas):
     shapes = _shapes(members, c["group"])
     return max((abs(s.width - s.height) for s in shapes), default=None)
+
+
+def _upright(c, members, canvas):
+    """Each triangle points up: apex at the top centre of its own box, base at the bottom corners; err is the
+    largest distance of a vertex from those three points, under the best pairing."""
+    worst = None
+    for shape in _shapes(members, c["group"]):
+        points = shape.params["points"]
+        xs, ys = [p[0] for p in points], [p[1] for p in points]
+        x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)
+        ideal = ((x0 + x1) / 2, y0), (x0, y1), (x1, y1)
+        err = min(max(map(math.dist, order, ideal)) for order in itertools.permutations(points))
+        worst = err if worst is None else max(worst, err)
+    return worst
 
 
 def _size(c, members, canvas):
@@ -261,6 +292,7 @@ def _symmetric(c, members, canvas):
 
 _GEOMETRIC = {
     "aspect": _aspect,
+    "upright": _upright,
     "size": _size,
     "at": _at,
     "left_of": _left_of,
@@ -276,6 +308,7 @@ _GEOMETRIC = {
 
 def _raster(drawing, canvas):
     """Palette colour (or None) of the top visible shape at each cell centre of a coarse grid."""
+    tol = tolerance(canvas)
     step = min(canvas) / IOU_CELLS
     shapes = [s for s in _visible_shapes(drawing) if s.kind != "other"]
     cells = []
@@ -283,7 +316,7 @@ def _raster(drawing, canvas):
         for i in range(int(canvas[0] / step)):
             x, y = (i + 0.5) * step, (j + 0.5) * step
             top = next((s for s in reversed(shapes) if s.contains(x, y)), None)
-            cells.append(nearest_palette_colour(top.rgb) if top else None)
+            cells.append(_colour(top, tol) if top else None)
     return cells
 
 

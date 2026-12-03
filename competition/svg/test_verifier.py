@@ -185,6 +185,73 @@ def test_separate_needs_two_shapes_to_pass():
     assert not next(c for c in details["constraints"] if c["type"] == "separate")["passed"]
 
 
+def _flip_triangles(svg):
+    def flip(match):
+        points = [tuple(map(float, p.split(","))) for p in match.group(1).split()]
+        top, bottom = min(y for _, y in points), max(y for _, y in points)
+        return 'points="' + " ".join(f"{x:g},{top + bottom - y:g}" for x, y in points) + '"'
+
+    return re.sub(r'points="([^"]*)"', flip, svg)
+
+
+def _sliver_triangles(svg):
+    def sliver(match):
+        points = [tuple(map(float, p.split(","))) for p in match.group(1).split()]
+        xs, ys = [x for x, _ in points], [y for _, y in points]
+        x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+        return f'points="{x0:g},{y0:g} {x1:g},{y1:g} {x1 - 1:g},{y1:g}"'  # same box, a 1 px sliver
+
+    return re.sub(r'points="([^"]*)"', sliver, svg)
+
+
+@pytest.mark.parametrize(
+    ("element", "mutate"),
+    [
+        ("<polygon", _flip_triangles),
+        ("<polygon", _sliver_triangles),
+        ("<", lambda svg: re.sub(r'fill="(\w+)"/>', r'fill="\1" stroke="cyan" stroke-width="60"/>', svg)),
+        ("<rect", lambda svg: svg.replace("<rect ", '<rect rx="999" ry="999" ')),
+    ],
+)
+def test_a_wrong_picture_with_the_gold_layout_does_not_pass(element, mutate):
+    """Down or sliver triangles, a wide outline in another colour and fully rounded rects keep the gold's
+    boxes but draw another picture: none may pass."""
+    specs = [s for s in (build_spec("eval", seed) for seed in range(200)) if element in s["gold_svg"]][:40]
+    assert len(specs) >= 20
+    for spec in specs:
+        reward, details = score(spec, mutate(spec["gold_svg"]))
+        assert not details["all_passed"] and reward < 1.0, (spec["prompt"], details)
+
+
+def test_an_outline_is_part_of_the_size_and_the_raster():
+    spec = {**ABSOLUTE, "gold_svg": _svg(GOOD_CIRCLE)}
+    for paint in ('stroke="red" stroke-width="30"', 'stroke="cyan" stroke-width="60"'):
+        _, details = score(spec, _svg(GOOD_CIRCLE.replace("/>", f" {paint}/>")))
+        assert not details["constraints"][-2]["passed"] and details["gold_iou"] < 0.5, details
+    triangle = {
+        "canvas": [200, 200],
+        "groups": [{"id": "g0", "kind": "triangle", "colour": "red", "count": 1}],
+        "constraints": [],
+        "gold_svg": _svg('<polygon points="100,80 80,120 120,120" fill="red"/>'),
+    }
+    outlined = triangle["gold_svg"].replace("/>", ' stroke="cyan" stroke-width="20"/>')
+    assert score(triangle, outlined)[1]["gold_iou"] < 0.5
+
+
+@pytest.mark.parametrize(
+    "extra",
+    ['stroke="black" stroke-width="2"', 'stroke="red" stroke-width="2"', 'rx="2"', 'stroke="cyan" stroke-opacity="0"'],
+)
+def test_a_thin_outline_or_slight_rounding_still_passes(extra):
+    square = {
+        "canvas": [200, 200],
+        "groups": [{"id": "g0", "kind": "square", "colour": "red", "count": 1}],
+        "constraints": [{"type": "size", "group": "g0", "w": 40, "h": 40}],
+    }
+    _, details = score(square, _svg(f'<rect x="80" y="80" width="40" height="40" fill="red" {extra}/>'))
+    assert details["all_passed"] and details["strays"] == 0, details
+
+
 EXTREME_NUMBERS = ("1e308", "-1e308", "1e-320", "nan", "inf", "-0", "0", "99999999999999999999", "1e", ".")
 
 

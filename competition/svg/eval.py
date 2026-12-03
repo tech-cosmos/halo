@@ -2,8 +2,9 @@
 
 Run: python competition/svg/eval.py --model <hub id, or a LoRA adapter directory> --seed N
 Each seed fixes a different set of eval-split specs (every family, held-out ones included). Writes nothing
-unless --out is given; prints mean reward, pass rate (every constraint met), the count of answers the
-verifier itself failed on (must be 0) and the per-family table.
+unless --out is given; prints the pass rate (every constraint met: the headline, since a right inventory with no
+layout still earns about 0.6 mean reward), mean reward, the share of answers with text outside the SVG (allowed,
+not rewarded), the count of answers the verifier itself failed on (must be 0) and the per-family table.
 """
 
 import argparse
@@ -13,6 +14,7 @@ from pathlib import Path
 
 from generator import eval_specs
 from sample import MODEL, REVISION, scored_rows, summarize
+from svg_subset import parse_answer
 from textgen import Chat, ChatGenerator
 from verifier import is_fault
 
@@ -57,11 +59,14 @@ def main():
     }
     rewards = [r["completions"][0]["reward"] for r in rows]
     faults = sum(is_fault(r["completions"][0]) for r in rows)
+    chatty = statistics.fmean(
+        parse_answer(r["completions"][0]["text"], r["canvas"]).extra_text_chars > 0 for r in rows
+    )
 
     report = [
         f"model {base}@{revision} adapter {adapter} seed {args.seed} specs {len(rows)}",
-        f"mean_reward {statistics.fmean(rewards):.4f} pass_rate {families['ALL']['pass_1']:.4f} "
-        f"verifier_faults {faults}",
+        f"pass_rate {families['ALL']['pass_1']:.4f} mean_reward {statistics.fmean(rewards):.4f} "
+        f"extra_text_share {chatty:.4f} verifier_faults {faults}",
         "family       n     reward pass   gate   gold_iou(not rewarded)",
         *(_line(name, s) for name, s in families.items()),
         *(_line(name, s) for name, s in splits.items()),
@@ -74,6 +79,7 @@ def main():
         summary = {
             "args": {k: str(v) for k, v in vars(args).items()},
             "verifier_faults": faults,
+            "extra_text_share": chatty,
             "families": families,
             "splits": splits,
         }
