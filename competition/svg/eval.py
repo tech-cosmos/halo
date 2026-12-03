@@ -16,6 +16,7 @@ from sample import MODEL, REVISION, scored_rows, summarize
 from textgen import Chat, ChatGenerator
 from verifier import is_fault
 
+
 def resolve_model(model):
     """Return (base model id, adapter directory or None) for a hub id or a local PEFT adapter directory."""
     config = Path(model) / "adapter_config.json"

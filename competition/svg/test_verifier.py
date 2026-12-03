@@ -62,7 +62,7 @@ def test_answer_text_around_the_svg_is_tolerated():
         _svg(f'<g transform="translate(5,0)">{GOOD_CIRCLE}</g>'),
         _svg(GOOD_CIRCLE.replace("/>", ' transform="scale(2)"/>')),
         _svg(GOOD_CIRCLE.replace("/>", ' style="transform: scale(2)"/>')),
-        _svg(f'<defs>{GOOD_CIRCLE.replace("<circle", "<circle id=\"c\"")}</defs><use href="#c"/>'),
+        _svg(f'<defs>{GOOD_CIRCLE.replace("<circle", '<circle id="c"')}</defs><use href="#c"/>'),
         _svg(f"<style>circle {{ fill: blue }}</style>{GOOD_CIRCLE}"),
         _svg(GOOD_CIRCLE.replace('fill="red"', 'fill="url(#grad)"')),
         _svg(GOOD_CIRCLE.replace("/>", ' clip-path="inset(50%)"/>')),
@@ -86,8 +86,15 @@ def test_unfinished_generation_scores_zero():
 
 @pytest.mark.parametrize(
     "paint",
-    ['fill="red"', 'fill="#f00"', 'fill="#FF0000"', 'fill="rgb(255, 0, 0)"', 'fill="rgb(100%,0%,0%)"',
-     'style="fill: #e01010"', 'fill="crimson" style="fill:red"'],
+    [
+        'fill="red"',
+        'fill="#f00"',
+        'fill="#FF0000"',
+        'fill="rgb(255, 0, 0)"',
+        'fill="rgb(100%,0%,0%)"',
+        'style="fill: #e01010"',
+        'fill="crimson" style="fill:red"',
+    ],
 )
 def test_colour_forms_are_one_colour(paint):
     assert _reward(ABSOLUTE, f'<circle cx="100" cy="100" r="20" {paint}/>') == 1.0
