@@ -74,7 +74,7 @@ result:
   value: 0.670      # the same WITH it
   repeats: 3        # how many times you measured each side. At least 3.
   seed: 0
-  conditions: "eval.py at fa61ccfb on eval sets 7, 8 and 9 (600 specs, 25 per family per set), scored once after the recipe was fixed; greedy decoding; baseline = the hub base model; value = mean of three adapters trained with --seed 0, 1 and 2 (0.675, 0.655, 0.680); one RTX 6000 PRO"  # anything else that fixes the measurement: batch size, context length, sampling settings
+  conditions: "eval.py at fa61ccfb on eval sets 7, 8 and 9 (600 specs, 25 per family per set), scored once after the recipe was fixed; greedy decoding, no sampling; baseline = the hub base model, scored once (greedy output does not change between repeats); value = mean of three adapters, three trainings with --seed 0, 1 and 2 (0.675, 0.655, 0.680), so repeats counts trainings and seed names the first; sets 0, 1 and 2 (points below) were read during development; one RTX 6000 PRO"  # anything else that fixes the measurement: batch size, context length, sampling settings
   # Every point you measured, slowdowns included, and every point your category requires. A submission that
   # leaves one out isn't judged. For SFT step time the required points are sequence lengths 1k, 2k, 4k, 8k,
   # 16k and 32k, each at batch size 1 and at the largest batch that fits. Long-context work also needs 64k
@@ -83,6 +83,10 @@ result:
     - {label: "trained families, seen canvases, sets 7-9 (375 specs), mean of 3 seeds", baseline: 0.136, value: 0.849}
     - {label: "trained families, held-out canvas 250x400, sets 7-9 (75 specs), mean of 3 seeds", baseline: 0.133, value: 0.876}
     - {label: "held-out families symmetry and grid, sets 7-9 (150 specs), mean of 3 seeds: a fall", baseline: 0.200, value: 0.120}
+    - {label: "all 8 families, sets 0-2 (600 specs, read during development), mean of 3 seeds (0.665, 0.668, 0.662)", baseline: 0.162, value: 0.665}
+    - {label: "trained families, seen canvases, sets 0-2 (364 specs), mean of 3 seeds", baseline: 0.173, value: 0.850}
+    - {label: "trained families, held-out canvas 250x400, sets 0-2 (86 specs), mean of 3 seeds", baseline: 0.093, value: 0.876}
+    - {label: "held-out families symmetry and grid, sets 0-2 (150 specs), mean of 3 seeds: a fall", baseline: 0.173, value: 0.096}
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)

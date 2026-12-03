@@ -39,11 +39,17 @@ Pass rate over all eight families (the share of specs whose SVG passes every con
 first), eval sets 7, 8 and 9, 600 specs, greedy decoding, scored once after the recipe was fixed, one RTX 6000 PRO:
 **0.152** for the base model, **0.670** for the mean of the three adapters (seeds 0, 1, 2: 0.675, 0.655, 0.680).
 
-| Sets 7-9, mean of three seeds | base | trained |
-|---|---|---|
-| trained families, seen canvases (375 specs) | 0.136 | 0.849 |
-| trained families, held-out canvas 250x400 (75 specs) | 0.133 | 0.876 |
-| held-out families symmetry and grid (150 specs) | 0.200 | 0.120 |
+Greedy decoding gives the same answers on every repeat, so the base model was scored once; the three on the trained
+side are three trainings, `--seed` 0, 1 and 2. Sets 0, 1 and 2 were scored the same way at the same commit, but
+they were read during development, so they stand beside the headline, not in it: 0.162 for the base, 0.665 for the mean of the three
+adapters (0.665, 0.668, 0.662).
+
+| Pass rate (trained = mean of three seeds) | base, sets 7-9 | trained, sets 7-9 | base, sets 0-2 | trained, sets 0-2 |
+|---|---|---|---|---|
+| all eight families (600 specs a column pair) | 0.152 | 0.670 | 0.162 | 0.665 |
+| trained families, seen canvases (375 / 364 specs) | 0.136 | 0.849 | 0.173 | 0.850 |
+| trained families, held-out canvas 250x400 (75 / 86 specs) | 0.133 | 0.876 | 0.093 | 0.876 |
+| held-out families symmetry and grid (150 / 150 specs) | 0.200 | 0.120 | 0.173 | 0.096 |
 
 The gain is on the six trained families, on the held-out canvas too; on the two held-out families the adapters
 pass less often than the base.
