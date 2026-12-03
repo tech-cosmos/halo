@@ -75,6 +75,8 @@ def test_answer_text_around_the_svg_is_tolerated():
         _svg("<g>" * 40 + GOOD_CIRCLE + "</g>" * 40),
         _svg(GOOD_CIRCLE.replace("<circle", "<CIRCLE")),
         _svg(GOOD_CIRCLE).replace("<svg", "<SVG").replace("</svg>", "</SVG>"),
+        _svg(GOOD_CIRCLE).replace("http://www.w3.org/2000/svg", "urn:x"),
+        _svg(GOOD_CIRCLE.replace("<circle", '<x:circle xmlns:x="urn:x"')),
     ],
 )
 def test_gate_refuses(answer):
@@ -163,6 +165,40 @@ def test_a_misspelled_case_is_ignored_as_a_browser_ignores_it():
     """SVG names are case-sensitive: an attribute spelled in another case is not read, so it changes nothing."""
     assert _reward(ABSOLUTE, GOOD_CIRCLE.replace("/>", ' TRANSFORM="scale(2)"/>')) == 1.0
     assert score(ABSOLUTE, _svg(GOOD_CIRCLE).replace('viewBox="0 0 200 200"', 'viewbox="0 0 9 9"'))[0] == 1.0
+
+
+def test_a_root_background_paints_the_canvas():
+    """A browser fills the root's box with its CSS background: white is the canvas, any other colour a stray."""
+    white = _svg(GOOD_CIRCLE).replace("<svg ", '<svg style="background-color: #fff" ')
+    assert score(ABSOLUTE, white)[0] == 1.0
+    _, details = score(ABSOLUTE, _svg(GOOD_CIRCLE).replace("<svg ", '<svg style="background:gray" '))
+    assert details["strays"] == 1 and not details["all_passed"], details
+
+
+@pytest.mark.parametrize(
+    ("points", "is_square"),
+    [
+        ("80,80 120,80 120,120 80,120", True),
+        ("80,80 120,120 120,80 80,120", False),  # a bow tie: two triangles meeting at the centre
+        ("80,80 120,80 120,80 80,120", False),  # a corner given twice: a right triangle
+    ],
+)
+def test_a_four_point_polygon_is_a_rect_only_when_it_walks_the_corners(points, is_square):
+    square = {
+        "canvas": [200, 200],
+        "groups": [{"id": "g0", "kind": "square", "colour": "blue", "count": 1}],
+        "constraints": [{"type": "at", "group": "g0", "points": [[100, 100]]}],
+    }
+    _, details = score(square, _svg(f'<polygon points="{points}" fill="blue"/>'))
+    assert details["all_passed"] is is_square and details["strays"] == (0 if is_square else 1), details
+
+
+def test_a_percentage_radius_is_of_the_normalized_diagonal():
+    tall = {**ABSOLUTE, "canvas": [250, 400], "constraints": [{"type": "size", "group": "g0", "w": 40, "h": 40}]}
+    share = 20 / (((250**2 + 400**2) / 2) ** 0.5) * 100  # r = 20 px, as a browser resolves it
+    for radius, passes in ((f"{share:.4f}%", True), ("8%", False)):  # 8% of the width would also be 20 px
+        answer = _svg(f'<circle cx="125" cy="200" r="{radius}" fill="red"/>', size=(250, 400))
+        assert score(tall, answer)[1]["all_passed"] is passes
 
 
 def test_duplicate_shape_is_stray():

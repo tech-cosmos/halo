@@ -60,6 +60,7 @@ UNREADABLE_PAINT = (-1, -1, -1)
 _SHAPE_TAGS = {"rect", "circle", "ellipse", "line", "polygon"}
 _OTHER_DRAWING_TAGS = {"path", "polyline", "text"}
 _SKIPPED_TAGS = {"title", "desc", "metadata"}
+SVG_NAMESPACE = "http://www.w3.org/2000/svg"
 # Attributes that move, clip, filter or reference other content: the verifier cannot see their effect.
 _REFUSED_ATTRIBUTES = {"transform", "clip-path", "mask", "filter", "href"}
 _PAINT_PROPERTIES = ("fill", "stroke", "stroke-width", "fill-opacity", "stroke-opacity", "opacity")
@@ -172,6 +173,8 @@ def _parse_answer(text, canvas):
         return Drawing(error="malformed XML")
     if _local(root.tag) != "svg":
         return Drawing(error="root is not svg")
+    if _foreign(root.tag):
+        return Drawing(error="svg outside the SVG namespace")
     refused = _REFUSED_ATTRIBUTES.intersection(_local(k) for k in root.attrib)
     if refused:
         return Drawing(error=f"unsupported attribute {sorted(refused)[0]}")
@@ -183,7 +186,11 @@ def _parse_answer(text, canvas):
     style = _presentation(root, root_style)
     if "refused" in style:
         return Drawing(error=f"unsupported style property {style['refused']}")
-    error = _walk(root, style, _unit_interval(style.get("opacity"), 1.0), 0, drawing)
+    opacity = _unit_interval(style.get("opacity"), 1.0)
+    backdrop = _css_background(root)
+    if backdrop is not None:  # a browser fills the root's box with it, under every shape
+        drawing.shapes.append(Shape("rect", -1, backdrop, opacity, True, (0.0, 0.0, drawing.width, drawing.height)))
+    error = _walk(root, style, opacity, 0, drawing)
     if error:
         return Drawing(error=error)
     if len(drawing.shapes) > MAX_ELEMENTS:
@@ -194,6 +201,21 @@ def _parse_answer(text, canvas):
 def _local(name):
     """An element or attribute name without its namespace; case is kept, as SVG's names are case-sensitive."""
     return name.rsplit("}", 1)[-1] if isinstance(name, str) else ""
+
+
+def _foreign(name):
+    """Whether an element name sits in a namespace other than SVG's: a viewer draws no such element."""
+    return name.startswith("{") and not name.startswith("{" + SVG_NAMESPACE + "}")
+
+
+def _css_background(root):
+    """The paint of the root's CSS ``background`` or ``background-color`` declaration, or None."""
+    paint = None
+    for declaration in {_local(k): v for k, v in root.attrib.items()}.get("style", "").split(";"):
+        name, _, value = declaration.partition(":")
+        if name.strip().lower() in ("background", "background-color"):
+            paint = _paint(value)
+    return paint
 
 
 def _number(value):
@@ -251,6 +273,8 @@ def _walk(element, style, opacity, depth, drawing):
         tag = _local(child.tag)
         if tag in _SKIPPED_TAGS:
             continue
+        if _foreign(child.tag):
+            return f"element {tag} outside the SVG namespace"
         attributes = {_local(k): v for k, v in child.attrib.items()}
         refused = _REFUSED_ATTRIBUTES.intersection(attributes)
         if refused:
@@ -347,13 +371,16 @@ def _grow(shape, margin):
 
 def _geometry(tag, a, style, canvas):
     def num(name, default=None):
-        """An attribute in pixels; a percentage is of the canvas width (x names) or height (y names)."""
+        """An attribute in pixels; a percentage is of the canvas width (x names), height (y names) or, for ``r``,
+        its normalized diagonal."""
         if name not in a:
             return default
         value = a[name].strip()
         if value.endswith("%"):
             share = _number(value[:-1])
             reference = canvas[1] if name in ("y", "height", "cy", "ry", "y1", "y2") else canvas[0]
+            if name == "r":
+                reference = math.hypot(*canvas) / math.sqrt(2)
             return None if share is None else share / 100 * reference
         return _number(value)
 
@@ -390,8 +417,10 @@ def _geometry(tag, a, style, canvas):
         return None
     if len(points) == 3:
         return "triangle", bbox, {"points": points}
-    if len(points) == 4 and all(x in (bbox[0], bbox[2]) for x in xs) and all(y in (bbox[1], bbox[3]) for y in ys):
-        return "rect", bbox, {}
+    corners = all(x in (bbox[0], bbox[2]) for x in xs) and all(y in (bbox[1], bbox[3]) for y in ys)
+    edges = zip(points, points[1:] + points[:1], strict=True)
+    if len(set(points)) == 4 and corners and all(a[0] == b[0] or a[1] == b[1] for a, b in edges):
+        return "rect", bbox, {}  # the four corners walked round the box, not crossed as a bow tie
     return "polygon", bbox, {"points": points}
 
 
