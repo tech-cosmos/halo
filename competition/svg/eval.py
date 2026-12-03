@@ -35,7 +35,7 @@ def _line(name, s):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--model", default=MODEL, help="hub id, or a LoRA adapter directory (its base is read)")
-    parser.add_argument("--revision", default=None, help=f"hub revision of the base; {MODEL} defaults to the pinned one")
+    parser.add_argument("--revision", default=None, help="hub revision; the pinned one for the default model")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--per-family", type=int, default=25)
     parser.add_argument("--max-new-tokens", type=int, default=1024)
