@@ -64,8 +64,11 @@ seed. Decoding is greedy. The seed-0 adapter was trained at commit d86cd79c on a
   six trained families and does not carry to the unseen mirror and lattice relations.
 - The eval is our own generator and verifier and measures this task only. A separate check
   on math, knowledge, instruction following and tool calls looked for regressions against the base.
-- Eval sets 0, 1 and 2 were scored during development, dev set 3 chose between recipes, and eval set 4 was scored
-  once; sets 7, 8 and 9 were scored once, after the recipe was fixed.
+- Eval sets 0, 1 and 2 were scored during development, dev set 3 chose between recipes, and sets 7, 8 and 9 were
+  scored once, after the recipe was fixed.
+- Eval set 4 was scored once in development, on the seed-0 adapter and the 600-step reference. It was not on the
+  never-train list, so three of its 200 specs (count family) are also in seed 0's training rows under another
+  wording; seeds 1 and 2 hold none. Set 4 is not a reported set.
 
 ## Acknowledgment
 
