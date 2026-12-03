@@ -72,7 +72,7 @@ def summarize(rows):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--model", default=MODEL)
-    parser.add_argument("--revision", default=REVISION, help="hub revision of --model; the training config pins it")
+    parser.add_argument("--revision", default=None, help="hub revision of --model; the pinned one for the default")
     parser.add_argument("--adapter", default=None, help="LoRA adapter directory; off by default")
     parser.add_argument("--split", choices=SPLITS, default="eval")
     parser.add_argument("--families", default=None, help="comma list; default every family of the split")
@@ -89,7 +89,9 @@ def main():
     families = args.families.split(",") if args.families else (FAMILIES if args.split == "eval" else TRAIN_FAMILIES)
     specs = build_specs(args.split, families, args.per_family, args.first_seed)
     start = time.time()
-    generator = ChatGenerator(args.model, args.adapter, revision=args.revision)
+    generator = ChatGenerator(
+        args.model, args.adapter, revision=args.revision or (REVISION if args.model == MODEL else None)
+    )
     loaded = time.time()
     chats = [Chat([{"role": "user", "content": spec["prompt"]}]) for spec in specs]
     groups = generator.generate(

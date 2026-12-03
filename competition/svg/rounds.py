@@ -1,6 +1,7 @@
 """Offline GRPO in rounds on the SVG task: sample, score, train, evaluate, repeat, as one seeded run.
 
-Each round samples K answers per fresh train-split spec from the current policy (sample.py), keeps groups whose
+An optional SFT warm-up first trains a LoRA on gold SVGs of train-split specs and merges it, so the rounds (and
+their KL anchor) start from the warmed model. Each round samples K answers per fresh train-split spec from the current policy (sample.py), keeps groups whose
 rewards differ, trains offline GRPO from the previous round's checkpoint, then scores the adapter on the eval split
 (eval.py), paired by spec against the base and the previous round. Prints wall time per stage.
 Run: python competition/svg/rounds.py --out <dir> --seed 0
@@ -17,15 +18,17 @@ import time
 from pathlib import Path
 
 import yaml
-from generator import FAMILIES, TRAIN_FAMILIES, eval_specs
+from generator import FAMILIES, TRAIN_FAMILIES, build_specs, eval_specs
 from overlap import OverlapIndex
-from sample import MODEL
+from sample import MODEL, REVISION
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 CONFIG = REPO / "examples/grpo/offline/qwen3/offline-grpo-qwen3-4b-svg-lora.yaml"
+WARMUP_CONFIG = REPO / "examples/sft/qwen3/qwen3-4b-svg-warmup-lora.yaml"
 GROUPS_PER_STEP = 16  # groups' worth of rows per optimizer step: the config's batch x accumulation = this x --samples
 RUN_SEED_STRIDE = 1_000_000  # train-spec seeds of runs --seed N and N + 1 never meet
+WARMUP_SEED_OFFSET = 500_000  # warm-up specs start here within a run's stride; round specs stay below it
 
 
 def run_stage(name, cmd, log):
@@ -64,6 +67,15 @@ def training_groups(rows, steps, rng, eval_index=None):
     return varied[: min(steps, len(varied) // GROUPS_PER_STEP) * GROUPS_PER_STEP]
 
 
+def warmup_rows(specs, eval_index):
+    """SFT rows answering each spec with its gold SVG; specs `eval_index` matches exactly or nearly are dropped."""
+    return [
+        {"messages": [{"role": "user", "content": s["prompt"]}, {"role": "assistant", "content": s["gold_svg"]}]}
+        for s in specs
+        if eval_index.match(s) not in ("exact", "near")
+    ]
+
+
 def offline_row(row):
     return {
         "prompt": [{"role": "user", "content": row["prompt"]}],
@@ -99,8 +111,16 @@ def eval_report(rows):
     return {"seen": side(False), "held_out": side(True)}
 
 
-def write_round_config(path, args, data, train_dir, max_steps, resume):
+def pin_model(config, model):
+    """Train from `model`; the config's hub revision pins only the hub base, not a local warmed model."""
+    if model != MODEL:
+        config.update(model_name_or_path=str(model))
+        config.pop("model_revision", None)
+
+
+def write_round_config(path, args, data, train_dir, max_steps, resume, model=MODEL):
     config = yaml.safe_load(CONFIG.read_text())
+    pin_model(config, model)
     rows = config["per_device_train_batch_size"] * config["gradient_accumulation_steps"]
     if rows != GROUPS_PER_STEP * args.samples:
         raise ValueError(f"{CONFIG.name} trains {rows} rows a step, not {GROUPS_PER_STEP} groups x {args.samples}")
@@ -124,6 +144,42 @@ def evaluate(args, model, out):
     return read_jsonl(out / "eval_rows.jsonl"), seconds
 
 
+def warm_up(args, eval_index, out):
+    """Train the SFT warm-up LoRA on gold SVGs, merge it into the base; return (merged model dir, record)."""
+    out.mkdir(exist_ok=True)
+    config = yaml.safe_load(WARMUP_CONFIG.read_text())
+    rows_per_step = config["per_device_train_batch_size"] * config["gradient_accumulation_steps"]
+    per_family = -(-args.warmup_steps * rows_per_step // len(TRAIN_FAMILIES))
+    first_seed = args.seed * RUN_SEED_STRIDE + WARMUP_SEED_OFFSET
+    specs = build_specs("train", TRAIN_FAMILIES, per_family, first_seed)
+    rows = warmup_rows(specs, eval_index)
+    data = out / "train.jsonl"
+    data.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    config.update(
+        dataset=[str(data)],
+        output_dir=str(out / "train"),
+        max_steps=args.warmup_steps,
+        save_steps=args.warmup_steps,
+        seed=args.seed,
+        data_seed=args.seed,
+    )
+    (out / "config.yaml").write_text(yaml.safe_dump(config, sort_keys=False))
+    times = {
+        "train": run_stage(
+            "warmup",
+            [sys.executable, str(REPO / "scripts/training/sft.py"), str(out / "config.yaml")],
+            out / "train.log",
+        )
+    }
+    merged = out / "merged"
+    cmd = [sys.executable, str(REPO / "scripts/after_training/merge_peft_adapters.py")]
+    cmd += ["--adapter_dir", str(out / "train" / f"checkpoint-{args.warmup_steps}"), "--output_dir", str(merged)]
+    cmd += ["--base_revision", REVISION]
+    times["merge"] = run_stage("merge", cmd, out / "merge.log")
+    record = {"first_seed": first_seed, "specs": len(specs), "eval_overlap_dropped": len(specs) - len(rows)}
+    return merged, {**record, "steps": args.warmup_steps, "seconds": times}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, required=True)
@@ -138,10 +194,13 @@ def main():
     parser.add_argument("--eval-per-family", type=int, default=25)
     parser.add_argument("--eval-sets", type=int, nargs="+", default=[0, 1, 2], help="eval.py seeds never trained on")
     parser.add_argument("--min-distinct", type=float, default=0.5, help="stop below this share of round 0's")
+    parser.add_argument("--warmup-steps", type=int, default=0, help="SFT steps on gold SVGs before round 0; 0 = none")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     rng = random.Random(args.seed)
     per_family = -(-round(args.steps_per_round * GROUPS_PER_STEP * args.oversample) // len(TRAIN_FAMILIES))
+    if args.rounds * per_family * len(FAMILIES) > WARMUP_SEED_OFFSET:
+        raise ValueError(f"{args.rounds} rounds of {per_family} specs per family reach the warm-up seeds")
     train_dir = args.out / "train"
     log = args.out / "rounds.jsonl"
     sets = sorted({*args.eval_sets, args.eval_seed})
@@ -150,13 +209,24 @@ def main():
     base_eval = args.out / "eval-base"
     base_rows, seconds = evaluate(args, MODEL, base_eval)
     print(f"base: {json.dumps(eval_report(base_rows))}  eval {seconds:.0f} s", flush=True)  # noqa: T201
-    previous_rows, adapter, steps_done, first_distinct = base_rows, None, 0, None
+    policy, previous_rows = MODEL, base_rows
+    if args.warmup_steps:
+        policy, record = warm_up(args, eval_index, args.out / "warmup")
+        previous_rows, record["seconds"]["eval"] = evaluate(args, policy, args.out / "warmup" / "eval")
+        record.update(
+            round="warmup",
+            eval=eval_report(previous_rows),
+            vs_base={side: paired(base_rows, previous_rows, side == "held_out", rng) for side in ("seen", "held_out")},
+        )
+        append_jsonl(log, record)
+        print(f"warmup: {json.dumps(record)}", flush=True)  # noqa: T201
+    adapter, steps_done, first_distinct = None, 0, None
     for r in range(args.rounds):
         start = time.time()
         here = args.out / f"round-{r}"
         here.mkdir(exist_ok=True)
         first_seed = args.seed * RUN_SEED_STRIDE + r * per_family * len(FAMILIES)
-        cmd = [sys.executable, str(HERE / "sample.py"), "--model", MODEL, "--split", "train"]
+        cmd = [sys.executable, str(HERE / "sample.py"), "--model", str(policy), "--split", "train"]
         cmd += ["--per-family", str(per_family), "--first-seed", str(first_seed), "--samples", str(args.samples)]
         cmd += ["--batch-size", str(args.sample_batch_size), "--max-new-tokens", str(args.max_new_tokens)]
         cmd += ["--seed", str(args.seed * 1000 + r), "--out", str(here / "samples")]
@@ -186,7 +256,7 @@ def main():
         data = here / "train.jsonl"
         data.write_text("".join(json.dumps(offline_row(g)) + "\n" for g in groups))
         config = here / "config.yaml"
-        write_round_config(config, args, data, train_dir, steps_done + steps, resume=adapter is not None)
+        write_round_config(config, args, data, train_dir, steps_done + steps, adapter is not None, policy)
         cmd = [sys.executable, str(REPO / "scripts/training/grpo/offline.py"), str(config)]
         times["train"] = run_stage("train", cmd, here / "train.log")
         steps_done += steps

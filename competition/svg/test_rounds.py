@@ -4,7 +4,8 @@ import random
 
 from generator import build_spec
 from overlap import OverlapIndex
-from rounds import GROUPS_PER_STEP, distinct_share, offline_row, paired, training_groups
+from rounds import GROUPS_PER_STEP, distinct_share, offline_row, paired, pin_model, training_groups, warmup_rows
+from sample import MODEL, REVISION
 
 
 def _row(seed, rewards, texts=None, held_out=False):
@@ -54,3 +55,19 @@ def test_paired_change_is_per_spec_and_per_split():
     assert seen["n"] == held["n"] == 10
     assert abs(seen["mean"] - 0.3) < 1e-9 and seen["lo"] > 0
     assert abs(held["mean"] + 0.1) < 1e-9 and held["hi"] < 0
+
+
+def test_warmup_rows_answer_with_gold_and_skip_eval_matches():
+    specs = [build_spec("train", s) for s in range(6)]
+    rows = warmup_rows(specs, OverlapIndex(specs[:2]))
+    assert [r["messages"][0]["content"] for r in rows] == [s["prompt"] for s in specs[2:]]
+    assert [r["messages"][1] for r in rows] == [{"role": "assistant", "content": s["gold_svg"]} for s in specs[2:]]
+
+
+def test_a_warmed_model_drops_the_hub_revision_pin():
+    hub = {"model_name_or_path": MODEL, "model_revision": REVISION}
+    pin_model(hub, MODEL)
+    assert hub == {"model_name_or_path": MODEL, "model_revision": REVISION}
+    local = dict(hub)
+    pin_model(local, "/scratch/run/warmup/merged")
+    assert local == {"model_name_or_path": "/scratch/run/warmup/merged"}
