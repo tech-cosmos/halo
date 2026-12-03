@@ -115,6 +115,7 @@ class _FakeStages:
         self.dev_pass, self.evals, self.sampled_seeds = dev_pass, [], []
 
     def __call__(self, name, cmd, log):
+        Path(log).write_text("")  # as run_stage opens it: the stage's directory must already exist
         script = Path(cmd[1]).name
         if script == "eval.py":
             model, seed = _flag(cmd, "--model"), int(_flag(cmd, "--seed"))

@@ -209,6 +209,7 @@ def warm_up(args, eval_index, out):
 
 def final_eval(args, chosen, out, rng):
     """Score the base and the chosen model once on every reported eval set; return the paired record."""
+    out.mkdir(exist_ok=True)
     base_rows, chosen_rows, seconds = [], [], 0.0
     for n in args.eval_sets:
         for rows, model, name in ((base_rows, MODEL, "base"), (chosen_rows, chosen[1], "chosen")):
