@@ -228,14 +228,22 @@ def warmup_specs(seed, steps):
     return first_seed, build_specs("train", TRAIN_FAMILIES, -(-rows // len(TRAIN_FAMILIES)), first_seed)
 
 
+def write_or_match(path, text):
+    """Write `text` to `path`, or raise if the file already holds other text: a shared or resumed warm-up directory
+    must belong to this run's warm-up."""
+    if path.is_file() and path.read_text() != text:
+        raise ValueError(f"{path} holds another warm-up than this run's: give a new --warmup-dir")
+    path.write_text(text)
+
+
 def warm_up(args, eval_index, out):
     """Train the SFT warm-up LoRA on gold SVGs, saving every step in --warmup-evals; return (train dir, record)."""
-    out.mkdir(exist_ok=True)
+    out.mkdir(parents=True, exist_ok=True)
     config = yaml.safe_load(WARMUP_CONFIG.read_text())
     first_seed, specs = warmup_specs(args.seed, args.warmup_steps)
     rows = warmup_rows(specs, eval_index)
     data = out / "train.jsonl"
-    data.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    write_or_match(data, "".join(json.dumps(r) + "\n" for r in rows))
     config.update(
         dataset=[str(data)],
         output_dir=str(out / "train"),
@@ -244,7 +252,7 @@ def warm_up(args, eval_index, out):
         seed=args.seed,
         data_seed=args.seed,
     )
-    (out / "config.yaml").write_text(yaml.safe_dump(config, sort_keys=False))
+    write_or_match(out / "config.yaml", yaml.safe_dump(config, sort_keys=False))
     cmd = [sys.executable, str(REPO / "scripts/training/sft.py"), str(out / "config.yaml")]
     seconds = cached_stage(args.resume, "warmup", cmd, out / "train.log")
     record = {"first_seed": first_seed, "specs": len(specs), "eval_overlap_dropped": len(specs) - len(rows)}
@@ -325,6 +333,11 @@ def build_parser():
     )
     parser.add_argument("--warmup-steps", type=int, default=0, help="SFT steps on gold SVGs before round 0; 0 = none")
     parser.add_argument(
+        "--warmup-dir",
+        type=Path,
+        help="warm-up directory (default <out>/warmup); runs sharing one train it once when they pass --resume",
+    )
+    parser.add_argument(
         "--warmup-evals", type=int, nargs="*", default=[], help="earlier warm-up steps also saved and scored on dev"
     )
     return parser
@@ -360,18 +373,19 @@ def main(argv=None):
     print(f"base (dev): {json.dumps(eval_report(base_rows))}  eval {seconds:.0f} s", flush=True)  # noqa: T201
     policy, previous_rows, chosen = MODEL, base_rows, None
     if args.warmup_steps:
-        train, record = warm_up(args, eval_index, args.out / "warmup")
-        curve, previous_rows = warmup_curve(args, train, base_rows, rng, args.out / "warmup")
+        warm = args.warmup_dir or args.out / "warmup"
+        train, record = warm_up(args, eval_index, warm)
+        curve, previous_rows = warmup_curve(args, train, base_rows, rng, warm)
         curve[-1].update(record, seconds={**record["seconds"], **curve[-1]["seconds"]})
         for point in curve:
             append_jsonl(log, point)
             print(f"warmup step {point['step']} (dev): {json.dumps(point)}", flush=True)  # noqa: T201
         chosen = ("warmup", train / f"checkpoint-{args.warmup_steps}")
         if args.rounds:
-            policy = args.out / "warmup" / "merged"
+            policy = warm / "merged"
             cmd = [sys.executable, str(REPO / "scripts/after_training/merge_peft_adapters.py")]
             cmd += ["--adapter_dir", str(chosen[1]), "--output_dir", str(policy), "--base_revision", REVISION]
-            cached_stage(args.resume, "merge", cmd, args.out / "warmup" / "merge.log")
+            cached_stage(args.resume, "merge", cmd, warm / "merge.log")
     adapter, steps_done, first_distinct = None, 0, None
     for r in range(args.rounds):
         start = time.time()

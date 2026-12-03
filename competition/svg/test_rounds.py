@@ -344,3 +344,21 @@ def test_a_resumed_run_reruns_only_unfinished_stages_and_matches_a_whole_run(tmp
         assert (tmp_path / "cut" / data).read_text() == (tmp_path / "whole" / data).read_text()
     with pytest.raises(ValueError, match="--resume"):
         rounds.main(["--out", str(tmp_path / "whole"), *args])
+
+
+def test_runs_sharing_a_warmup_dir_train_and_merge_it_once(tmp_path, monkeypatch):
+    shared = tmp_path / "warm"
+    args = ["--rounds", "1", "--steps-per-round", "1", "--eval-per-family", "2", "--eval-sets"]
+    args += ["--warmup-steps", "2", "--warmup-dir", str(shared), "--resume"]
+    first = _FakeStages(dev_pass={})
+    monkeypatch.setattr(rounds, "run_stage", first)
+    rounds.main(["--out", str(tmp_path / "grpo"), *args])
+    second = _FakeStages(dev_pass={})
+    monkeypatch.setattr(rounds, "run_stage", second)
+    rounds.main(["--out", str(tmp_path / "imitation"), *args, "--round-kind", "imitation"])
+    assert [s for s, _ in first.configs] == ["sft.py", "sample", "offline.py"] and len(first.merged) == 1
+    assert [s for s, _ in second.configs] == ["sample", "sft.py"] and second.merged == []
+    assert ("sample", str(shared / "merged")) in second.configs
+    assert str(shared / "train" / "checkpoint-2") not in [m for m, _ in second.evals]
+    with pytest.raises(ValueError, match="another warm-up"):
+        rounds.main(["--out", str(tmp_path / "other"), *args, "--seed", "1"])
