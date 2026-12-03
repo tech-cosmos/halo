@@ -21,17 +21,32 @@ draws each spec with machine-readable constraints and one gold SVG. A pure-Pytho
 answer's SVG subset and checks every constraint, so the score needs no judge model. The recipe is one SFT run of
 Halo's `scripts/training/sft.py`: a rank-32 LoRA on gold answers to specs of six trained families on nine canvas
 sizes (`examples/sft/qwen3/qwen3-4b-svg-warmup-lora.yaml`, driven by `rounds.py`). Two families (symmetry, grid)
-and one canvas size (250x400) never appear in training, so the eval can show what carries over. Offline GRPO in
-rounds on top of the SFT adapter (`rounds.py` without `--rounds 0`) was tried twice and gained nothing outside
-noise over the SFT run on the dev set; it is not in the recipe.
+and one canvas size (250x400) never appear in training, so the eval can show what carries over.
+
+Reinforcement learning on top of the SFT adapter was tried three ways and none met its mark, so it is not in the
+recipe: offline GRPO in rounds, twice (`rounds.py` without `--rounds 0`), then on-policy micro-rounds (branch
+`sft/svg-lane` at ffcd1d5e, not in this tree): 100 updates from the seed-0 adapter, each on 16 kept groups of 8
+samples at temperature 1, LR 2e-5, KL 0.02 to the hub base. On dev set 3, trained families on seen canvases, greedy
+pass went 0.848 -> 0.872 (+0.024, 95% interval -0.040 to +0.080) and one sample at temperature 1 0.744 -> 0.784
+(+0.040, -0.040 to +0.136); the marks were +0.04 and +0.06 with the interval above 0.
 
 ## Result
 
 <!-- The headline number without and with your change, the unit, and the conditions that fix it: GPU type and
 count, model, sequence length, batch size, seed, repeats. Then one line per measured point, slowdowns included. -->
 
-<!-- Not filled yet: the numbers come from the final scoring of the base and the three kept adapters (seeds 0, 1,
-2) on eval sets 7, 8, 9, with sets 0, 1, 2 beside them, and go into result in submission.yaml first. -->
+Pass rate over all eight families (the share of specs whose SVG passes every constraint, what `eval.py` prints
+first), eval sets 7, 8 and 9, 600 specs, greedy decoding, scored once after the recipe was fixed, one RTX 6000 PRO:
+**0.152** for the base model, **0.670** for the mean of the three adapters (seeds 0, 1, 2: 0.675, 0.655, 0.680).
+
+| Sets 7-9, mean of three seeds | base | trained |
+|---|---|---|
+| trained families, seen canvases (375 specs) | 0.136 | 0.849 |
+| trained families, held-out canvas 250x400 (75 specs) | 0.133 | 0.876 |
+| held-out families symmetry and grid (150 specs) | 0.200 | 0.120 |
+
+The gain is on the six trained families, on the held-out canvas too; on the two held-out families the adapters
+pass less often than the base.
 
 ## How to reproduce
 

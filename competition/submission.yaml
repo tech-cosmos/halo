@@ -68,18 +68,21 @@ run:
 # and the same data. With a reference row, python scripts/benchmarks/reference/compare.py run measures both,
 # and compare.py report prints the block for this section (README, "Measuring an optimization").
 result:
-  metric: ""        # what you measured, for example "tokens per second per GPU" or "task success"
-  unit: ""
-  baseline: null    # headline number WITHOUT your change (base commit, or the base model)
-  value: null       # the same WITH it
-  repeats: null     # how many times you measured each side. At least 3.
-  seed: null
-  conditions: ""    # anything else that fixes the measurement: batch size, context length, sampling settings
+  metric: "pass rate over all 8 families: share of eval specs whose SVG passes every constraint of the verifier"  # what you measured, for example "tokens per second per GPU" or "task success"
+  unit: "share of specs"
+  baseline: 0.152    # headline number WITHOUT your change (base commit, or the base model)
+  value: 0.670      # the same WITH it
+  repeats: 3        # how many times you measured each side. At least 3.
+  seed: 0
+  conditions: "eval.py at fa61ccfb on eval sets 7, 8 and 9 (600 specs, 25 per family per set), scored once after the recipe was fixed; greedy decoding; baseline = the hub base model; value = mean of three adapters trained with --seed 0, 1 and 2 (0.675, 0.655, 0.680); one RTX 6000 PRO"  # anything else that fixes the measurement: batch size, context length, sampling settings
   # Every point you measured, slowdowns included, and every point your category requires. A submission that
   # leaves one out isn't judged. For SFT step time the required points are sequence lengths 1k, 2k, 4k, 8k,
   # 16k and 32k, each at batch size 1 and at the largest batch that fits. Long-context work also needs 64k
   # and 128k.
-  points: []        # - {label: "seq 4k, batch 1", baseline: 41200, value: 48900}
+  points:           # - {label: "seq 4k, batch 1", baseline: 41200, value: 48900}
+    - {label: "trained families, seen canvases, sets 7-9 (375 specs), mean of 3 seeds", baseline: 0.136, value: 0.849}
+    - {label: "trained families, held-out canvas 250x400, sets 7-9 (75 specs), mean of 3 seeds", baseline: 0.133, value: 0.876}
+    - {label: "held-out families symmetry and grid, sets 7-9 (150 specs), mean of 3 seeds: a fall", baseline: 0.200, value: 0.120}
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
@@ -157,7 +160,7 @@ writeup: ""         # address of your writeup on your HuggingFace Space or on Lo
                     # a "Platforms used" section.
 artifacts: []       # paths with logs, traces or profiles
 agents: []          # coding agents used: - {name: "Claude Code", model: "..."}
-notes: ""           # free form: anything else the judges should know
+notes: "Reinforcement learning was tried three ways on top of the SFT adapter and none met its mark, so the recipe is SFT only: offline GRPO in rounds twice (rounds.py without --rounds 0), then on-policy micro-rounds (code on branch sft/svg-lane at ffcd1d5e, not in the submitted tree): 100 updates from the seed-0 adapter, each on 16 kept groups x 8 samples at temperature 1, LR 2e-5, KL 0.02 to the hub base. On dev set 3, trained families on seen canvases: greedy pass 0.848 -> 0.872 (+0.024, 95% interval -0.040 to +0.080), one sample at temperature 1 0.744 -> 0.784 (+0.040, -0.040 to +0.136); the marks were +0.04 and +0.06 with the interval above 0."           # free form: anything else the judges should know
 limitations: ""     # free form: where it does not help, what it costs, what you did not test
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
