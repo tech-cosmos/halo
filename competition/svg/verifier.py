@@ -6,7 +6,7 @@
 
 import math
 
-from svg_subset import nearest_palette_colour, parse_answer
+from svg_subset import is_background, nearest_palette_colour, parse_answer
 
 STRAY_DISCOUNT = 0.8
 VISIBLE_ALPHA = 0.1  # below this opacity a shape counts as not drawn
@@ -43,7 +43,8 @@ def _score(spec, text, finished):
     if not visible:
         return 0.0, {"gate": "draws nothing visible", "reward": 0.0}
     members, strays = _match(spec["groups"], visible)
-    strays += len(drawing.shapes) - len(visible)
+    background = [s for s in drawing.shapes if _is_painted(s) and is_background(s.rgb)]
+    strays += len(drawing.shapes) - len(visible) - len(background)
     tol = tolerance(canvas)
     results = []
     for constraint in _all_constraints(spec):
@@ -70,10 +71,8 @@ def _samples(shape):
     """Points spread over the painted area of `shape` (along it, for a line)."""
     if shape.kind == "line":
         p = shape.params
-        return [
-            (p["x1"] + (p["x2"] - p["x1"]) * i / SAMPLES_PER_SIDE, p["y1"] + (p["y2"] - p["y1"]) * i / SAMPLES_PER_SIDE)
-            for i in range(SAMPLES_PER_SIDE + 1)
-        ]
+        steps = [i / SAMPLES_PER_SIDE for i in range(SAMPLES_PER_SIDE + 1)]
+        return [(p["x1"] + (p["x2"] - p["x1"]) * t, p["y1"] + (p["y2"] - p["y1"]) * t) for t in steps]
     x0, y0, x1, y1 = shape.bbox
     points = [
         (x0 + (x1 - x0) * (i + 0.5) / SAMPLES_PER_SIDE, y0 + (y1 - y0) * (j + 0.5) / SAMPLES_PER_SIDE)
@@ -89,7 +88,7 @@ def _visible_shapes(drawing):
     occluders = [s for s in shapes if _is_painted(s) and s.filled and s.alpha >= OCCLUDER_ALPHA]
     visible = []
     for shape in shapes:
-        if not _is_painted(shape) or shape.kind == "other":
+        if not _is_painted(shape) or shape.kind == "other" or is_background(shape.rgb):
             continue
         if shape.kind == "line":
             if math.hypot(shape.width, shape.height) < 2 * MIN_SIDE:
@@ -200,7 +199,7 @@ def _inside(c, members, canvas):
 
 
 def _overlap_depth(s, t):
-    if s.kind == "circle" and t.kind == "circle" and s.params["rx"] == s.params["ry"] and t.params["rx"] == t.params["ry"]:
+    if all(u.kind == "circle" and u.params["rx"] == u.params["ry"] for u in (s, t)):
         return s.params["rx"] + t.params["rx"] - math.dist(s.centre, t.centre)
     dx = min(s.bbox[2], t.bbox[2]) - max(s.bbox[0], t.bbox[0])
     dy = min(s.bbox[3], t.bbox[3]) - max(s.bbox[1], t.bbox[1])

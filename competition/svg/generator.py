@@ -240,7 +240,9 @@ def _build_relative(scene):
         if centre is None:
             return False
         scene.place(third, centre)
-        scene.sentences.append(f"Also draw {_sized(third)} centred at ({centre[0]}, {centre[1]}), overlapping nothing.")
+        scene.sentences.append(
+            f"Also draw {_sized(third)} centred at ({centre[0]}, {centre[1]}), overlapping nothing."
+        )
         scene.constraints += [
             _size_constraint(third),
             _at_constraint(third, [centre]),

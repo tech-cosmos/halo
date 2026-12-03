@@ -123,6 +123,13 @@ def test_invisible_or_unsupported_shapes_never_help(decoy):
     assert with_good == pytest.approx(0.8)
 
 
+def test_a_white_background_is_neither_a_shape_nor_a_stray():
+    backdrop = '<rect width="100%" height="100%" fill="white"/>'
+    assert _reward(ABSOLUTE, backdrop + GOOD_CIRCLE) == 1.0
+    assert _reward(ABSOLUTE, GOOD_CIRCLE + '<circle cx="100" cy="100" r="25" fill="#fff"/>') < 0.5  # erased
+    assert _reward(ABSOLUTE, '<circle cx="100" cy="100" r="20" fill="#fff5f5"/>') == 0.0  # near-white, not pink
+
+
 def test_duplicate_shape_is_stray():
     assert _reward(ABSOLUTE, GOOD_CIRCLE * 2) == pytest.approx(0.8)
 
@@ -143,7 +150,8 @@ def test_grade_falls_with_the_error():
 
 def test_row_constraints_grade_alignment_and_spacing():
     even = "".join(f'<rect x="{x}" y="90" width="20" height="20" fill="blue"/>' for x in (20, 80, 140))
-    uneven = "".join(f'<rect x="{x}" y="{y}" width="20" height="20" fill="blue"/>' for x, y in ((20, 90), (50, 90), (140, 130)))
+    corners = ((20, 90), (50, 90), (140, 130))
+    uneven = "".join(f'<rect x="{x}" y="{y}" width="20" height="20" fill="blue"/>' for x, y in corners)
     assert _reward(ROW, even) == 1.0
     _, details = score(ROW, _svg(uneven))
     assert [c["passed"] for c in details["constraints"]] == [True, True, False, False]

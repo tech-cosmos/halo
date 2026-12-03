@@ -51,6 +51,7 @@ _NAMED_COLOURS = PALETTE | {
     "lightgray": (211, 211, 211),
     "lightgrey": (211, 211, 211),
 }
+BACKGROUND = (255, 255, 255)
 # A paint the parser cannot read: it draws (a browser falls back to some colour) but matches no palette entry.
 UNREADABLE_PAINT = (-1, -1, -1)
 
@@ -120,11 +121,18 @@ class Drawing:
 
 
 def nearest_palette_colour(rgb):
-    """Return the palette name within COLOUR_MATCH_DISTANCE of `rgb`, or None."""
-    if rgb is None or rgb == UNREADABLE_PAINT:
+    """Return the palette name within COLOUR_MATCH_DISTANCE of `rgb`, or None (also for the background's colour)."""
+    if rgb is None or rgb == UNREADABLE_PAINT or is_background(rgb):
         return None
     name, distance = min(((n, math.dist(rgb, c)) for n, c in PALETTE.items()), key=lambda item: item[1])
     return name if distance <= COLOUR_MATCH_DISTANCE else None
+
+
+def is_background(rgb):
+    """Whether `rgb` is nearer the white canvas than any palette colour: such a shape cannot be seen."""
+    if rgb is None or rgb == UNREADABLE_PAINT:
+        return False
+    return math.dist(rgb, BACKGROUND) < min(math.dist(rgb, c) for c in PALETTE.values())
 
 
 def parse_answer(text, canvas):
@@ -245,7 +253,8 @@ def _walk(element, style, opacity, depth, drawing):
             if error:
                 return error
         elif tag in _SHAPE_TAGS:
-            drawing.shapes.append(_shape(tag, attributes, child_style, child_opacity, len(drawing.shapes)))
+            canvas = (drawing.width, drawing.height)
+            drawing.shapes.append(_shape(tag, attributes, child_style, child_opacity, len(drawing.shapes), canvas))
         elif tag in _OTHER_DRAWING_TAGS:
             drawing.shapes.append(Shape("other", len(drawing.shapes), None, 0.0, False))
         else:
@@ -286,7 +295,7 @@ def _paint(value):
     return UNREADABLE_PAINT
 
 
-def _shape(tag, attributes, style, opacity, order):
+def _shape(tag, attributes, style, opacity, order, canvas):
     hidden = style.get("display") == "none" or style.get("visibility") in ("hidden", "collapse")
     if tag == "line":
         rgb = _paint(style.get("stroke"))
@@ -297,16 +306,24 @@ def _shape(tag, attributes, style, opacity, order):
         alpha = opacity * _unit_interval(style.get("fill-opacity"), 1.0)
         filled = rgb is not None
     shape = Shape("other", order, rgb, alpha if rgb is not None else 0.0, filled, hidden=hidden)
-    geometry = _geometry(tag, attributes, style)
+    geometry = _geometry(tag, attributes, style, canvas)
     if geometry is None:
         return shape  # malformed geometry draws nothing the verifier can place
     shape.kind, shape.bbox, shape.params = geometry
     return shape
 
 
-def _geometry(tag, a, style):
+def _geometry(tag, a, style, canvas):
     def num(name, default=None):
-        return _number(a.get(name)) if name in a else default
+        """An attribute in pixels; a percentage is of the canvas width (x names) or height (y names)."""
+        if name not in a:
+            return default
+        value = a[name].strip()
+        if value.endswith("%"):
+            share = _number(value[:-1])
+            reference = canvas[1] if name in ("y", "height", "cy", "ry", "y1", "y2") else canvas[0]
+            return None if share is None else share / 100 * reference
+        return _number(value)
 
     if tag == "rect":
         x, y, w, h = num("x", 0.0), num("y", 0.0), num("width"), num("height")
