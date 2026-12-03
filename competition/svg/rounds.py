@@ -23,7 +23,7 @@ from sample import MODEL
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 CONFIG = REPO / "examples/grpo/offline/qwen3/offline-grpo-qwen3-4b-svg-lora.yaml"
-GROUPS_PER_STEP = 16  # prompts per optimizer step; the config's batch x accumulation holds this x --samples rows
+GROUPS_PER_STEP = 16  # groups' worth of rows per optimizer step: the config's batch x accumulation = this x --samples
 RUN_SEED_STRIDE = 1_000_000  # train-spec seeds of runs --seed N and N + 1 never meet
 
 
