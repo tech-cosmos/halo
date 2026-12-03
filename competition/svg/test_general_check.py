@@ -3,7 +3,7 @@
 import pytest
 
 from general_check import compare
-from general_tasks import Item, _openai_schema, score
+from general_tasks import Item, _draw, _openai_schema, score
 from ifeval_rules import follows_all
 from textgen import Chat
 
@@ -30,7 +30,15 @@ def test_math_reads_the_marked_answer_before_the_last_number(reply, expected):
 
 @pytest.mark.parametrize(
     ("reply", "expected"),
-    [("B", 1.0), ("B. Paris", 1.0), ("(B)", 1.0), ("The answer is B.", 1.0), ("Answer: B", 1.0), ("A", 0.0), ("", 0.0)],
+    [
+        ("B", 1.0),
+        ("B. Paris", 1.0),
+        ("(B)", 1.0),
+        ("The answer is B.", 1.0),
+        ("Answer: B", 1.0),
+        ("A", 0.0),
+        ("", 0.0),
+    ],
 )
 def test_knowledge_takes_the_stated_letter(reply, expected):
     assert score(_item("knowledge", "B"), reply) == expected
@@ -107,6 +115,20 @@ def test_compare_flags_a_drop_only_outside_the_interval(capsys):
     assert "DROP" in capsys.readouterr().out
     assert compare(base, _side([1.0] * 79 + [0.0] * 21)) is False
     assert compare(base, base) is False
+
+
+def test_compare_calls_a_wide_interval_unresolved_and_prints_its_worst_case(capsys):
+    base = _side([1.0] * 80 + [0.0] * 20)
+    ten_down_eight_up = _side([1.0] * 70 + [0.0] * 10 + [1.0] * 8 + [0.0] * 12)
+    assert compare(base, ten_down_eight_up) is False
+    row = capsys.readouterr().out.splitlines()[1].split()
+    assert row[2] == "18" and row[-2] == "unresolved" and float(row[-3]) < -0.03
+
+
+def test_draw_keeps_the_smaller_set_as_its_prefix():
+    rows = list(range(1319))
+    assert _draw(rows, 300, "math")[:100] == _draw(rows, 100, "math")
+    assert sorted(_draw(rows, 5000, "math")) == rows
 
 
 def test_compare_refuses_different_item_sets():

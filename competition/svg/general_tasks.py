@@ -24,10 +24,11 @@ SOURCES = {
     "google/IFEval": "966cd89545d6b6acfd7638bc708b98261ca58e84",
     "gorilla-llm/Berkeley-Function-Calling-Leaderboard": "61fc0608cfd831fcfbbaa676ebdfef0ed963eeda",
 }
-# Items per area, and the token budget each area's answers get.
-AREA_SIZES = {"math": 100, "knowledge": 100, "instructions": 120, "tools": 100}
+# Items per area, and the token budget each area's answers get. A paired 95% interval is about
+# +-1.96 * sqrt(flipped share / n) wide: n near 400 keeps it inside +-0.03 when a tenth of the items flip.
+AREA_SIZES = {"math": 300, "knowledge": 400, "instructions": 446, "tools": 300}
 MAX_NEW_TOKENS = {"math": 1024, "knowledge": 32, "instructions": 1280, "tools": 384}
-BFCL_PARTS = {"simple": 40, "multiple": 40, "irrelevance": 20}
+BFCL_PARTS = {"simple": 120, "multiple": 120, "irrelevance": 60}
 
 
 @dataclass(frozen=True)
@@ -43,7 +44,10 @@ def _fetch(repo: str, filename: str) -> str:
 
 
 def _draw(rows: list, count: int, salt: str) -> list:
-    return random.Random(f"{SET_SEED}:{salt}").sample(rows, min(count, len(rows)))
+    """A seeded shuffle's first `count` rows, so a larger count keeps every item a smaller one drew."""
+    order = list(rows)
+    random.Random(f"{SET_SEED}:{salt}").shuffle(order)
+    return order[:count]
 
 
 def _user(text: str, tools: list[dict] | None = None) -> Chat:
@@ -105,7 +109,8 @@ def _tool_items() -> list[Item]:
                 answers = {row["id"]: row["ground_truth"] for row in map(json.loads, f)}
         for row in _draw(questions, count, f"tools/{part}"):
             tools = [{"type": "function", "function": _openai_schema(fn)} for fn in row["function"]]
-            items.append(Item("tools", f"bfcl/{row['id']}", Chat(row["question"][0], tools), answers.get(row["id"], [])))
+            chat = Chat(row["question"][0], tools)
+            items.append(Item("tools", f"bfcl/{row['id']}", chat, answers.get(row["id"], [])))
     return items
 
 

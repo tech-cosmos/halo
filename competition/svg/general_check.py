@@ -5,7 +5,8 @@
 
 `run` scores the base and, given an adapter, the adapter on the same fixed items in one process (greedy decoding),
 writes one JSON per side and prints the paired comparison. An area whose 95% bootstrap interval of the paired
-difference lies wholly below zero is a DROP, and the command then exits 1.
+difference lies wholly below zero is a DROP, and the command then exits 1. "worst" is the interval's low end, the
+largest drop the run cannot exclude; an area where it passes -RESOLUTION without a DROP is "unresolved".
 """
 
 import argparse
@@ -19,6 +20,8 @@ from general_tasks import AREA_SIZES, MAX_NEW_TOKENS, SOURCES, build_items, scor
 from textgen import ChatGenerator
 
 BOOTSTRAP_RESAMPLES = 4000
+# The drop (in score share) the guard is sized to rule out.
+RESOLUTION = 0.03
 
 
 def _score_side(generator: ChatGenerator, items: list, batch_size: int, label: str) -> dict:
@@ -52,14 +55,17 @@ def _interval(diffs: list[float]) -> tuple[float, float]:
 
 
 def compare(base: dict, ours: dict) -> bool:
-    """Print the paired per-area table; return True when some area drops outside its interval."""
+    """Print the paired per-area table; return True when some area drops outside its interval.
+
+    flips counts the items whose score differs between the two sides: they alone set the interval's width.
+    """
     base_scores = {r["id"]: r for r in base["items"]}
     ours_scores = {r["id"]: r for r in ours["items"]}
     if base_scores.keys() != ours_scores.keys():
         raise ValueError("the two results hold different items: score both sides on the same set")
     sys.stdout.write(
-        f"{'area':<13}{'n':>5}{'base':>8}{'ours':>8}{'diff':>8}{'95% CI':>18}  verdict"
-        f"{'cut base/ours':>16}\n"
+        f"{'area':<13}{'n':>5}{'flips':>7}{'base':>8}{'ours':>8}{'diff':>8}{'95% CI':>18}{'worst':>8}  "
+        f"{'verdict':<14}{'cut base/ours':>14}\n"
     )
     dropped = False
     for area in dict.fromkeys(r["area"] for r in base["items"]):
@@ -68,12 +74,15 @@ def compare(base: dict, ours: dict) -> bool:
         o = [ours_scores[i]["score"] for i in ids]
         diffs = [y - x for x, y in zip(b, o, strict=True)]
         low, high = _interval(diffs)
-        verdict = "DROP" if high < 0 else "gain" if low > 0 else "within noise"
+        verdict = (
+            "DROP" if high < 0 else "gain" if low > 0 else "unresolved" if low < -RESOLUTION else "within noise"
+        )
         dropped |= high < 0
         cut = [sum(s[i]["finish"] == "length" for i in ids) for s in (base_scores, ours_scores)]
         sys.stdout.write(
-            f"{area:<13}{len(ids):>5}{sum(b) / len(b):>8.3f}{sum(o) / len(o):>8.3f}{sum(diffs) / len(diffs):>+8.3f}"
-            f"{f'[{low:+.3f}, {high:+.3f}]':>18}  {verdict:<12}{cut[0]:>7}/{cut[1]}\n"
+            f"{area:<13}{len(ids):>5}{sum(d != 0 for d in diffs):>7}{sum(b) / len(b):>8.3f}{sum(o) / len(o):>8.3f}"
+            f"{sum(diffs) / len(diffs):>+8.3f}{f'[{low:+.3f}, {high:+.3f}]':>18}{min(low, 0.0):>+8.3f}  "
+            f"{verdict:<14}{cut[0]:>7}/{cut[1]}\n"
         )
     return dropped
 
