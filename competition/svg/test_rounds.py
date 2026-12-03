@@ -13,7 +13,6 @@ from rounds import (
     DOT_SIDE,
     GROUPS_PER_STEP,
     answer_sizes,
-    choose,
     distinct_share,
     offline_row,
     paired,
@@ -98,14 +97,6 @@ def test_paired_reports_the_pass_rate_change():
     assert change["reward"] == {"mean": 0.0, "lo": 0.0, "hi": 0.0}
 
 
-def test_choose_takes_the_best_dev_pass_rate_then_the_earliest():
-    def rows(passes):
-        return [_row(s, [0.5], passed=[p]) for s, p in enumerate(passes)]
-
-    candidates = [("a", "m-a", rows([1, 0])), ("b", "m-b", rows([1, 1])), ("c", "m-c", rows([1, 1]))]
-    assert choose(candidates)[0] == "b"
-
-
 def test_warmup_rows_answer_with_gold_and_skip_eval_matches():
     specs = [build_spec("train", s) for s in range(6)]
     rows = warmup_rows(specs, OverlapIndex(specs[:2]))
@@ -127,10 +118,12 @@ def _flag(cmd, name):
 
 
 class _FakeStages:
-    """Stands in for the GPU stages: writes each stage's output and records which eval set scored which model."""
+    """Stands in for the GPU stages: writes each stage's output and records which eval set scored which model.
+
+    `dev_pass` maps a model directory's name to the eval sides it passes: True (both), "seen", or absent (neither)."""
 
     def __init__(self, dev_pass):
-        self.dev_pass, self.evals, self.sampled_seeds = dev_pass, [], []
+        self.dev_pass, self.evals, self.sampled_seeds, self.configs, self.merged = dev_pass, [], [], [], []
 
     def __call__(self, name, cmd, log):
         Path(log).write_text("")  # as run_stage opens it: the stage's directory must already exist
@@ -138,20 +131,27 @@ class _FakeStages:
         if script == "eval.py":
             model, seed = _flag(cmd, "--model"), int(_flag(cmd, "--seed"))
             self.evals.append((model, seed))
-            passed = self.dev_pass.get(Path(model).name, False)
-            rows = [_answered(s, 0.5, passed) for s in eval_specs(seed, int(_flag(cmd, "--per-family")))]
+            passes = self.dev_pass.get(Path(model).name, False)
+            specs = eval_specs(seed, int(_flag(cmd, "--per-family")))
+            rows = [_answered(s, 0.5, passes is True or (passes == "seen" and not s["held_out"])) for s in specs]
             _write(Path(_flag(cmd, "--out")) / "eval_rows.jsonl", rows)
         elif script == "sample.py":
             per, first = int(_flag(cmd, "--per-family")), int(_flag(cmd, "--first-seed"))
             specs = build_specs("train", TRAIN_FAMILIES, per, first)
             self.sampled_seeds.append({s["seed"] for s in specs})
+            self.configs.append(("sample", _flag(cmd, "--model")))
             rows = [{**_answered(s, 0.0, False), "completions": _answers([0.0, 1.0])} for s in specs]
             _write(Path(_flag(cmd, "--out")) / "samples.jsonl", rows)
-        elif script == "offline.py":
+        elif script in ("offline.py", "sft.py"):
             config = yaml.safe_load(Path(cmd[2]).read_text())
-            checkpoint = Path(config["output_dir"]) / f"checkpoint-{config['max_steps']}"
-            checkpoint.mkdir(parents=True)
-            (checkpoint / "adapter_config.json").write_text("{}")
+            self.configs.append((script, config))
+            every = config["save_steps"] if script == "sft.py" else config["max_steps"]
+            for step in range(every, config["max_steps"] + 1, every):
+                checkpoint = Path(config["output_dir"]) / f"checkpoint-{step}"
+                checkpoint.mkdir(parents=True, exist_ok=True)
+                (checkpoint / "adapter_config.json").write_text("{}")
+        elif script == "merge_peft_adapters.py":
+            self.merged.append((_flag(cmd, "--adapter_dir"), _flag(cmd, "--output_dir")))
         return 1.0
 
 
@@ -170,7 +170,18 @@ def _write(path, rows):
     path.write_text("".join(json.dumps(r) + "\n" for r in rows))
 
 
-def test_two_rounds_choose_on_dev_and_report_the_eval_sets_once(tmp_path, monkeypatch):
+def test_the_last_round_is_reported_even_when_an_earlier_one_did_better_on_dev(tmp_path, monkeypatch):
+    stages = _FakeStages(dev_pass={"checkpoint-1": "seen"})  # round 1 loses round 0's seen passes, held-out flat
+    monkeypatch.setattr(rounds, "run_stage", stages)
+    args = ["--out", str(tmp_path), "--rounds", "2", "--steps-per-round", "1", "--eval-per-family", "2"]
+    rounds.main(args + ["--dev-seed", "3", "--eval-sets", "0"])
+    records = [json.loads(line) for line in (tmp_path / "rounds.jsonl").read_text().splitlines()]
+    assert [r["round"] for r in records] == [0, 1, "final"]
+    assert records[1]["eval"]["seen"]["pass"] < records[0]["eval"]["seen"]["pass"]
+    assert records[-1]["chosen"] == "round-1" and Path(records[-1]["model"]).name == "checkpoint-2"
+
+
+def test_a_held_out_collapse_stops_the_run_and_reports_the_model_before_it(tmp_path, monkeypatch):
     stages = _FakeStages(dev_pass={"checkpoint-1": True})  # round 0 passes everything on dev, round 1 nothing
     monkeypatch.setattr(rounds, "run_stage", stages)
     args = ["--out", str(tmp_path), "--rounds", "2", "--steps-per-round", "1", "--eval-per-family", "2"]
@@ -192,3 +203,37 @@ def test_two_rounds_choose_on_dev_and_report_the_eval_sets_once(tmp_path, monkey
 def test_a_dev_seed_among_the_reported_sets_is_refused(tmp_path):
     with pytest.raises(ValueError, match="dev-seed"):
         rounds.main(["--out", str(tmp_path), "--dev-seed", "1"])
+
+
+def test_the_warmup_curve_scores_each_listed_checkpoint_and_merges_only_the_last(tmp_path, monkeypatch):
+    stages = _FakeStages(dev_pass={"checkpoint-4": "seen"})
+    monkeypatch.setattr(rounds, "run_stage", stages)
+    args = ["--out", str(tmp_path), "--rounds", "1", "--steps-per-round", "1", "--eval-per-family", "2"]
+    rounds.main(args + ["--warmup-steps", "4", "--warmup-evals", "2", "--eval-sets", "0"])
+    sft = [config for script, config in stages.configs if script == "sft.py"]
+    assert [(c["max_steps"], c["save_steps"]) for c in sft] == [(4, 2)]
+    warm = tmp_path / "warmup" / "train"
+    dev = [m for m, seed in stages.evals if seed == 3]
+    assert dev[:3] == [MODEL, str(warm / "checkpoint-2"), str(warm / "checkpoint-4")]
+    assert stages.merged == [(str(warm / "checkpoint-4"), str(tmp_path / "warmup" / "merged"))]
+    assert ("sample", str(tmp_path / "warmup" / "merged")) in stages.configs
+    records = [json.loads(line) for line in (tmp_path / "rounds.jsonl").read_text().splitlines()]
+    assert [(r["round"], r.get("step")) for r in records] == [("warmup", 2), ("warmup", 4), (0, None), ("final", None)]
+    assert records[1]["vs_first_step"]["seen"]["pass"]["mean"] == 1.0
+    assert records[1]["steps"] == 4 and set(records[1]["seconds"]) == {"train", "eval"}
+
+
+def test_a_curve_without_rounds_reports_the_last_warmup_adapter_unmerged(tmp_path, monkeypatch):
+    stages = _FakeStages(dev_pass={})
+    monkeypatch.setattr(rounds, "run_stage", stages)
+    args = ["--out", str(tmp_path), "--rounds", "0", "--eval-per-family", "2", "--eval-sets", "0"]
+    rounds.main(args + ["--warmup-steps", "6", "--warmup-evals", "2", "4"])
+    final = json.loads((tmp_path / "rounds.jsonl").read_text().splitlines()[-1])
+    assert final["chosen"] == "warmup" and final["model"] == str(tmp_path / "warmup" / "train" / "checkpoint-6")
+    assert stages.merged == []
+
+
+@pytest.mark.parametrize("evals", [["4"], ["0"], ["3", "2"]])
+def test_warmup_evals_must_be_increasing_steps_below_the_last(tmp_path, evals):
+    with pytest.raises(ValueError, match="warmup-evals"):
+        rounds.main(["--out", str(tmp_path), "--warmup-steps", "4", "--warmup-evals", *evals])

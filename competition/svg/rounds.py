@@ -1,14 +1,16 @@
 """Offline GRPO in rounds on the SVG task: sample, score, train, evaluate, repeat, as one seeded run.
 
-An optional SFT warm-up trains a LoRA on gold SVGs and merges it, so the rounds and their KL anchor start from it.
-Each round samples K answers per fresh train-split spec (sample.py), trains offline GRPO on groups whose rewards
-differ, and scores the adapter on a dev eval set (eval.py), which alone decides stopping and the chosen model.
-The reported eval sets are scored once, at the end, on the base and the chosen model. Prints wall time per stage.
+An optional SFT warm-up trains a LoRA on gold SVGs, scores chosen checkpoints on a dev eval set (a learning curve)
+and is merged, so the rounds and their KL anchor start from it. Each round samples K answers per fresh train-split
+spec (sample.py), trains offline GRPO on groups whose rewards differ, and scores the adapter on the dev set (eval.py),
+which only stops a collapse: the run reports its last model, the round count being fixed in advance. The reported
+eval sets are scored once, at the end, on the base and that model. Prints wall time per stage.
 Run: python competition/svg/rounds.py --out <dir> --seed 0
 """
 
 import argparse
 import json
+import math
 import os
 import random
 import statistics
@@ -110,7 +112,7 @@ def answer_sizes(rows):
 
 
 def paired(before, after, held_out, rng, resamples=2000):
-    """Change per eval spec (after - before) on one side of the split in reward and in pass (every constraint met),
+    """Change per eval spec (after - before) on one side of the split in reward and in pass (every constraint met, nothing stray),
     each a mean with a 95% bootstrap interval over the same resampled specs."""
     old = {r["id"]: r["completions"][0] for r in before if r["held_out"] == held_out}
     pairs = [(r["completions"][0], old[r["id"]]) for r in after if r["held_out"] == held_out]
@@ -128,21 +130,6 @@ def paired(before, after, held_out, rng, resamples=2000):
 
 def both_sides(before, after, rng):
     return {side: paired(before, after, side == "held_out", rng) for side in ("seen", "held_out")}
-
-
-def choose(candidates):
-    """The (name, model, dev rows) candidate with the highest dev pass rate, then mean reward; the earliest on a tie."""
-
-    def key(item):
-        index, (_, _, rows) = item
-        answers = [r["completions"][0] for r in rows]
-        return (
-            statistics.fmean(a["all_passed"] for a in answers),
-            statistics.fmean(a["reward"] for a in answers),
-            -index,
-        )
-
-    return max(enumerate(candidates), key=key)[1]
 
 
 def eval_report(rows):
@@ -192,7 +179,7 @@ def evaluate(args, model, eval_seed, out):
 
 
 def warm_up(args, eval_index, out):
-    """Train the SFT warm-up LoRA on gold SVGs, merge it into the base; return (merged model dir, record)."""
+    """Train the SFT warm-up LoRA on gold SVGs, saving every step in --warmup-evals; return (train dir, record)."""
     out.mkdir(exist_ok=True)
     config = yaml.safe_load(WARMUP_CONFIG.read_text())
     rows_per_step = config["per_device_train_batch_size"] * config["gradient_accumulation_steps"]
@@ -206,25 +193,33 @@ def warm_up(args, eval_index, out):
         dataset=[str(data)],
         output_dir=str(out / "train"),
         max_steps=args.warmup_steps,
-        save_steps=args.warmup_steps,
+        save_steps=math.gcd(args.warmup_steps, *args.warmup_evals),
         seed=args.seed,
         data_seed=args.seed,
     )
     (out / "config.yaml").write_text(yaml.safe_dump(config, sort_keys=False))
-    times = {
-        "train": run_stage(
-            "warmup",
-            [sys.executable, str(REPO / "scripts/training/sft.py"), str(out / "config.yaml")],
-            out / "train.log",
-        )
-    }
-    merged = out / "merged"
-    cmd = [sys.executable, str(REPO / "scripts/after_training/merge_peft_adapters.py")]
-    cmd += ["--adapter_dir", str(out / "train" / f"checkpoint-{args.warmup_steps}"), "--output_dir", str(merged)]
-    cmd += ["--base_revision", REVISION]
-    times["merge"] = run_stage("merge", cmd, out / "merge.log")
+    cmd = [sys.executable, str(REPO / "scripts/training/sft.py"), str(out / "config.yaml")]
+    seconds = run_stage("warmup", cmd, out / "train.log")
     record = {"first_seed": first_seed, "specs": len(specs), "eval_overlap_dropped": len(specs) - len(rows)}
-    return merged, {**record, "steps": args.warmup_steps, "seconds": times}
+    return out / "train", {**record, "steps": args.warmup_steps, "seconds": {"train": seconds}}
+
+
+def warmup_curve(args, train, base_rows, rng, out):
+    """Score each --warmup-evals checkpoint and the last on the dev set; return a record per step, the last one's rows.
+
+    Each record pairs its step against the base and against the curve's first step."""
+    records, first_rows = [], None
+    for step in [*args.warmup_evals, args.warmup_steps]:
+        rows, seconds = evaluate(args, train / f"checkpoint-{step}", args.dev_seed, out / f"eval-{step}")
+        first_rows = first_rows or rows
+        record = {
+            "round": "warmup",
+            "step": step,
+            "eval": eval_report(rows),
+            "vs_base": both_sides(base_rows, rows, rng),
+        }
+        records.append({**record, "vs_first_step": both_sides(first_rows, rows, rng), "seconds": {"eval": seconds}})
+    return records, rows
 
 
 def final_eval(args, chosen, out, rng):
@@ -265,7 +260,14 @@ def main(argv=None):
     )
     parser.add_argument("--min-distinct", type=float, default=0.5, help="stop below this share of round 0's")
     parser.add_argument("--warmup-steps", type=int, default=0, help="SFT steps on gold SVGs before round 0; 0 = none")
+    parser.add_argument(
+        "--warmup-evals", type=int, nargs="*", default=[], help="earlier warm-up steps also saved and scored on dev"
+    )
     args = parser.parse_args(argv)
+    if args.warmup_evals != sorted(set(args.warmup_evals)) or not all(
+        0 < s < args.warmup_steps for s in args.warmup_evals
+    ):
+        raise ValueError(f"--warmup-evals {args.warmup_evals}: increasing steps below --warmup-steps are expected")
     if args.dev_seed in args.eval_sets:
         raise ValueError(f"--dev-seed {args.dev_seed} is a reported eval set: choosing on it tunes on the test items")
     args.out.mkdir(parents=True, exist_ok=True)
@@ -280,16 +282,20 @@ def main(argv=None):
 
     base_rows, seconds = evaluate(args, MODEL, args.dev_seed, args.out / "eval-base")
     print(f"base (dev): {json.dumps(eval_report(base_rows))}  eval {seconds:.0f} s", flush=True)  # noqa: T201
-    policy, previous_rows, candidates = MODEL, base_rows, []
+    policy, previous_rows, chosen = MODEL, base_rows, None
     if args.warmup_steps:
-        policy, record = warm_up(args, eval_index, args.out / "warmup")
-        previous_rows, record["seconds"]["eval"] = evaluate(args, policy, args.dev_seed, args.out / "warmup" / "eval")
-        candidates.append(("warmup", policy, previous_rows))
-        record.update(
-            round="warmup", eval=eval_report(previous_rows), vs_base=both_sides(base_rows, previous_rows, rng)
-        )
-        append_jsonl(log, record)
-        print(f"warmup: {json.dumps(record)}", flush=True)  # noqa: T201
+        train, record = warm_up(args, eval_index, args.out / "warmup")
+        curve, previous_rows = warmup_curve(args, train, base_rows, rng, args.out / "warmup")
+        curve[-1].update(record, seconds={**record["seconds"], **curve[-1]["seconds"]})
+        for point in curve:
+            append_jsonl(log, point)
+            print(f"warmup step {point['step']} (dev): {json.dumps(point)}", flush=True)  # noqa: T201
+        chosen = ("warmup", train / f"checkpoint-{args.warmup_steps}")
+        if args.rounds:
+            policy = args.out / "warmup" / "merged"
+            cmd = [sys.executable, str(REPO / "scripts/after_training/merge_peft_adapters.py")]
+            cmd += ["--adapter_dir", str(chosen[1]), "--output_dir", str(policy), "--base_revision", REVISION]
+            run_stage("merge", cmd, args.out / "warmup" / "merge.log")
     adapter, steps_done, first_distinct = None, 0, None
     for r in range(args.rounds):
         start = time.time()
@@ -335,7 +341,6 @@ def main(argv=None):
         if not (adapter / "adapter_config.json").is_file():
             raise RuntimeError(f"round {r} trained to step {steps_done} but {adapter} holds no adapter_config.json")
         rows, times["eval"] = evaluate(args, adapter, args.dev_seed, here / "eval")
-        candidates.append((f"round-{r}", adapter, rows))
         record.update(
             adapter=str(adapter),
             eval=eval_report(rows),
@@ -349,13 +354,13 @@ def main(argv=None):
         print(f"round {r} (dev): {json.dumps(brief)}", flush=True)  # noqa: T201
         print(f"round {r}: seconds {json.dumps(record['seconds'])}", flush=True)  # noqa: T201
         if held["reward"]["hi"] < 0 or held["pass"]["hi"] < 0:
-            print(f"round {r}: STOP, dev held-out score fell vs the previous model: {held}", flush=True)  # noqa: T201
+            print(f"round {r}: STOP, dev held-out score fell, the previous model is reported: {held}", flush=True)  # noqa: T201
             break
-        previous_rows = rows
-    if not candidates:
+        chosen, previous_rows = (f"round-{r}", adapter), rows
+    if chosen is None:
         print("no model was trained: nothing to report", flush=True)  # noqa: T201
         return
-    record = final_eval(args, choose(candidates), args.out / "final", rng)
+    record = final_eval(args, chosen, args.out / "final", rng)
     append_jsonl(log, record)
     print(f"final on eval sets {args.eval_sets}: {json.dumps(record)}", flush=True)  # noqa: T201
 
