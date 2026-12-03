@@ -6,7 +6,7 @@ spec (sample.py), trains offline GRPO on groups whose rewards differ (--round-ki
 passing answers, imitation.py), and scores the adapter on the dev set (eval.py), which only stops a collapse: the run
 reports its last model, the round count being fixed in advance. The reported eval sets are scored once, at the end,
 on the base and that model; a probe lists none and reads dev alone. Prints wall time per stage.
-Run: python competition/svg/rounds.py --out <dir> --seed 0
+Run: python competition/svg/rounds.py --out <dir> --seed 0; after an interruption, the same command with --resume.
 """
 
 import argparse
@@ -48,6 +48,20 @@ def run_stage(name, cmd, log):
     if code:
         tail = Path(log).read_text().splitlines()[-20:]
         raise RuntimeError(f"stage {name} exited {code}; last lines of {log}:\n" + "\n".join(tail))
+    return seconds
+
+
+def cached_stage(resume, name, cmd, log):
+    """Run a stage and mark it done beside its log; under `resume` a stage marked done is not run again.
+
+    Return its wall seconds (the stored ones when skipped)."""
+    done = Path(f"{log}.done")
+    if resume and done.is_file():
+        seconds = float(done.read_text())
+        print(f"  stage {name}: done before ({seconds:.0f} s), log {log}", flush=True)  # noqa: T201
+        return seconds
+    seconds = run_stage(name, cmd, log)
+    done.write_text(f"{seconds}\n")
     return seconds
 
 
@@ -203,7 +217,7 @@ def write_round_config(path, args, data, train_dir, max_steps, resume, model=MOD
 def evaluate(args, model, eval_seed, out):
     cmd = [sys.executable, str(HERE / "eval.py"), "--model", str(model), "--seed", str(eval_seed)]
     cmd += ["--per-family", str(args.eval_per_family), "--max-new-tokens", str(args.max_new_tokens), "--out", str(out)]
-    seconds = run_stage("eval", cmd, out.with_suffix(".log"))
+    seconds = cached_stage(args.resume, "eval", cmd, out.with_suffix(".log"))
     return read_jsonl(out / "eval_rows.jsonl"), seconds
 
 
@@ -232,7 +246,7 @@ def warm_up(args, eval_index, out):
     )
     (out / "config.yaml").write_text(yaml.safe_dump(config, sort_keys=False))
     cmd = [sys.executable, str(REPO / "scripts/training/sft.py"), str(out / "config.yaml")]
-    seconds = run_stage("warmup", cmd, out / "train.log")
+    seconds = cached_stage(args.resume, "warmup", cmd, out / "train.log")
     record = {"first_seed": first_seed, "specs": len(specs), "eval_overlap_dropped": len(specs) - len(rows)}
     return out / "train", {**record, "steps": args.warmup_steps, "seconds": {"train": seconds}}
 
@@ -306,6 +320,9 @@ def build_parser():
         help="imitation rounds answer a spec with no passing sample by its gold SVG",
     )
     parser.add_argument("--min-distinct", type=float, default=0.5, help="stop below this share of round 0's")
+    parser.add_argument(
+        "--resume", action="store_true", help="rerun the same command after an interruption: finished stages are kept"
+    )
     parser.add_argument("--warmup-steps", type=int, default=0, help="SFT steps on gold SVGs before round 0; 0 = none")
     parser.add_argument(
         "--warmup-evals", type=int, nargs="*", default=[], help="earlier warm-up steps also saved and scored on dev"
@@ -327,6 +344,8 @@ def main(argv=None):
         raise ValueError(f"--warmup-evals {args.warmup_evals}: increasing steps below --warmup-steps are expected")
     if args.dev_seed in {*args.eval_sets, *args.never_train_sets}:
         raise ValueError(f"--dev-seed {args.dev_seed} is a reported eval set: choosing on it tunes on the test items")
+    if not args.resume and (args.out / "rounds.jsonl").exists():
+        raise ValueError(f"{args.out} holds a run: pass --resume to continue it, or give a new --out")
     args.out.mkdir(parents=True, exist_ok=True)
     rng = random.Random(args.seed)
     per_family = -(-round(args.steps_per_round * GROUPS_PER_STEP * args.oversample) // len(TRAIN_FAMILIES))
@@ -334,6 +353,7 @@ def main(argv=None):
         raise ValueError(f"{args.rounds} rounds of {per_family} specs per family reach the warm-up seeds")
     train_dir = args.out / "train"
     log = args.out / "rounds.jsonl"
+    log.write_text("")  # rebuilt in full: a resumed run recomputes every record from its stages' outputs
     eval_index = reported_eval_index(args)
 
     base_rows, seconds = evaluate(args, MODEL, args.dev_seed, args.out / "eval-base")
@@ -351,7 +371,7 @@ def main(argv=None):
             policy = args.out / "warmup" / "merged"
             cmd = [sys.executable, str(REPO / "scripts/after_training/merge_peft_adapters.py")]
             cmd += ["--adapter_dir", str(chosen[1]), "--output_dir", str(policy), "--base_revision", REVISION]
-            run_stage("merge", cmd, args.out / "warmup" / "merge.log")
+            cached_stage(args.resume, "merge", cmd, args.out / "warmup" / "merge.log")
     adapter, steps_done, first_distinct = None, 0, None
     for r in range(args.rounds):
         start = time.time()
@@ -364,7 +384,7 @@ def main(argv=None):
         cmd += ["--seed", str(args.seed * 1000 + r), "--out", str(here / "samples")]
         if adapter is not None:
             cmd += ["--adapter", str(adapter)]
-        times = {"sample": run_stage("sample", cmd, here / "sample.log")}
+        times = {"sample": cached_stage(args.resume, "sample", cmd, here / "sample.log")}
         sampled = read_jsonl(here / "samples" / "samples.jsonl")
         distinct = distinct_share(sampled)
         first_distinct = first_distinct or distinct
@@ -393,7 +413,7 @@ def main(argv=None):
         write_round_config(config, args, data, train_dir, steps_done + steps, resume, policy, args.round_kind)
         script = "scripts/training/grpo/offline.py" if args.round_kind == "grpo" else "scripts/training/sft.py"
         cmd = [sys.executable, str(REPO / script), str(config)]
-        times["train"] = run_stage("train", cmd, here / "train.log")
+        times["train"] = cached_stage(args.resume, "train", cmd, here / "train.log")
         steps_done += steps
         adapter = train_dir / f"checkpoint-{steps_done}"
         if not (adapter / "adapter_config.json").is_file():

@@ -295,3 +295,52 @@ def test_every_set_ever_reported_is_kept_out_of_training(tmp_path, monkeypatch):
     assert sorted(indexed) == [0, 1, 2, 3, 4, 7, 8, 9]
     with pytest.raises(ValueError, match="dev-seed"):
         rounds.main(["--out", str(tmp_path), "--dev-seed", "7", "--eval-sets"])
+
+
+class _Interrupted(_FakeStages):
+    """Fake stages that die on the `fail_at`-th call, as a run whose caller is cut off mid-stage."""
+
+    def __init__(self, dev_pass, fail_at):
+        super().__init__(dev_pass)
+        self.calls, self.fail_at = 0, fail_at
+
+    def __call__(self, name, cmd, log):
+        self.calls += 1
+        if self.calls == self.fail_at:
+            raise RuntimeError(f"stage {name} cut off")
+        return super().__call__(name, cmd, log)
+
+
+def _records_without_wall_time(out):
+    lines = (out / "rounds.jsonl").read_text().replace(str(out), "<out>").splitlines()
+    return [{k: v for k, v in json.loads(line).items() if k != "seconds"} for line in lines]
+
+
+def test_a_resumed_run_reruns_only_unfinished_stages_and_matches_a_whole_run(tmp_path, monkeypatch):
+    args = ["--rounds", "2", "--steps-per-round", "1", "--eval-per-family", "2", "--eval-sets", "0"]
+    args += ["--warmup-steps", "2"]
+    dev_pass = {"checkpoint-1": "seen"}
+    whole = _FakeStages(dev_pass)
+    monkeypatch.setattr(rounds, "run_stage", whole)
+    rounds.main(["--out", str(tmp_path / "whole"), *args])
+    # base eval, warm-up, its eval, merge, round 0 sample/train/eval, round 1 sample, then round 1's train dies
+    cut = _Interrupted(dev_pass, fail_at=9)
+    monkeypatch.setattr(rounds, "run_stage", cut)
+    with pytest.raises(RuntimeError, match="train cut off"):
+        rounds.main(["--out", str(tmp_path / "cut"), *args])
+    resumed = _FakeStages(dev_pass)
+    monkeypatch.setattr(rounds, "run_stage", resumed)
+    rounds.main(["--out", str(tmp_path / "cut"), *args, "--resume"])
+    assert resumed.sampled_seeds == [] and resumed.merged == []
+    assert [script for script, _ in resumed.configs] == ["offline.py"]
+    assert [(Path(m).name, seed) for m, seed in resumed.evals] == [
+        ("checkpoint-2", 3),
+        (MODEL.split("/")[-1], 0),
+        ("checkpoint-2", 0),
+    ]
+    assert _records_without_wall_time(tmp_path / "cut") == _records_without_wall_time(tmp_path / "whole")
+    for r in (0, 1):
+        data = f"round-{r}/train.jsonl"
+        assert (tmp_path / "cut" / data).read_text() == (tmp_path / "whole" / data).read_text()
+    with pytest.raises(ValueError, match="--resume"):
+        rounds.main(["--out", str(tmp_path / "whole"), *args])
