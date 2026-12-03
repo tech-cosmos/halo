@@ -378,14 +378,14 @@ def test_hard_mix_draws_families_by_their_share_of_varied_groups_with_a_floor():
     varied, tied = [0.0, 0.5], [1.0, 1.0]
     rows = [
         {"family": f, "completions": _answers(varied if k < share else tied)}
-        for f, share in zip(TRAIN_FAMILIES, (4, 2, 2, 0, 0, 0), strict=True)
+        for f, share in zip(TRAIN_FAMILIES, (4, 2, 2, *[0] * (len(TRAIN_FAMILIES) - 3)), strict=True)
         for k in range(4)
     ]
     counts = hard_mix_counts(rows, 120)
     floor = -(-int(HARD_MIX_FLOOR * 120) // len(TRAIN_FAMILIES))
     assert counts == {**dict.fromkeys(TRAIN_FAMILIES, floor), "count": 60, "absolute": 30, "relative": 30}
     tied_rows = [{"family": f, "completions": _answers(tied)} for f in TRAIN_FAMILIES]
-    assert hard_mix_counts(tied_rows, 120) == dict.fromkeys(TRAIN_FAMILIES, 20)
+    assert hard_mix_counts(tied_rows, 120) == dict.fromkeys(TRAIN_FAMILIES, 120 // len(TRAIN_FAMILIES))
 
 
 def test_hard_mix_rounds_resample_where_groups_varied_on_fresh_seeds(tmp_path, monkeypatch):
@@ -397,7 +397,10 @@ def test_hard_mix_rounds_resample_where_groups_varied_on_fresh_seeds(tmp_path, m
     per = stages.counts[0]["row"]
     assert stages.counts[0] == dict.fromkeys(TRAIN_FAMILIES, per)  # round 0 has nothing to mix by
     floor = -(-int(HARD_MIX_FLOOR * per * len(TRAIN_FAMILIES)) // len(TRAIN_FAMILIES))
-    mixed = {**dict.fromkeys(TRAIN_FAMILIES, round(per * len(TRAIN_FAMILIES) / 5)), "count": floor}
+    mixed = {
+        **dict.fromkeys(TRAIN_FAMILIES, round(per * len(TRAIN_FAMILIES) / (len(TRAIN_FAMILIES) - 1))),
+        "count": floor,
+    }
     assert stages.counts[1] == stages.counts[2] == mixed  # `count` groups were all tied
     assert records[1]["family_counts"] == mixed and records[0]["family_counts"] is None
     assert records[0]["varied_by_family"] == {**dict.fromkeys(TRAIN_FAMILIES, per), "count": 0}

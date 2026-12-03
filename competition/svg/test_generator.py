@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 
+import pytest
 from generator import (
     FAMILIES,
     HELD_OUT_CANVASES,
@@ -11,8 +12,10 @@ from generator import (
     TRAIN_CANVASES,
     TRAIN_FAMILIES,
     TRAIN_ONLY_CANVASES,
+    TRAIN_ONLY_FAMILIES,
     WORDINGS,
     build_spec,
+    build_specs,
     canonical_task,
     eval_specs,
 )
@@ -60,6 +63,19 @@ def test_a_held_out_family_is_refused_in_train():
     except ValueError:
         return
     raise AssertionError("train built a held-out family")
+
+
+def test_train_only_families_are_never_evaluated_and_hold_no_held_relation():
+    """Eval sets build no train-only family; train specs state no mirror and each takes a seed of its own."""
+    for family in TRAIN_ONLY_FAMILIES:
+        with pytest.raises(ValueError, match="not in the eval split"):
+            build_spec("eval", 0, family)
+    assert {s["family"] for s in eval_specs(0, 2)} == set(FAMILIES)
+    specs = build_specs("train", TRAIN_FAMILIES, 4, 0)
+    assert len({s["seed"] for s in specs}) == len(specs)
+    assert {s["family"] for s in specs} == set(TRAIN_FAMILIES) and set(TRAIN_ONLY_FAMILIES) <= set(TRAIN_FAMILIES)
+    for seed in range(300):
+        assert all(c["type"] != "symmetric" for c in build_spec("train", seed)["constraints"])
 
 
 def test_spec_round_trips_through_json_and_states_plain_lattice_numbers():

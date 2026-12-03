@@ -1,20 +1,24 @@
 """Seeded layout specs for the SVG task: each spec is a prompt, its checkable constraints and a gold SVG.
 
 A spec is built from a gold scene, so the gold answer meets every constraint by construction. The split decides
-which families and canvas sizes a spec may use: `train` never sees HELD_OUT_FAMILIES or HELD_OUT_CANVASES. Train
-specs are wider than eval ones (more canvases, row spacings and wordings of the same constraints), so the warm-up
-cannot learn a shortcut that only the eval's narrower draws reward; eval specs are drawn as before.
+which families and canvas sizes a spec may use: `train` never sees HELD_OUT_FAMILIES or HELD_OUT_CANVASES, and only
+`train` draws TRAIN_ONLY_FAMILIES. Train specs are wider than eval ones (more canvases, row spacings and wordings),
+so the warm-up cannot learn a shortcut that only the eval's narrower draws reward; eval specs are drawn as before.
 """
 
+import itertools
+import math
 import random
 import re
 
 from svg_subset import PALETTE
 from verifier import score
 
-TRAIN_FAMILIES = ("count", "absolute", "relative", "row", "z_order", "composition")
+SEEN_FAMILIES = ("count", "absolute", "relative", "row", "z_order", "composition")
 HELD_OUT_FAMILIES = ("symmetry", "grid")
-FAMILIES = TRAIN_FAMILIES + HELD_OUT_FAMILIES
+FAMILIES = SEEN_FAMILIES + HELD_OUT_FAMILIES  # the eval roster: its order fixes every eval seed
+TRAIN_ONLY_FAMILIES = ("diagonal", "nested", "ordered")  # no mirror, no lattice: the held families stay unseen
+TRAIN_FAMILIES = SEEN_FAMILIES + TRAIN_ONLY_FAMILIES
 TRAIN_CANVASES = ((200, 200), (300, 200), (300, 300), (400, 300), (400, 400))
 HELD_OUT_CANVASES = ((250, 400),)
 TRAIN_ONLY_CANVASES = ((250, 250), (350, 250), (350, 350), (350, 200))  # never a held canvas or its transpose
@@ -69,9 +73,10 @@ def build_spec(split, seed, family=None):
 
 
 def build_specs(split, families, per_family, first_seed):
-    """Return `per_family` specs of each family, with seeds first_seed, first_seed + 1, ... per family."""
+    """Return `per_family` specs of each family, each on its own seed from first_seed up, by the split's roster."""
+    roster = TRAIN_FAMILIES if split == "train" else FAMILIES
     return [
-        build_spec(split, first_seed + k * len(FAMILIES) + FAMILIES.index(family), family)
+        build_spec(split, first_seed + k * len(roster) + roster.index(family), family)
         for family in families
         for k in range(per_family)
     ]
@@ -427,6 +432,112 @@ def _build_composition(scene):
     return True
 
 
+def _build_diagonal(scene):
+    """Three to five equal shapes evenly spaced on a slanted line between stated end centres."""
+    group = scene.group(scene.rng.choice(KINDS), scene.rng.randint(3, 5), low=2, high=4)
+    n, (w, h) = group["count"], group["size"]
+    dx = scene.lattice(w + 5, w + 60) * scene.rng.choice((1, -1))
+    dy = scene.lattice(h + 5, h + 60) * scene.rng.choice((1, -1))
+    x = scene.lattice(w / 2 + 10, scene.canvas[0] - w / 2 - 10 - abs(dx) * (n - 1))
+    y = scene.lattice(h / 2 + 10, scene.canvas[1] - h / 2 - 10 - abs(dy) * (n - 1))
+    if x is None or y is None:
+        return False
+    x0, y0 = (x if dx > 0 else x - dx * (n - 1)), (y if dy > 0 else y - dy * (n - 1))
+    points = [(x0 + i * dx, y0 + i * dy) for i in range(n)]
+    for point in points:
+        scene.place(group, point)
+    (xa, ya), (xb, yb) = points[0], points[-1]
+    spaced, ends = scene.say("spaced"), scene.say("ends", x0=xa, y0=ya, x1=xb, y1=yb)
+    scene.sentences.append(f"draw {_sized(group)} {spaced} along a straight slanted line, {ends}.")
+    scene.constraints += [_size_constraint(group), _at_constraint(group, points)]
+    return True
+
+
+def _area(group):
+    w, h = group["size"]
+    return {"circle": math.pi / 4, "triangle": 0.5}.get(group["kind"], 1.0) * w * h
+
+
+def _fits_inside(inner, outer, margin=5):
+    """Whether `inner` at `outer`'s centre keeps `margin` inside it and covers at most half of it (more would hide
+    the container from the verifier's visibility gate)."""
+    (iw, ih), (ow, oh) = inner["size"], outer["size"]
+    if _area(inner) > 0.5 * _area(outer):
+        return False
+    if outer["kind"] != "circle":
+        return iw + 2 * margin <= ow and ih + 2 * margin <= oh
+    reach = iw / 2 if inner["kind"] == "circle" else math.hypot(iw / 2, ih / 2)  # a triangle's base corners too
+    return reach + margin <= ow / 2
+
+
+def _build_nested(scene):
+    """Two or three shapes sharing a stated centre, each inside the one before it and drawn over it."""
+    groups = [scene.group(scene.rng.choice(("circle", "square", "rectangle")), 1, low=7, high=10)]
+    depth = scene.rng.randint(1, 2)
+    for level in range(depth):
+        kind = scene.rng.choice(KINDS if level == depth - 1 else ("circle", "square", "rectangle"))
+        inner = scene.group(kind, 1, low=2, high=7)
+        if not _fits_inside(inner, groups[-1]):
+            return False
+        groups.append(inner)
+    centre = scene.free_centre(groups[0]["size"], margin=10)
+    if centre is None:
+        return False
+    for group in groups:
+        scene.place(group, centre)
+    names = [_sized(group) for group in groups]
+    scene.sentences.append(
+        f"draw {names[0]} {scene.say('centred', x=centre[0], y=centre[1])}, with {', and inside that '.join(names[1:])}"
+        f", all sharing that centre; each shape lies inside the one before it and {scene.say('on_top')}."
+    )
+    for group in groups:
+        scene.constraints += [_size_constraint(group), _at_constraint(group, [centre])]
+    for outer, inner in itertools.pairwise(groups):
+        scene.constraints += [
+            {"type": "inside", "a": inner["id"], "b": outer["id"]},
+            {"type": "on_top", "a": inner["id"], "b": outer["id"]},
+        ]
+    return True
+
+
+def _build_ordered(scene):
+    """Three or four shapes of one kind and different sizes in a row (or column), in a stated order, apart."""
+    kind = scene.rng.choice(KINDS)
+    groups = [scene.group(kind, 1, low=2, high=6) for _ in range(scene.rng.randint(3, 4))]
+    if len({group["size"] for group in groups}) < len(groups):
+        return False
+    horizontal = scene.rng.random() < 0.6
+    along, across = (0, 1) if horizontal else (1, 0)
+    thickest = max(group["size"][across] for group in groups)
+    line = scene.lattice(thickest / 2 + 10, scene.canvas[across] - thickest / 2 - 10)
+    edge = scene.lattice(10, 40)
+    if line is None:
+        return False
+    for group in groups:
+        length = group["size"][along]
+        if edge + length + 10 > scene.canvas[along]:
+            return False
+        centre = [0, 0]
+        centre[along], centre[across] = edge + length / 2, line
+        scene.place(group, tuple(centre))
+        edge += length + scene.lattice(10, 40)
+    shape, order = (
+        ("horizontal row", "from left to right") if horizontal else ("vertical column", "from top to bottom")
+    )
+    names = [_sized(group) for group in groups]
+    scene.sentences.append(
+        f"draw {', '.join(names[:-1])} and {names[-1]} in a {shape}, {order} in that order, centres on one line. "
+        f"{scene.say('apart')}."
+    )
+    relation = "left_of" if horizontal else "above"
+    scene.constraints += [_size_constraint(group) for group in groups]
+    scene.constraints.append(
+        {"type": "aligned", "groups": [group["id"] for group in groups], "axis": "y" if horizontal else "x"}
+    )
+    scene.constraints += [{"type": relation, "a": a["id"], "b": b["id"]} for a, b in itertools.pairwise(groups)]
+    return True
+
+
 def _build_symmetry(scene):
     """A sized shape at a stated centre and a same-sized one mirroring it across the vertical centre line."""
     kind = scene.rng.choice(KINDS)
@@ -478,6 +589,9 @@ _BUILDERS = {
     "row": _build_row,
     "z_order": _build_z_order,
     "composition": _build_composition,
+    "diagonal": _build_diagonal,
+    "nested": _build_nested,
+    "ordered": _build_ordered,
     "symmetry": _build_symmetry,
     "grid": _build_grid,
 }

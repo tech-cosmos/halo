@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 
 import yaml
-from generator import FAMILIES, TRAIN_FAMILIES, build_specs, eval_specs
+from generator import TRAIN_FAMILIES, build_specs, eval_specs
 from imitation import imitation_rows
 from overlap import OverlapIndex
 from sample import MODEL, REVISION
@@ -388,7 +388,7 @@ def main(argv=None):
     rng = random.Random(args.seed)
     per_family = -(-round(args.steps_per_round * GROUPS_PER_STEP * args.oversample) // len(TRAIN_FAMILIES))
     total = per_family * len(TRAIN_FAMILIES)
-    round_stride = (total if args.hard_mix else per_family) * len(FAMILIES)  # a hard-mixed family may take every spec
+    round_stride = (total if args.hard_mix else per_family) * len(TRAIN_FAMILIES)  # a hard-mixed family may take all
     if args.rounds * round_stride > WARMUP_SEED_OFFSET:
         raise ValueError(f"{args.rounds} rounds of {total} specs reach the warm-up seeds")
     train_dir = args.out / "train"
