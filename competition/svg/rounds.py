@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 
 import yaml
-from generator import TRAIN_FAMILIES, build_specs, dev_specs, eval_specs
+from generator import DRAWS, TRAIN_SPLITS, build_specs, dev_specs, eval_specs
 from imitation import imitation_rows
 from overlap import OverlapIndex
 from sample import MODEL, REVISION
@@ -102,17 +102,17 @@ def warmup_rows(specs, eval_index):
     ]
 
 
-def hard_mix_counts(sampled, total):
-    """Split `total` specs over TRAIN_FAMILIES in proportion to each family's share of varied groups among its specs
+def hard_mix_counts(sampled, total, families):
+    """Split `total` specs over `families` in proportion to each family's share of varied groups among its specs
     in `sampled` (the previous round): a family the model passes 8 of 8 or fails alike yields no GRPO signal."""
     yields = {}
-    for family in TRAIN_FAMILIES:
+    for family in families:
         mine = [r for r in sampled if r["family"] == family]
         yields[family] = sum(map(is_varied, mine)) / len(mine) if mine else 1.0
     weight = sum(yields.values())
     if not weight:
-        return dict.fromkeys(TRAIN_FAMILIES, total // len(TRAIN_FAMILIES))
-    floor = math.ceil(HARD_MIX_FLOOR * total / len(TRAIN_FAMILIES))
+        return dict.fromkeys(families, total // len(families))
+    floor = math.ceil(HARD_MIX_FLOOR * total / len(families))
     return {family: max(floor, round(total * y / weight)) for family, y in yields.items()}
 
 
@@ -241,11 +241,12 @@ def evaluate(args, model, eval_seed, out):
     return read_jsonl(out / "eval_rows.jsonl"), seconds
 
 
-def warmup_specs(seed, steps):
-    """Return (first spec seed, train specs) the warm-up of run `seed` draws for `steps` steps of its config."""
+def warmup_specs(seed, steps, split):
+    """Return (first spec seed, specs of train split `split`) the warm-up of run `seed` draws for `steps` steps."""
     rows = steps * rows_per_step(yaml.safe_load(WARMUP_CONFIG.read_text()))
     first_seed = seed * RUN_SEED_STRIDE + WARMUP_SEED_OFFSET
-    return first_seed, build_specs("train", TRAIN_FAMILIES, -(-rows // len(TRAIN_FAMILIES)), first_seed)
+    families = DRAWS[split].families
+    return first_seed, build_specs(split, families, -(-rows // len(families)), first_seed)
 
 
 def write_or_match(path, text):
@@ -260,7 +261,7 @@ def warm_up(args, eval_index, out):
     """Train the SFT warm-up LoRA on gold SVGs, saving every step in --warmup-evals; return (train dir, record)."""
     out.mkdir(parents=True, exist_ok=True)
     config = yaml.safe_load(WARMUP_CONFIG.read_text())
-    first_seed, specs = warmup_specs(args.seed, args.warmup_steps)
+    first_seed, specs = warmup_specs(args.seed, args.warmup_steps, args.train_split)
     rows = warmup_rows(specs, eval_index)
     data = out / "train.jsonl"
     write_or_match(data, "".join(json.dumps(r) + "\n" for r in rows))
@@ -275,7 +276,8 @@ def warm_up(args, eval_index, out):
     write_or_match(out / "config.yaml", yaml.safe_dump(config, sort_keys=False))
     cmd = [sys.executable, str(REPO / "scripts/training/sft.py"), str(out / "config.yaml")]
     seconds = cached_stage(args.resume, "warmup", cmd, out / "train.log")
-    record = {"first_seed": first_seed, "specs": len(specs), "eval_overlap_dropped": len(specs) - len(rows)}
+    record = {"split": args.train_split, "first_seed": first_seed, "specs": len(specs)}
+    record["eval_overlap_dropped"] = len(specs) - len(rows)
     return out / "train", {**record, "steps": args.warmup_steps, "seconds": {"train": seconds}}
 
 
@@ -322,6 +324,9 @@ def build_parser():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--seed", type=int, default=0, help="fixes train specs, sampling and training")
+    parser.add_argument(
+        "--train-split", choices=TRAIN_SPLITS, default="train", help="the generator's draw of warm-up and round specs"
+    )
     parser.add_argument("--rounds", type=int, default=5)
     parser.add_argument("--round-kind", choices=("grpo", "imitation"), default="grpo")
     parser.add_argument("--steps-per-round", type=int, default=20, help="GRPO steps; sizes every round's sampling")
@@ -396,9 +401,10 @@ def main(argv=None):
         raise ValueError(f"{args.out} holds a run: pass --resume to continue it, or give a new --out")
     args.out.mkdir(parents=True, exist_ok=True)
     rng = random.Random(args.seed)
-    per_family = -(-round(args.steps_per_round * GROUPS_PER_STEP * args.oversample) // len(TRAIN_FAMILIES))
-    total = per_family * len(TRAIN_FAMILIES)
-    round_stride = (total if args.hard_mix else per_family) * len(TRAIN_FAMILIES)  # a hard-mixed family may take all
+    families, roster = DRAWS[args.train_split].families, DRAWS[args.train_split].roster
+    per_family = -(-round(args.steps_per_round * GROUPS_PER_STEP * args.oversample) // len(families))
+    total = per_family * len(families)
+    round_stride = (total if args.hard_mix else per_family) * len(roster)  # a hard-mixed family may take every spec
     if args.rounds * round_stride > WARMUP_SEED_OFFSET:
         raise ValueError(f"{args.rounds} rounds of {total} specs reach the warm-up seeds")
     train_dir = args.out / "train"
@@ -429,9 +435,9 @@ def main(argv=None):
         here = args.out / f"round-{r}"
         here.mkdir(exist_ok=True)
         first_seed = args.seed * RUN_SEED_STRIDE + r * round_stride
-        cmd = [sys.executable, str(HERE / "sample.py"), "--model", str(policy), "--split", "train"]
+        cmd = [sys.executable, str(HERE / "sample.py"), "--model", str(policy), "--split", args.train_split]
         cmd += ["--per-family", str(per_family), "--first-seed", str(first_seed), "--samples", str(args.samples)]
-        counts = hard_mix_counts(sampled, total) if args.hard_mix and sampled else None
+        counts = hard_mix_counts(sampled, total, families) if args.hard_mix and sampled else None
         if counts:
             cmd += ["--counts", ",".join(f"{family}={n}" for family, n in counts.items())]
         cmd += ["--batch-size", str(args.sample_batch_size), "--max-new-tokens", str(args.max_new_tokens)]
@@ -451,7 +457,7 @@ def main(argv=None):
             "sampled_prompts": len(sampled),
             "eval_overlap_dropped": sum(eval_index.match(s) in ("exact", "near") for s in sampled),
             "varied_groups": sum(map(is_varied, sampled)),
-            "varied_by_family": {f: sum(is_varied(s) for s in sampled if s["family"] == f) for f in TRAIN_FAMILIES},
+            "varied_by_family": {f: sum(is_varied(s) for s in sampled if s["family"] == f) for f in families},
             "sample_reward": statistics.fmean(a["reward"] for s in sampled for a in s["completions"]),
             "distinct_share": distinct,
             **answer_sizes(sampled),

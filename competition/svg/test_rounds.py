@@ -1,6 +1,7 @@
 """The rounds driver trains only groups whose rewards differ, in full steps, and pairs eval rewards by spec."""
 
 import argparse
+import hashlib
 import json
 import random
 from pathlib import Path
@@ -8,7 +9,7 @@ from pathlib import Path
 import pytest
 import rounds
 import yaml
-from generator import TRAIN_FAMILIES, build_spec, build_specs, eval_specs
+from generator import DRAWS, SEEN_FAMILIES, TRAIN_FAMILIES, build_spec, build_specs, eval_specs
 from overlap import OverlapIndex
 from rounds import (
     DOT_SIDE,
@@ -141,11 +142,12 @@ class _FakeStages:
             _write(Path(_flag(cmd, "--out")) / "eval_rows.jsonl", rows)
         elif script == "sample.py":
             per, first = int(_flag(cmd, "--per-family")), int(_flag(cmd, "--first-seed"))
-            counts = dict.fromkeys(TRAIN_FAMILIES, per)
+            split = _flag(cmd, "--split")
+            counts = dict.fromkeys(DRAWS[split].families, per)
             if "--counts" in cmd:
                 counts = {f: int(n) for f, n in (item.split("=") for item in _flag(cmd, "--counts").split(","))}
             self.counts.append(counts)
-            specs = [s for f, n in counts.items() for s in build_specs("train", [f], n, first)]
+            specs = [s for f, n in counts.items() for s in build_specs(split, [f], n, first)]
             self.sampled_seeds.append({s["seed"] for s in specs})
             self.configs.append(("sample", _flag(cmd, "--model")))
             answers = [{**a, "all_passed": a["reward"] == 1.0} for a in _answers([0.0, 1.0])]
@@ -272,7 +274,7 @@ def test_imitation_rounds_train_sft_on_passing_answers_and_resume_one_adapter(tm
 
 
 def test_the_no_gold_control_trains_only_passing_answers_and_counts_golds():
-    specs = build_specs("train", TRAIN_FAMILIES, 6, 0)  # half of each family's specs hold one pass
+    specs = build_specs("train", SEEN_FAMILIES, 6, 0)  # half of each family's specs hold one pass
     sampled = []
     for i, spec in enumerate(specs):
         miss, hit = _answers([0.0, 1.0])
@@ -378,14 +380,14 @@ def test_hard_mix_draws_families_by_their_share_of_varied_groups_with_a_floor():
     varied, tied = [0.0, 0.5], [1.0, 1.0]
     rows = [
         {"family": f, "completions": _answers(varied if k < share else tied)}
-        for f, share in zip(TRAIN_FAMILIES, (4, 2, 2, *[0] * (len(TRAIN_FAMILIES) - 3)), strict=True)
+        for f, share in zip(SEEN_FAMILIES, (4, 2, 2, *[0] * (len(SEEN_FAMILIES) - 3)), strict=True)
         for k in range(4)
     ]
-    counts = hard_mix_counts(rows, 120)
-    floor = -(-int(HARD_MIX_FLOOR * 120) // len(TRAIN_FAMILIES))
-    assert counts == {**dict.fromkeys(TRAIN_FAMILIES, floor), "count": 60, "absolute": 30, "relative": 30}
-    tied_rows = [{"family": f, "completions": _answers(tied)} for f in TRAIN_FAMILIES]
-    assert hard_mix_counts(tied_rows, 120) == dict.fromkeys(TRAIN_FAMILIES, 120 // len(TRAIN_FAMILIES))
+    counts = hard_mix_counts(rows, 120, SEEN_FAMILIES)
+    floor = -(-int(HARD_MIX_FLOOR * 120) // len(SEEN_FAMILIES))
+    assert counts == {**dict.fromkeys(SEEN_FAMILIES, floor), "count": 60, "absolute": 30, "relative": 30}
+    tied_rows = [{"family": f, "completions": _answers(tied)} for f in SEEN_FAMILIES]
+    assert hard_mix_counts(tied_rows, 120, SEEN_FAMILIES) == dict.fromkeys(SEEN_FAMILIES, 120 // len(SEEN_FAMILIES))
 
 
 def test_hard_mix_rounds_resample_where_groups_varied_on_fresh_seeds(tmp_path, monkeypatch):
@@ -395,14 +397,39 @@ def test_hard_mix_rounds_resample_where_groups_varied_on_fresh_seeds(tmp_path, m
     rounds.main([*args, "--eval-sets", "--hard-mix"])
     records = [json.loads(line) for line in (tmp_path / "rounds.jsonl").read_text().splitlines()]
     per = stages.counts[0]["row"]
-    assert stages.counts[0] == dict.fromkeys(TRAIN_FAMILIES, per)  # round 0 has nothing to mix by
-    floor = -(-int(HARD_MIX_FLOOR * per * len(TRAIN_FAMILIES)) // len(TRAIN_FAMILIES))
+    assert stages.counts[0] == dict.fromkeys(SEEN_FAMILIES, per)  # round 0 has nothing to mix by
+    floor = -(-int(HARD_MIX_FLOOR * per * len(SEEN_FAMILIES)) // len(SEEN_FAMILIES))
     mixed = {
-        **dict.fromkeys(TRAIN_FAMILIES, round(per * len(TRAIN_FAMILIES) / (len(TRAIN_FAMILIES) - 1))),
+        **dict.fromkeys(SEEN_FAMILIES, round(per * len(SEEN_FAMILIES) / (len(SEEN_FAMILIES) - 1))),
         "count": floor,
     }
     assert stages.counts[1] == stages.counts[2] == mixed  # `count` groups were all tied
     assert records[1]["family_counts"] == mixed and records[0]["family_counts"] is None
-    assert records[0]["varied_by_family"] == {**dict.fromkeys(TRAIN_FAMILIES, per), "count": 0}
+    assert records[0]["varied_by_family"] == {**dict.fromkeys(SEEN_FAMILIES, per), "count": 0}
     seeds = stages.sampled_seeds
     assert not seeds[0] & seeds[1] and not seeds[1] & seeds[2] and not seeds[0] & seeds[2]
+
+
+@pytest.mark.parametrize(
+    ("split", "sha256"),
+    [
+        ("train", "897c65ebb5ac43de20ca2442d42b488531ce14b679f9c0dc9f848f2ac9b6d103"),  # 204f67b9: the recipe
+        ("train-wide", "76ee12d33f8f2a99faffd7c434d0ff0399a6b3120f7b23c579b5ed8f398d1b00"),  # d86cd79c: WG
+        ("train-families", "1ab0aeed079f570ac2bcba0bdc28d2d95a509aca7f9395fb8d18b04b4e9802b2"),  # e074a801: FAM
+    ],
+)
+def test_each_train_split_writes_the_warmup_rows_of_the_commit_that_trained_on_it(split, sha256):
+    """Seed 0's 20-step warm-up file hashes as the commit that trained on that draw wrote it: a reported run stays
+    reproducible from this tree."""
+    args = rounds.build_parser().parse_args(["--out", "unused", "--warmup-steps", "20", "--train-split", split])
+    rows = warmup_rows(rounds.warmup_specs(0, 20, split)[1], rounds.reported_eval_index(args))
+    assert hashlib.sha256("".join(json.dumps(r) + "\n" for r in rows).encode()).hexdigest() == sha256
+
+
+def test_rounds_sample_the_chosen_train_split_on_seeds_of_their_own(tmp_path, monkeypatch):
+    stages = _FakeStages(dev_pass={})
+    monkeypatch.setattr(rounds, "run_stage", stages)
+    args = ["--out", str(tmp_path), "--rounds", "2", "--steps-per-round", "1", "--eval-per-family", "2"]
+    rounds.main([*args, "--eval-sets", "--train-split", "train-families"])
+    assert [set(counts) for counts in stages.counts] == [set(TRAIN_FAMILIES)] * 2
+    assert not stages.sampled_seeds[0] & stages.sampled_seeds[1]

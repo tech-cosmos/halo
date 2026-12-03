@@ -12,7 +12,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from generator import FAMILIES, SPLITS, TRAIN_FAMILIES, build_specs
+from generator import DRAWS, SPLITS, build_specs
 from textgen import Chat, ChatGenerator
 from verifier import score
 
@@ -88,7 +88,7 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
 
-    families = args.families.split(",") if args.families else (FAMILIES if args.split == "eval" else TRAIN_FAMILIES)
+    families = args.families.split(",") if args.families else DRAWS[args.split].families
     counts = dict.fromkeys(families, args.per_family)
     if args.counts:
         counts = {family: int(n) for family, n in (item.split("=") for item in args.counts.split(","))}

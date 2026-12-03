@@ -6,13 +6,15 @@ import re
 
 import pytest
 from generator import (
+    DRAWS,
     FAMILIES,
     HELD_OUT_CANVASES,
     HELD_OUT_FAMILIES,
+    SEEN_FAMILIES,
     TRAIN_CANVASES,
     TRAIN_FAMILIES,
-    TRAIN_ONLY_CANVASES,
     TRAIN_ONLY_FAMILIES,
+    TRAIN_SPLITS,
     WORDINGS,
     build_spec,
     build_specs,
@@ -29,10 +31,11 @@ def test_same_seed_same_spec_and_splits_differ():
 
 
 def test_train_never_holds_a_held_out_family_or_canvas():
-    for seed in range(400):
-        spec = build_spec("train", seed)
-        assert spec["family"] in TRAIN_FAMILIES and not spec["held_out"]
-        assert tuple(spec["canvas"]) not in HELD_OUT_CANVASES
+    for split in TRAIN_SPLITS:
+        for seed in range(400):
+            spec = build_spec(split, seed)
+            assert spec["family"] in DRAWS[split].families and not spec["held_out"]
+            assert tuple(spec["canvas"]) not in HELD_OUT_CANVASES
 
 
 def test_eval_covers_every_family_and_the_held_out_canvas():
@@ -45,8 +48,8 @@ def test_eval_covers_every_family_and_the_held_out_canvas():
 def test_no_train_canvas_is_a_held_canvas_turned_either_way():
     """A held canvas on its side is not unseen: training on 400x250 would void the 250x400 cell."""
     held = {c for w, h in HELD_OUT_CANVASES for c in ((w, h), (h, w))}
-    assert not held & set(TRAIN_CANVASES + TRAIN_ONLY_CANVASES)
-    assert not held & {tuple(build_spec("train", seed)["canvas"]) for seed in range(400)}
+    assert not held & {canvas for split in TRAIN_SPLITS for canvas in DRAWS[split].canvases}
+    assert not held & {tuple(build_spec(split, seed)["canvas"]) for split in TRAIN_SPLITS for seed in range(400)}
 
 
 def test_reported_and_dev_eval_sets_are_the_ones_scored_so_far():
@@ -59,11 +62,9 @@ def test_reported_and_dev_eval_sets_are_the_ones_scored_so_far():
 
 
 def test_a_held_out_family_is_refused_in_train():
-    try:
-        build_spec("train", 0, HELD_OUT_FAMILIES[0])
-    except ValueError:
-        return
-    raise AssertionError("train built a held-out family")
+    for split in TRAIN_SPLITS:
+        with pytest.raises(ValueError, match=f"not in the {split} split"):
+            build_spec(split, 0, HELD_OUT_FAMILIES[0])
 
 
 def test_train_only_families_are_never_evaluated_and_hold_no_held_relation():
@@ -72,11 +73,15 @@ def test_train_only_families_are_never_evaluated_and_hold_no_held_relation():
         with pytest.raises(ValueError, match="not in the eval split"):
             build_spec("eval", 0, family)
     assert {s["family"] for s in eval_specs(0, 2)} == set(FAMILIES)
-    specs = build_specs("train", TRAIN_FAMILIES, 4, 0)
+    specs = build_specs("train-families", TRAIN_FAMILIES, 4, 0)
     assert len({s["seed"] for s in specs}) == len(specs)
     assert {s["family"] for s in specs} == set(TRAIN_FAMILIES) and set(TRAIN_ONLY_FAMILIES) <= set(TRAIN_FAMILIES)
-    for seed in range(300):
-        assert all(c["type"] != "symmetric" for c in build_spec("train", seed)["constraints"])
+    for split in TRAIN_SPLITS:
+        for seed in range(300):
+            assert all(c["type"] != "symmetric" for c in build_spec(split, seed)["constraints"])
+    for split in ("train", "train-wide"):
+        with pytest.raises(ValueError, match=f"not in the {split} split"):
+            build_spec(split, 0, TRAIN_ONLY_FAMILIES[0])
 
 
 def test_dev_sets_hold_only_train_only_families_drawn_as_eval_specs():
@@ -102,11 +107,7 @@ def test_spec_round_trips_through_json_and_states_plain_lattice_numbers():
 def test_every_family_and_canvas_has_a_gold_meeting_every_constraint():
     """The eval's ceiling and the SFT warm-up data: each gold passes all constraints with no stray."""
     built = set()
-    for split, families, canvases in (
-        ("train", TRAIN_FAMILIES, TRAIN_CANVASES + TRAIN_ONLY_CANVASES),
-        ("eval", FAMILIES, TRAIN_CANVASES + HELD_OUT_CANVASES),
-        ("dev", TRAIN_ONLY_FAMILIES, TRAIN_CANVASES + HELD_OUT_CANVASES),
-    ):
+    for split, (families, _, canvases, _) in DRAWS.items():
         for family in families:
             for seed in range(60):
                 spec = build_spec(split, seed, family)
@@ -145,22 +146,22 @@ def _row_steps(split, seeds):
     return steps
 
 
-def test_train_rows_space_wider_than_eval_rows():
-    """The eval's rows step by size + 10 to 30; a warm-up row that always did would teach that shortcut."""
-    assert all(10 <= gap <= 30 for gap in _row_steps("eval", range(200)))
-    train = _row_steps("train", range(200))
-    assert any(gap < 10 for gap in train) and sum(gap > 30 for gap in train) > len(train) / 3
+def test_wide_train_rows_space_wider_than_eval_rows():
+    """The eval's rows step by size + 10 to 30, as the recipe's train rows do; wide train rows step further."""
+    assert all(10 <= gap <= 30 for split in ("eval", "train") for gap in _row_steps(split, range(200)))
+    wide = _row_steps("train-wide", range(200))
+    assert any(gap < 10 for gap in wide) and sum(gap > 30 for gap in wide) > len(wide) / 3
 
 
-def test_eval_says_first_wordings_and_train_maps_back_to_them():
-    """Eval prompts are their own canonical text; train draws every other wording, and a train prompt's canonical
-    text keeps its numbers and holds none of them."""
-    for spec in eval_specs(0, 25):
+def test_eval_says_first_wordings_and_wide_train_maps_back_to_them():
+    """Eval and recipe train prompts are their own canonical text; a wide train draw says every other wording, and
+    its canonical text keeps its numbers and holds none of them."""
+    for spec in eval_specs(0, 25) + build_specs("train", SEEN_FAMILIES, 25, 0):
         assert canonical_task(spec["prompt"]) == spec["prompt"]
     marks = {max(re.split(r"\{\w+\}", w), key=len) for wordings in WORDINGS.values() for w in wordings[1:]}
     drawn = set()
     for seed in range(600):
-        task = build_spec("train", seed)["prompt"].split("\n")[0]
+        task = build_spec("train-wide", seed)["prompt"].split("\n")[0]
         canonical = canonical_task(task)
         assert sorted(re.findall(r"\d+", canonical)) == sorted(re.findall(r"\d+", task)), task
         assert not [mark for mark in marks if mark in canonical], canonical

@@ -37,14 +37,15 @@ def _git_commit():
 
 def _warmup(args, index, run):
     """Return (published rows, record); a run's own warm-up file must hold exactly the rebuilt training rows."""
-    first_seed, specs = warmup_specs(args.seed, args.warmup_steps)
+    first_seed, specs = warmup_specs(args.seed, args.warmup_steps, args.train_split)
     kept = [spec for spec in specs if index.match(spec) not in TRAINED]
     trained = warmup_rows(kept, index)
     stored = run / "warmup" / "train.jsonl"
     if stored.is_file() and read_jsonl(stored) != trained:
         raise ValueError(f"{stored} differs from the rows seed {args.seed} rebuilds: the run used other arguments")
     rows = [{**{k: spec[k] for k in SPEC_FIELDS}, **row} for spec, row in zip(kept, trained, strict=True)]
-    record = {"first_seed": first_seed, "specs": len(specs), "eval_overlap_dropped": len(specs) - len(kept)}
+    record = {"split": args.train_split, "first_seed": first_seed, "specs": len(specs)}
+    record["eval_overlap_dropped"] = len(specs) - len(kept)
     return rows, record
 
 

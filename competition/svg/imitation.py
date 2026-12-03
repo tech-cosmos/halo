@@ -10,7 +10,7 @@ import argparse
 import json
 from collections import Counter
 
-from generator import build_spec, eval_specs
+from generator import TRAIN_SPLITS, build_spec, eval_specs
 from overlap import OverlapIndex
 from rescore import rescore_rows
 
@@ -109,7 +109,7 @@ def _report(args):
 def _build(args):
     rows, _ = load_rows(args.samples)
     splits = {row["split"] for row in rows}
-    if splits != {"train"}:
+    if not splits <= set(TRAIN_SPLITS):
         raise ValueError(
             f"{args.samples} holds {sorted(splits)} specs: self-imitation rows come from train specs only"
         )

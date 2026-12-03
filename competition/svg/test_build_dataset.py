@@ -6,7 +6,7 @@ import shutil
 
 import pytest
 from build_dataset import main
-from generator import TRAIN_FAMILIES, build_specs, dev_specs, eval_specs
+from generator import SEEN_FAMILIES, build_specs, dev_specs, eval_specs
 from rounds import build_parser, offline_row, reported_eval_index, warmup_rows, warmup_specs
 
 RUN_ARGS = ["--seed", "0", "--warmup-steps", "2", "--eval-per-family", "2"]
@@ -28,8 +28,8 @@ def _run(tmp_path, warmup_seed=0, extra_specs=(), train_extra=True):
     run = tmp_path / "run"
     args = build_parser().parse_args(["--out", str(run), *RUN_ARGS])
     index = reported_eval_index(args)
-    _write(run / "warmup" / "train.jsonl", warmup_rows(warmup_specs(warmup_seed, 2)[1], index))
-    sampled = [_sampled(s) for s in build_specs("train", TRAIN_FAMILIES, 2, 0)] + [_sampled(s) for s in extra_specs]
+    _write(run / "warmup" / "train.jsonl", warmup_rows(warmup_specs(warmup_seed, 2, "train")[1], index))
+    sampled = [_sampled(s) for s in build_specs("train", SEEN_FAMILIES, 2, 0)] + [_sampled(s) for s in extra_specs]
     _write(run / "round-0" / "samples" / "samples.jsonl", sampled)
     trained = sampled if train_extra else sampled[: len(sampled) - len(extra_specs)]
     _write(run / "round-0" / "train.jsonl", [offline_row(r) for r in trained])
@@ -50,7 +50,7 @@ def test_build_publishes_the_warmup_rebuild_and_the_rounds_with_their_record(tmp
     stored = [json.loads(line) for line in (run / "warmup" / "train.jsonl").read_text().splitlines()]
     assert [{"messages": r["messages"]} for r in published] == stored
     assert all(r["gold_svg"] == r["messages"][1]["content"] for r in published)
-    assert record["warmup"]["first_seed"] == warmup_specs(0, 2)[0]
+    assert record["warmup"]["first_seed"] == warmup_specs(0, 2, "train")[0] and record["warmup"]["split"] == "train"
     assert record["rounds_args"]["seed"] == 0
     for name, entry in record["files"].items():
         data = (publish / "data" / f"{name}.jsonl").read_bytes()

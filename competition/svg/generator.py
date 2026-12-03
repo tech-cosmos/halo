@@ -1,15 +1,16 @@
 """Seeded layout specs for the SVG task: each spec is a prompt, its checkable constraints and a gold SVG.
 
-A spec is built from a gold scene, so the gold answer meets every constraint by construction. The split decides
-which families and canvas sizes a spec may use: `train` never sees HELD_OUT_FAMILIES or HELD_OUT_CANVASES; `eval`
-never draws TRAIN_ONLY_FAMILIES, which `dev` sets score on their own, drawn as eval ones are. Train specs are wider than eval ones (more canvases, row spacings and wordings),
-so the warm-up cannot learn a shortcut that only the eval's narrower draws reward; eval specs are drawn as before.
+A spec is built from a gold scene, so the gold answer meets every constraint by construction. The split's draw
+decides which families and canvas sizes a spec may use: no train split sees HELD_OUT_FAMILIES or HELD_OUT_CANVASES;
+`eval` never draws TRAIN_ONLY_FAMILIES, which `dev` sets score on their own, drawn as eval ones are. `train` is the
+recipe's draw; `train-wide` adds canvases, row spacings and wordings, `train-families` the train-only families too.
 """
 
 import itertools
 import math
 import random
 import re
+from typing import NamedTuple
 
 from svg_subset import PALETTE
 from verifier import score
@@ -22,8 +23,6 @@ TRAIN_FAMILIES = SEEN_FAMILIES + TRAIN_ONLY_FAMILIES
 TRAIN_CANVASES = ((200, 200), (300, 200), (300, 300), (400, 300), (400, 400))
 HELD_OUT_CANVASES = ((250, 400),)
 TRAIN_ONLY_CANVASES = ((250, 250), (350, 250), (350, 350), (350, 200))  # never a held canvas or its transpose
-ROSTERS = {"train": TRAIN_FAMILIES, "eval": FAMILIES, "dev": TRAIN_ONLY_FAMILIES}  # their order fixes the seeds
-SPLITS = tuple(ROSTERS)
 MAX_LAYOUT_TRIES = 500
 KINDS = ("circle", "square", "rectangle", "triangle")
 EVAL_SEED_STRIDE = 100_000  # eval sets N and N + 1 share no spec while per-family x families stays below it
@@ -36,7 +35,7 @@ INSTRUCTIONS = (
     "of a horizontal base."
 )
 _NUMBER_WORDS = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six"}
-WORDINGS = {  # each phrase's wordings; eval specs say the first, train specs any (canonical_task maps them back)
+WORDINGS = {  # each phrase's wordings; wide draws say any, the rest the first (canonical_task maps them back)
     "centred": ("centred at ({x}, {y})", "with its centre at ({x}, {y})", "whose centre is ({x}, {y})"),
     "apart": ("No two shapes may overlap", "No shape may overlap another", "Shapes must not overlap"),
     "spaced": ("evenly spaced", "equally spaced"),
@@ -51,21 +50,41 @@ WORDINGS = {  # each phrase's wordings; eval specs say the first, train specs an
 }
 
 
+class Draw(NamedTuple):
+    """What a split's specs draw from: families, the roster whose order lays out their seeds, canvases, wordings."""
+
+    families: tuple
+    roster: tuple
+    canvases: tuple
+    wide: bool  # every wording, wider row spacings
+
+
+DRAWS = {
+    "train": Draw(SEEN_FAMILIES, FAMILIES, TRAIN_CANVASES, wide=False),
+    "train-wide": Draw(SEEN_FAMILIES, FAMILIES, TRAIN_CANVASES + TRAIN_ONLY_CANVASES, wide=True),
+    "train-families": Draw(TRAIN_FAMILIES, TRAIN_FAMILIES, TRAIN_CANVASES + TRAIN_ONLY_CANVASES, wide=True),
+    "eval": Draw(FAMILIES, FAMILIES, TRAIN_CANVASES + HELD_OUT_CANVASES, wide=False),
+    "dev": Draw(TRAIN_ONLY_FAMILIES, TRAIN_ONLY_FAMILIES, TRAIN_CANVASES + HELD_OUT_CANVASES, wide=False),
+}
+SPLITS = tuple(DRAWS)
+TRAIN_SPLITS = tuple(split for split in SPLITS if split.startswith("train"))
+
+
 def build_spec(split, seed, family=None):
     """Return the spec for (`split`, `seed`); `family` pins one family, which must belong to the split."""
     if split not in SPLITS:
         raise ValueError(f"split must be one of {SPLITS}, got {split!r}")
-    families = ROSTERS[split]
-    canvases = TRAIN_CANVASES + (TRAIN_ONLY_CANVASES if split == "train" else HELD_OUT_CANVASES)
-    if family is not None and family not in families:
+    draw = DRAWS[split]
+    if family is not None and family not in draw.families:
         raise ValueError(f"family {family!r} is not in the {split} split")
-    rng = random.Random(f"svg-spec:{split}:{seed}")
-    family = family or rng.choice(families)
-    canvas = rng.choice(canvases)
+    stream = split.split("-")[0]  # every train draw of a seed shares its random stream and its id
+    rng = random.Random(f"svg-spec:{stream}:{seed}")
+    family = family or rng.choice(draw.families)
+    canvas = rng.choice(draw.canvases)
     for _ in range(MAX_LAYOUT_TRIES):  # a layout that does not fit is drawn again from the same stream
-        scene = _Scene(rng, canvas, wide=split == "train")
+        scene = _Scene(rng, canvas, draw.wide)
         if _BUILDERS[family](scene):
-            spec = scene.spec(split, seed, family)
+            spec = scene.spec(split, f"{stream}-{seed}", seed, family)
             reward, details = score(spec, spec["gold_svg"])
             if reward != 1.0:  # a gold drawn from its own scene must meet its spec: anything else is a bug
                 raise RuntimeError(f"gold of {spec['id']} ({family}) scores {reward}: {details}")
@@ -75,7 +94,7 @@ def build_spec(split, seed, family=None):
 
 def build_specs(split, families, per_family, first_seed):
     """Return `per_family` specs of each family, each on its own seed from first_seed up, by the split's roster."""
-    roster = ROSTERS[split]
+    roster = DRAWS[split].roster
     return [
         build_spec(split, first_seed + k * len(roster) + roster.index(family), family)
         for family in families
@@ -126,7 +145,7 @@ class _Scene:
         return (w, 10 * max(1, round(w * self.rng.choice((0.8, 1.0, 1.2)) / 10)))
 
     def say(self, phrase, **values):
-        """`phrase` in one of its WORDINGS at random in a wide (train) scene, else in the first, drawing nothing."""
+        """`phrase` in one of its WORDINGS at random in a wide scene, else in the first, drawing nothing."""
         wordings = WORDINGS[phrase]
         return (self.rng.choice(wordings) if self.wide else wordings[0]).format(**values)
 
@@ -158,12 +177,12 @@ class _Scene:
         (cx, cy), (w, h) = centre, size
         return w / 2 + 5 <= cx <= self.canvas[0] - w / 2 - 5 and h / 2 + 5 <= cy <= self.canvas[1] - h / 2 - 5
 
-    def spec(self, split, seed, family):
+    def spec(self, split, spec_id, seed, family):
         w, h = self.canvas
         prompt = f"On a {w}x{h} canvas, " + " ".join(self.sentences) + "\n\n" + INSTRUCTIONS
         groups = [{k: g[k] for k in ("id", "kind", "colour", "count")} for g in self.groups]
         return {
-            "id": f"{split}-{seed}",
+            "id": spec_id,
             "split": split,
             "seed": seed,
             "family": family,
