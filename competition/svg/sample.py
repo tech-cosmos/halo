@@ -20,26 +20,27 @@ MODEL = "Qwen/Qwen3-4B-Instruct-2507"
 REVISION = "cdbee75f17c01a7cc42f958dc650907174af0554"
 
 
+def score_answer(spec, text, finish, tokens):
+    """One scored answer record: the text, how generation ended, and the verifier's reward, pass, gate and strays."""
+    reward, details = score(spec, text, finish == "stop")
+    return {
+        "text": text,
+        "finish": finish,
+        "tokens": tokens,
+        "reward": reward,
+        "all_passed": bool(details.get("all_passed", False)),
+        "gate": details["gate"],
+        "strays": details.get("strays"),
+        "gold_iou": details.get("gold_iou"),
+    }
+
+
 def scored_rows(specs, groups):
-    rows = []
-    for spec, completions in zip(specs, groups, strict=True):
-        answers = []
-        for c in completions:
-            reward, details = score(spec, c.text, c.finish == "stop")
-            answers.append(
-                {
-                    "text": c.text,
-                    "finish": c.finish,
-                    "tokens": c.tokens,
-                    "reward": reward,
-                    "all_passed": bool(details.get("all_passed", False)),
-                    "gate": details["gate"],
-                    "gold_iou": details.get("gold_iou"),
-                }
-            )
-        keep = ("id", "split", "seed", "family", "held_out", "canvas", "prompt")
-        rows.append({**{k: spec[k] for k in keep}, "completions": answers})
-    return rows
+    keep = ("id", "split", "seed", "family", "held_out", "canvas", "prompt")
+    return [
+        {**{k: spec[k] for k in keep}, "completions": [score_answer(spec, c.text, c.finish, c.tokens) for c in group]}
+        for spec, group in zip(specs, groups, strict=True)
+    ]
 
 
 def summarize(rows):
