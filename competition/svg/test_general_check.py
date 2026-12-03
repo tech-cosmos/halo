@@ -1,7 +1,6 @@
 """Scorers and verdict of the general-capability guard, on hand-written replies (no model, no download)."""
 
 import pytest
-
 from general_check import compare
 from general_tasks import Item, _draw, _openai_schema, score
 from ifeval_rules import follows_all
@@ -36,6 +35,10 @@ def test_math_reads_the_marked_answer_before_the_last_number(reply, expected):
         ("(B)", 1.0),
         ("The answer is B.", 1.0),
         ("Answer: B", 1.0),
+        ("**B**", 1.0),
+        ("**B. Paris**", 1.0),
+        ("The correct answer is **(B)**.", 1.0),
+        ("**A**", 0.0),
         ("A", 0.0),
         ("", 0.0),
     ],

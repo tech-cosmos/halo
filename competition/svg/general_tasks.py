@@ -13,7 +13,6 @@ from typing import Any
 
 import pyarrow.parquet as pq
 from huggingface_hub import hf_hub_download
-
 from ifeval_rules import CHECKS, follows_all
 from textgen import Chat
 
@@ -27,7 +26,7 @@ SOURCES = {
 # Items per area, and the token budget each area's answers get. A paired 95% interval is about
 # +-1.96 * sqrt(flipped share / n) wide: n near 400 keeps it inside +-0.03 when a tenth of the items flip.
 AREA_SIZES = {"math": 300, "knowledge": 400, "instructions": 446, "tools": 300}
-MAX_NEW_TOKENS = {"math": 1024, "knowledge": 32, "instructions": 1280, "tools": 384}
+MAX_NEW_TOKENS = {"math": 1024, "knowledge": 128, "instructions": 1280, "tools": 384}
 BFCL_PARTS = {"simple": 120, "multiple": 120, "irrelevance": 60}
 
 
@@ -151,8 +150,8 @@ def _score_math(text: str, gold: float) -> float:
 
 def _score_knowledge(text: str, gold: str) -> float:
     stripped = text.strip()
-    first = re.match(r"^\(?([ABCD])\b", stripped)
-    stated = re.search(r"answer(?: is)?:?\s*\(?([ABCD])\b", stripped, flags=re.IGNORECASE)
+    first = re.match(r"^[*(]*([ABCD])\b", stripped)
+    stated = re.search(r"answer(?: is)?:?\s*[*(]*([ABCD])\b", stripped, flags=re.IGNORECASE)
     letter = (first or stated).group(1) if (first or stated) else None
     return float(letter == gold)
 
