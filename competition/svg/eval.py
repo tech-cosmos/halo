@@ -12,7 +12,7 @@ import statistics
 from pathlib import Path
 
 from generator import eval_specs
-from sample import MODEL, scored_rows, summarize
+from sample import MODEL, REVISION, scored_rows, summarize
 from textgen import Chat, ChatGenerator
 from verifier import is_fault
 
@@ -35,6 +35,7 @@ def _line(name, s):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--model", default=MODEL, help="hub id, or a LoRA adapter directory (its base is read)")
+    parser.add_argument("--revision", default=None, help=f"hub revision of the base; {MODEL} defaults to the pinned one")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--per-family", type=int, default=25)
     parser.add_argument("--max-new-tokens", type=int, default=1024)
@@ -43,7 +44,8 @@ def main():
     args = parser.parse_args()
     base, adapter = resolve_model(args.model)
     specs = eval_specs(args.seed, args.per_family)
-    generator = ChatGenerator(base, adapter)
+    revision = args.revision or (REVISION if base == MODEL else None)
+    generator = ChatGenerator(base, adapter, revision=revision)
     chats = [Chat([{"role": "user", "content": spec["prompt"]}]) for spec in specs]
     groups = generator.generate(chats, max_new_tokens=args.max_new_tokens, batch_size=args.batch_size)
     rows = scored_rows(specs, groups)
@@ -56,7 +58,7 @@ def main():
     faults = sum(is_fault(r["completions"][0]) for r in rows)
 
     report = [
-        f"model {base} adapter {adapter} seed {args.seed} specs {len(rows)}",
+        f"model {base}@{revision} adapter {adapter} seed {args.seed} specs {len(rows)}",
         f"mean_reward {statistics.fmean(rewards):.4f} pass_rate {families['ALL']['pass_1']:.4f} "
         f"verifier_faults {faults}",
         "family       n     reward pass   gate   gold_iou(not rewarded)",
