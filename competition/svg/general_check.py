@@ -29,6 +29,7 @@ def _score_side(generator: ChatGenerator, items: list, batch_size: int, label: s
     started = time.monotonic()
     records = []
     for area in dict.fromkeys(item.area for item in items):
+        area_started = time.monotonic()
         area_items = [item for item in items if item.area == area]
         completions = generator.generate(
             [item.chat for item in area_items], max_new_tokens=MAX_NEW_TOKENS[area], batch_size=batch_size
@@ -44,7 +45,10 @@ def _score_side(generator: ChatGenerator, items: list, batch_size: int, label: s
                     "text": completion.text,
                 }
             )
-        sys.stdout.write(f"[{label}] {area}: {len(area_items)} items, {time.monotonic() - started:.0f} s\n")
+        now = time.monotonic()
+        sys.stdout.write(
+            f"[{label}] {area}: {len(area_items)} items, {now - area_started:.0f} s (side total {now - started:.0f} s)\n"
+        )
         sys.stdout.flush()
     return {"seconds": round(time.monotonic() - started, 1), "items": records}
 
