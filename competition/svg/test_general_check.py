@@ -51,8 +51,11 @@ GOLD = [{"geo.area": {"radius": [10], "unit": ["meters", ""], "shape": ["circle"
     ("reply", "expected"),
     [
         ('<tool_call>\n{"name": "geo.area", "arguments": {"radius": 10, "shape": "Circle"}}\n</tool_call>', 1.0),
-        ('<tool_call>{"name": "geo.area", "arguments": {"radius": 10.0, "shape": "circle", "unit": "meters"}}'
-         "</tool_call>", 1.0),
+        (
+            '<tool_call>{"name": "geo.area", "arguments": {"radius": 10.0, "shape": "circle", "unit": "meters"}}'
+            "</tool_call>",
+            1.0,
+        ),
         ('{"name": "geo.area", "arguments": "{\\"radius\\": 10, \\"shape\\": \\"circle\\"}"}', 1.0),
         ('<tool_call>{"name": "geo.area", "arguments": {"radius": 11, "shape": "circle"}}</tool_call>', 0.0),
         ('<tool_call>{"name": "geo.area", "arguments": {"radius": 10}}</tool_call>', 0.0),
@@ -70,6 +73,19 @@ def test_tool_call_matches_name_and_accepted_arguments(reply, expected):
 def test_irrelevant_tool_items_pass_only_without_a_call():
     assert score(_item("tools", []), "None of these functions fits the question.") == 1.0
     assert score(_item("tools", []), '<tool_call>{"name": "f", "arguments": {}}</tool_call>') == 0.0
+
+
+@pytest.mark.parametrize(
+    ("area", "gold", "reply"),
+    [
+        ("tools", [], "AssAssAss"),
+        ("instructions", (["punctuation:no_comma"], [{}]), "AssAssAss"),
+        ("math", 9.0, "#### 9"),
+    ],
+)
+def test_a_reply_cut_at_the_token_cap_scores_zero(area, gold, reply):
+    assert score(_item(area, gold), reply) == 1.0
+    assert score(_item(area, gold), reply, finished=False) == 0.0
 
 
 def test_bfcl_python_types_become_json_schema():
@@ -101,8 +117,12 @@ def test_a_parameter_named_type_keeps_its_schema():
         ("one ****** two", ["combination:two_responses"], [{}], True),
         ("same ****** same", ["combination:two_responses"], [{}], False),
         ("body\nP.S. later", ["detectable_content:postscript"], [{"postscript_marker": "P.S."}], True),
-        ("first\n\nSecond word", ["length_constraints:nth_paragraph_first_word"],
-         [{"num_paragraphs": 2, "nth_paragraph": 2, "first_word": "second"}], True),
+        (
+            "first\n\nSecond word",
+            ["length_constraints:nth_paragraph_first_word"],
+            [{"num_paragraphs": 2, "nth_paragraph": 2, "first_word": "second"}],
+            True,
+        ),
         ("no comma, here", ["punctuation:no_comma", "detectable_format:title"], [{}, {}], False),
         ("  \n", ["punctuation:no_comma"], [{}], False),
     ],

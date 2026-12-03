@@ -229,8 +229,14 @@ def _score_tools(text: str, gold: list[dict]) -> float:
     return float(calls[0]["name"] == name and _arguments_match(calls[0]["arguments"], accepted))
 
 
-def score(item: Item, text: str) -> float:
-    """1.0 when the reply is right for the item, else 0.0."""
+def score(item: Item, text: str, finished: bool = True) -> float:
+    """1.0 when the reply is right for the item, else 0.0.
+
+    A reply cut at the token cap (`finished` False) scores 0: runaway output must not pass as a declined tool call
+    or a followed instruction.
+    """
+    if not finished:
+        return 0.0
     if item.area == "math":
         return _score_math(text, item.gold)
     if item.area == "knowledge":

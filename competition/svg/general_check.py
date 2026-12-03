@@ -37,7 +37,7 @@ def _score_side(generator: ChatGenerator, items: list, batch_size: int, label: s
                 {
                     "id": item.item_id,
                     "area": area,
-                    "score": score(item, completion.text),
+                    "score": score(item, completion.text, completion.finish == "stop"),
                     "finish": completion.finish,
                     "tokens": completion.tokens,
                     "text": completion.text,
@@ -74,9 +74,7 @@ def compare(base: dict, ours: dict) -> bool:
         o = [ours_scores[i]["score"] for i in ids]
         diffs = [y - x for x, y in zip(b, o, strict=True)]
         low, high = _interval(diffs)
-        verdict = (
-            "DROP" if high < 0 else "gain" if low > 0 else "unresolved" if low < -RESOLUTION else "within noise"
-        )
+        verdict = "DROP" if high < 0 else "gain" if low > 0 else "unresolved" if low < -RESOLUTION else "within noise"
         dropped |= high < 0
         cut = [sum(s[i]["finish"] == "length" for i in ids) for s in (base_scores, ours_scores)]
         sys.stdout.write(
