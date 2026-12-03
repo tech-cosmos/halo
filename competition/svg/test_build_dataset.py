@@ -6,7 +6,7 @@ import shutil
 
 import pytest
 from build_dataset import main
-from generator import TRAIN_FAMILIES, build_specs, eval_specs
+from generator import TRAIN_FAMILIES, build_specs, dev_specs, eval_specs
 from rounds import build_parser, offline_row, reported_eval_index, warmup_rows, warmup_specs
 
 RUN_ARGS = ["--seed", "0", "--warmup-steps", "2", "--eval-per-family", "2"]
@@ -66,8 +66,8 @@ def test_a_run_warmed_up_from_other_seeds_is_refused(tmp_path):
         _build(tmp_path, _run(tmp_path, warmup_seed=1))
 
 
-def test_an_eval_spec_is_counted_when_sampled_and_refused_when_trained(tmp_path):
-    leaked = eval_specs(0, 2)[:1]
+@pytest.mark.parametrize("leaked", [eval_specs(0, 2)[:1], dev_specs(10, 2)[:1]], ids=["eval", "dev"])
+def test_an_eval_spec_is_counted_when_sampled_and_refused_when_trained(tmp_path, leaked):
     with pytest.raises(ValueError, match="must never be trained on"):
         _build(tmp_path, _run(tmp_path, extra_specs=leaked))
     run = _run(tmp_path / "untrained", extra_specs=leaked, train_extra=False)

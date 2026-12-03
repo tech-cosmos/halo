@@ -1,8 +1,8 @@
 """Seeded layout specs for the SVG task: each spec is a prompt, its checkable constraints and a gold SVG.
 
 A spec is built from a gold scene, so the gold answer meets every constraint by construction. The split decides
-which families and canvas sizes a spec may use: `train` never sees HELD_OUT_FAMILIES or HELD_OUT_CANVASES, and only
-`train` draws TRAIN_ONLY_FAMILIES. Train specs are wider than eval ones (more canvases, row spacings and wordings),
+which families and canvas sizes a spec may use: `train` never sees HELD_OUT_FAMILIES or HELD_OUT_CANVASES; `eval`
+never draws TRAIN_ONLY_FAMILIES, which `dev` sets score on their own, drawn as eval ones are. Train specs are wider than eval ones (more canvases, row spacings and wordings),
 so the warm-up cannot learn a shortcut that only the eval's narrower draws reward; eval specs are drawn as before.
 """
 
@@ -22,7 +22,8 @@ TRAIN_FAMILIES = SEEN_FAMILIES + TRAIN_ONLY_FAMILIES
 TRAIN_CANVASES = ((200, 200), (300, 200), (300, 300), (400, 300), (400, 400))
 HELD_OUT_CANVASES = ((250, 400),)
 TRAIN_ONLY_CANVASES = ((250, 250), (350, 250), (350, 350), (350, 200))  # never a held canvas or its transpose
-SPLITS = ("train", "eval")
+ROSTERS = {"train": TRAIN_FAMILIES, "eval": FAMILIES, "dev": TRAIN_ONLY_FAMILIES}  # their order fixes the seeds
+SPLITS = tuple(ROSTERS)
 MAX_LAYOUT_TRIES = 500
 KINDS = ("circle", "square", "rectangle", "triangle")
 EVAL_SEED_STRIDE = 100_000  # eval sets N and N + 1 share no spec while per-family x families stays below it
@@ -54,7 +55,7 @@ def build_spec(split, seed, family=None):
     """Return the spec for (`split`, `seed`); `family` pins one family, which must belong to the split."""
     if split not in SPLITS:
         raise ValueError(f"split must be one of {SPLITS}, got {split!r}")
-    families = TRAIN_FAMILIES if split == "train" else FAMILIES
+    families = ROSTERS[split]
     canvases = TRAIN_CANVASES + (TRAIN_ONLY_CANVASES if split == "train" else HELD_OUT_CANVASES)
     if family is not None and family not in families:
         raise ValueError(f"family {family!r} is not in the {split} split")
@@ -74,7 +75,7 @@ def build_spec(split, seed, family=None):
 
 def build_specs(split, families, per_family, first_seed):
     """Return `per_family` specs of each family, each on its own seed from first_seed up, by the split's roster."""
-    roster = TRAIN_FAMILIES if split == "train" else FAMILIES
+    roster = ROSTERS[split]
     return [
         build_spec(split, first_seed + k * len(roster) + roster.index(family), family)
         for family in families
@@ -87,6 +88,13 @@ def eval_specs(seed, per_family):
     if per_family * len(FAMILIES) > EVAL_SEED_STRIDE:
         raise ValueError(f"per_family x {len(FAMILIES)} families must stay at or below {EVAL_SEED_STRIDE}")
     return build_specs("eval", FAMILIES, per_family, seed * EVAL_SEED_STRIDE)
+
+
+def dev_specs(seed, per_family):
+    """Return dev set `seed`: `per_family` specs of every train-only family, worded and drawn as eval specs are."""
+    if per_family * len(TRAIN_ONLY_FAMILIES) > EVAL_SEED_STRIDE:
+        raise ValueError(f"per_family x {len(TRAIN_ONLY_FAMILIES)} families must stay at or below {EVAL_SEED_STRIDE}")
+    return build_specs("dev", TRAIN_ONLY_FAMILIES, per_family, seed * EVAL_SEED_STRIDE)
 
 
 class _Scene:

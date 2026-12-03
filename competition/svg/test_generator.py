@@ -17,6 +17,7 @@ from generator import (
     build_spec,
     build_specs,
     canonical_task,
+    dev_specs,
     eval_specs,
 )
 from verifier import score
@@ -78,6 +79,17 @@ def test_train_only_families_are_never_evaluated_and_hold_no_held_relation():
         assert all(c["type"] != "symmetric" for c in build_spec("train", seed)["constraints"])
 
 
+def test_dev_sets_hold_only_train_only_families_drawn_as_eval_specs():
+    """A dev set scores the train-only families in eval wording on eval canvases, apart from every eval set."""
+    specs = dev_specs(10, 25)
+    assert [s["family"] for s in specs] == [f for f in TRAIN_ONLY_FAMILIES for _ in range(25)]
+    assert all(canonical_task(s["prompt"]) == s["prompt"] and s["split"] == "dev" for s in specs)
+    assert {tuple(s["canvas"]) for s in specs} <= set(TRAIN_CANVASES + HELD_OUT_CANVASES)
+    assert not {s["id"] for s in specs} & {s["id"] for s in dev_specs(11, 25)}
+    with pytest.raises(ValueError, match="not in the dev split"):
+        build_spec("dev", 0, FAMILIES[0])
+
+
 def test_spec_round_trips_through_json_and_states_plain_lattice_numbers():
     for seed in range(100):
         spec = build_spec("eval", seed)
@@ -93,6 +105,7 @@ def test_every_family_and_canvas_has_a_gold_meeting_every_constraint():
     for split, families, canvases in (
         ("train", TRAIN_FAMILIES, TRAIN_CANVASES + TRAIN_ONLY_CANVASES),
         ("eval", FAMILIES, TRAIN_CANVASES + HELD_OUT_CANVASES),
+        ("dev", TRAIN_ONLY_FAMILIES, TRAIN_CANVASES + HELD_OUT_CANVASES),
     ):
         for family in families:
             for seed in range(60):

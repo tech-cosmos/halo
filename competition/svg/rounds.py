@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 
 import yaml
-from generator import TRAIN_FAMILIES, build_specs, eval_specs
+from generator import TRAIN_FAMILIES, build_specs, dev_specs, eval_specs
 from imitation import imitation_rows
 from overlap import OverlapIndex
 from sample import MODEL, REVISION
@@ -347,6 +347,13 @@ def build_parser():
         help="eval.py seeds ever reported, kept out of training beside --eval-sets and --dev-seed",
     )
     parser.add_argument(
+        "--never-train-dev-sets",
+        type=int,
+        nargs="*",
+        default=[10, 11],
+        help="eval.py --split dev seeds (the train-only families' own sets), kept out of training too",
+    )
+    parser.add_argument(
         "--gold-for-misses",
         action=argparse.BooleanOptionalAction,
         default=True,
@@ -369,9 +376,12 @@ def build_parser():
 
 
 def reported_eval_index(args):
-    """OverlapIndex of every eval set the run scores or keeps out of training: --eval-sets, --never-train-sets, dev."""
+    """OverlapIndex of every set the run scores or keeps out of training: eval and never-train sets, dev seed, dev sets."""
     sets = sorted({*args.eval_sets, *args.never_train_sets, args.dev_seed})
-    return OverlapIndex([spec for n in sets for spec in eval_specs(n, args.eval_per_family)])
+    specs = [spec for n in sets for spec in eval_specs(n, args.eval_per_family)]
+    return OverlapIndex(
+        specs + [spec for n in args.never_train_dev_sets for spec in dev_specs(n, args.eval_per_family)]
+    )
 
 
 def main(argv=None):

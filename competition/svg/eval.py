@@ -1,7 +1,8 @@
 """Score a model on the SVG layout task: one greedy answer per eval spec, verified, summarized per family.
 
 Run: python competition/svg/eval.py --model <hub id, or a LoRA adapter directory> --seed N
-Each seed fixes a different set of eval-split specs (every family, held-out ones included). Writes nothing
+Each seed fixes a different set of eval-split specs (every family, held-out ones included); `--split dev` scores the
+train-only families' own dev sets instead, which no reported number includes. Writes nothing
 unless --out is given; prints the pass rate (every constraint met and no stray shape: the headline, since a right
 inventory with no layout still earns about 0.6 mean reward), mean reward, the share of answers with text outside the
 SVG (allowed, not rewarded), the count of answers the verifier itself failed on (must be 0) and the per-family table.
@@ -12,7 +13,7 @@ import json
 import statistics
 from pathlib import Path
 
-from generator import eval_specs
+from generator import dev_specs, eval_specs
 from sample import MODEL, REVISION, scored_rows, summarize
 from svg_subset import parse_answer
 from textgen import Chat, ChatGenerator
@@ -40,13 +41,14 @@ def main():
     parser.add_argument("--model", default=MODEL, help="hub id, or a LoRA adapter directory (its base is read)")
     parser.add_argument("--revision", default=None, help="hub revision; the pinned one for the default model")
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--split", choices=("eval", "dev"), default="eval", help="dev: the train-only families")
     parser.add_argument("--per-family", type=int, default=25)
     parser.add_argument("--max-new-tokens", type=int, default=1024)
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--out", type=Path, default=None, help="directory for per-answer rows and the summary")
     args = parser.parse_args()
     base, adapter = resolve_model(args.model)
-    specs = eval_specs(args.seed, args.per_family)
+    specs = (eval_specs if args.split == "eval" else dev_specs)(args.seed, args.per_family)
     revision = args.revision or (REVISION if base == MODEL else None)
     generator = ChatGenerator(base, adapter, revision=revision)
     chats = [Chat([{"role": "user", "content": spec["prompt"]}]) for spec in specs]
@@ -64,7 +66,7 @@ def main():
     )
 
     report = [
-        f"model {base}@{revision} adapter {adapter} seed {args.seed} specs {len(rows)}",
+        f"model {base}@{revision} adapter {adapter} {args.split} seed {args.seed} specs {len(rows)}",
         f"pass_rate {families['ALL']['pass_1']:.4f} mean_reward {statistics.fmean(rewards):.4f} "
         f"extra_text_share {chatty:.4f} verifier_faults {faults}",
         "family       n     reward pass   gate   gold_iou(not rewarded)",
