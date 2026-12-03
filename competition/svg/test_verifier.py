@@ -270,6 +270,32 @@ def test_separate_reads_the_shapes_not_their_boxes(kind, body, apart):
     assert next(c for c in details["constraints"] if c["type"] == "separate")["passed"] == apart
 
 
+INSIDE = {
+    "canvas": [200, 200],
+    "groups": [
+        {"id": "g0", "kind": "circle", "colour": "black", "count": 1},
+        {"id": "g1", "kind": "square", "colour": "red", "count": 1},
+    ],
+    "constraints": [{"type": "inside", "a": "g1", "b": "g0"}],
+}
+CONTAINER = '<circle cx="100" cy="100" r="40" fill="black"/>'
+
+
+@pytest.mark.parametrize(
+    ("body", "inside"),
+    [
+        (CONTAINER + '<rect x="90" y="90" width="20" height="20" fill="red"/>', True),
+        (CONTAINER + '<rect x="105" y="75" width="20" height="20" fill="red"/>', True),
+        (CONTAINER + '<rect x="120" y="60" width="20" height="20" fill="red"/>', False),  # the box's corner
+        (CONTAINER + '<rect x="112" y="85" width="30" height="30" fill="red"/>', False),  # corners poke out
+    ],
+)
+def test_inside_reads_the_container_not_its_box(body, inside):
+    """A square in the empty corner of a circle's box, or one whose corners poke through it, is not inside."""
+    _, details = score(INSIDE, _svg(body))
+    assert next(c for c in details["constraints"] if c["type"] == "inside")["passed"] == inside
+
+
 def _flip_triangles(svg):
     def flip(match):
         points = [tuple(map(float, p.split(","))) for p in match.group(1).split()]

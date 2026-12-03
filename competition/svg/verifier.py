@@ -235,13 +235,6 @@ def _above(c, members, canvas):
     return None if a is None or b is None else a[3] - b[1]
 
 
-def _inside(c, members, canvas):
-    a, b = _union_bbox(_shapes(members, c["a"])), _union_bbox(_shapes(members, c["b"]))
-    if a is None or b is None:
-        return None
-    return max(b[0] - a[0], a[2] - b[2], b[1] - a[1], a[3] - b[3])
-
-
 def _outline(shape):
     """The convex outline of a member shape: a triangle's corners, an ellipse as a fine polygon, else the box."""
     if shape.kind == "triangle":
@@ -270,6 +263,31 @@ def _overlap_depth(s, t):
             (a0, a1), (b0, b1) = ((min(p), max(p)) for p in ([x * nx + y * ny for x, y in o] for o in outlines))
             depth = min(depth, min(a1, b1) - max(a0, b0))
     return depth + s.params.get("outline", 0.0) + t.params.get("outline", 0.0)
+
+
+def _protrusion(s, t):
+    """How far `s` reaches out of `t` (negative: its clearance), on their outlines rather than their boxes, so a
+    shape in the empty corner of a circle's box is outside the circle."""
+    container = _outline(t)
+    cx, cy = sum(x for x, _ in container) / len(container), sum(y for _, y in container) / len(container)
+    reach = -math.inf
+    for (x1, y1), (x2, y2) in zip(container, container[1:] + container[:1], strict=True):
+        length = math.hypot(x2 - x1, y2 - y1)
+        if length == 0:
+            continue
+        nx, ny = (y1 - y2) / length, (x2 - x1) / length
+        if nx * (cx - x1) + ny * (cy - y1) > 0:  # point the normal away from the container
+            nx, ny = -nx, -ny
+        reach = max(reach, max((x - x1) * nx + (y - y1) * ny for x, y in _outline(s)))
+    return reach + s.params.get("outline", 0.0) - t.params.get("outline", 0.0)
+
+
+def _inside(c, members, canvas):
+    """Every a shape lies within some b shape; err is how far the worst one reaches out of its best container."""
+    inner, outer = _shapes(members, c["a"]), _shapes(members, c["b"])
+    if not inner or not outer:
+        return None
+    return max(min(_protrusion(s, t) for t in outer) for s in inner)
 
 
 def _min_size(c, members, canvas):
