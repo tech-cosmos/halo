@@ -64,3 +64,19 @@ def test_every_family_and_canvas_has_a_gold_meeting_every_constraint():
                 assert reward == 1.0 and details["all_passed"] and details["strays"] == 0, spec["id"]
                 built.add((split, family, tuple(spec["canvas"])))
         assert built >= {(split, f, c) for f in families for c in canvases}
+
+
+def test_the_prompt_states_every_convention_the_verifier_grades():
+    """A triangle is graded upright, a centre as its bounding box's, a count spec on a minimum side: each is said."""
+    for seed in range(200):
+        spec = build_spec("eval", seed)
+        _, details = score(spec, spec["gold_svg"])
+        types = {c["type"] for c in details["constraints"]}
+        if "upright" in types:
+            assert "a triangle points up: one corner above the middle of a horizontal base" in spec["prompt"]
+        if "at" in types or "symmetric" in types:
+            assert "A shape's centre is the centre of its bounding box" in spec["prompt"]
+        for c in details["constraints"]:
+            if c["type"] == "min_size":
+                assert f"every shape is at least {c['value']} wide and {c['value']} tall" in spec["prompt"]
+        assert ("min_size" in types) == (spec["family"] == "count")

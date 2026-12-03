@@ -192,7 +192,8 @@ def _parse_answer(text, canvas):
 
 
 def _local(name):
-    return name.rsplit("}", 1)[-1].lower() if isinstance(name, str) else ""
+    """An element or attribute name without its namespace; case is kept, as SVG's names are case-sensitive."""
+    return name.rsplit("}", 1)[-1] if isinstance(name, str) else ""
 
 
 def _number(value):
@@ -212,8 +213,8 @@ def _check_canvas(root, canvas):
         return "svg lacks a numeric width or height"
     if abs(width - canvas[0]) > 0.5 or abs(height - canvas[1]) > 0.5:
         return "svg size differs from the canvas"
-    if "viewbox" in attributes:
-        box = [_number(v) for v in _POINTS_SPLIT.split(attributes["viewbox"].strip())]
+    if "viewBox" in attributes:
+        box = [_number(v) for v in _POINTS_SPLIT.split(attributes["viewBox"].strip())]
         if len(box) != 4 or None in box or any(abs(a - b) > 0.5 for a, b in zip(box, (0, 0, *canvas), strict=True)):
             return "viewBox differs from 0 0 width height"
     return None

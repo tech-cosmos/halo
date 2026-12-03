@@ -73,6 +73,8 @@ def test_answer_text_around_the_svg_is_tolerated():
         _svg('<circle cx="9" cy="9" r="5" fill="red"/>' * 250),
         _svg(GOOD_CIRCLE + " " * 20_000),
         _svg("<g>" * 40 + GOOD_CIRCLE + "</g>" * 40),
+        _svg(GOOD_CIRCLE.replace("<circle", "<CIRCLE")),
+        _svg(GOOD_CIRCLE).replace("<svg", "<SVG").replace("</svg>", "</SVG>"),
     ],
 )
 def test_gate_refuses(answer):
@@ -122,6 +124,8 @@ def test_ellipse_counts_as_circle_only_when_round():
         '<circle cx="-60" cy="40" r="20" fill="red"/>',
         '<path d="M0 0 L10 10"/>',
         '<circle cx="40" cy="40" r="20" fill="cyan"/>',
+        '<circle cx="40" cy="40" r="20" FILL="red"/>',
+        '<rect x="20" y="20" width="30" height="30" fill="white" stroke="red" stroke-width="20"/>',
     ],
 )
 def test_invisible_or_unsupported_shapes_never_help(decoy):
@@ -137,6 +141,12 @@ def test_a_white_background_is_neither_a_shape_nor_a_stray():
     assert _reward(ABSOLUTE, backdrop + GOOD_CIRCLE) == 1.0
     assert _reward(ABSOLUTE, GOOD_CIRCLE + '<circle cx="100" cy="100" r="25" fill="#fff"/>') < 0.5  # erased
     assert _reward(ABSOLUTE, '<circle cx="100" cy="100" r="20" fill="#fff5f5"/>') == 0.0  # near-white, not pink
+
+
+def test_a_misspelled_case_is_ignored_as_a_browser_ignores_it():
+    """SVG names are case-sensitive: an attribute spelled in another case is not read, so it changes nothing."""
+    assert _reward(ABSOLUTE, GOOD_CIRCLE.replace("/>", ' TRANSFORM="scale(2)"/>')) == 1.0
+    assert score(ABSOLUTE, _svg(GOOD_CIRCLE).replace('viewBox="0 0 200 200"', 'viewbox="0 0 9 9"'))[0] == 1.0
 
 
 def test_duplicate_shape_is_stray():
@@ -221,6 +231,24 @@ def test_a_wrong_picture_with_the_gold_layout_does_not_pass(element, mutate):
     for spec in specs:
         reward, details = score(spec, mutate(spec["gold_svg"]))
         assert not details["all_passed"] and reward < 1.0, (spec["prompt"], details)
+
+
+def _small_triangle(match):
+    x, y = float(match.group(1)), float(match.group(2))  # the apex: an 8 x 8 triangle below it
+    return f'points="{x:g},{y:g} {x - 4:g},{y + 8:g} {x + 4:g},{y + 8:g}"'
+
+
+def test_dots_with_the_right_inventory_fail_the_stated_minimum_size():
+    """A count spec states a minimum side, so tiny shapes cannot make "no overlap" free."""
+    specs = [build_spec("eval", seed, "count") for seed in range(30)]
+    for spec in specs:
+        head, body = spec["gold_svg"].split("\n", 1)
+        dots = head + "\n" + re.sub(r'(r|width|height)="[\d.]+"', r'\1="4"', body)
+        dots = re.sub(r'points="([\d.]+),([\d.]+) [^"]*"', _small_triangle, dots)
+        _, details = score(spec, dots)
+        smallest = next(c for c in details["constraints"] if c["type"] == "min_size")
+        assert not smallest["passed"] and not details["all_passed"], (spec["prompt"], details)
+        assert details["strays"] == 0  # every dot is still seen and matched: only the stated size fails
 
 
 def test_an_outline_is_part_of_the_size_and_the_raster():

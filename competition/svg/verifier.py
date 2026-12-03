@@ -44,12 +44,12 @@ def _score(spec, text, finished):
     drawing = parse_answer(text, canvas)
     if drawing.error:
         return 0.0, {"gate": drawing.error, "reward": 0.0}
-    visible = _visible_shapes(drawing)
+    tol = tolerance(canvas)
+    visible = _visible_shapes(drawing, tol)
     if not visible:
         return 0.0, {"gate": "draws nothing visible", "reward": 0.0}
-    tol = tolerance(canvas)
     members, strays = _match(spec["groups"], visible, tol)
-    background = [s for s in drawing.shapes if _is_painted(s) and is_background(s.rgb)]
+    background = [s for s in drawing.shapes if _is_painted(s) and _is_backdrop(s, tol)]
     strays += len(drawing.shapes) - len(visible) - len(background)
     results = []
     for constraint in _all_constraints(spec):
@@ -87,13 +87,13 @@ def _samples(shape):
     return [pt for pt in points if shape.contains(*pt)] or [shape.centre]
 
 
-def _visible_shapes(drawing):
+def _visible_shapes(drawing, tol):
     """Return the shapes a viewer sees: painted, not tiny, mostly on the canvas and not hidden under later ones."""
     shapes = drawing.shapes
     occluders = [s for s in shapes if _is_painted(s) and s.filled and s.alpha >= OCCLUDER_ALPHA]
     visible = []
     for shape in shapes:
-        if not _is_painted(shape) or shape.kind == "other" or is_background(shape.rgb):
+        if not _is_painted(shape) or shape.kind == "other" or _is_backdrop(shape, tol):
             continue
         if shape.kind == "line":
             if math.hypot(shape.width, shape.height) < 2 * MIN_SIDE:
@@ -111,6 +111,13 @@ def _visible_shapes(drawing):
 
 def _is_painted(shape):
     return not shape.hidden and shape.rgb is not None and shape.alpha >= VISIBLE_ALPHA
+
+
+def _is_backdrop(shape, tol):
+    """Whether a shape paints only the canvas's colour: a fill like the canvas and no outline wider than `tol`
+    in a colour that shows."""
+    outlined = shape.stroke_width > tol and not is_background(shape.stroke_rgb)
+    return is_background(shape.rgb) and not outlined
 
 
 def _colour(shape, tol):
@@ -242,6 +249,14 @@ def _overlap_depth(s, t):
     return min(dx, dy)
 
 
+def _min_size(c, members, canvas):
+    """Every shape of the listed groups is at least `value` wide and tall; err is the largest shortfall."""
+    shapes = [s for g in c["groups"] for s in _shapes(members, g)]
+    if not shapes:
+        return None
+    return c["value"] - min(min(s.width, s.height) for s in shapes)
+
+
 def _separate(c, members, canvas):
     """No two shapes of the listed groups overlap; err is the deepest overlap."""
     shapes = [s for g in c["groups"] for s in _shapes(members, g)]
@@ -298,6 +313,7 @@ _GEOMETRIC = {
     "left_of": _left_of,
     "above": _above,
     "inside": _inside,
+    "min_size": _min_size,
     "separate": _separate,
     "aligned": _aligned,
     "even_spacing": _even_spacing,
@@ -307,16 +323,17 @@ _GEOMETRIC = {
 
 
 def _raster(drawing, canvas):
-    """Palette colour (or None) of the top visible shape at each cell centre of a coarse grid."""
+    """At each cell centre of a coarse grid, the palette colour of the top visible shape, "unmatched" for a shape
+    of no palette colour, or None for bare canvas."""
     tol = tolerance(canvas)
     step = min(canvas) / IOU_CELLS
-    shapes = [s for s in _visible_shapes(drawing) if s.kind != "other"]
+    shapes = [s for s in _visible_shapes(drawing, tol) if s.kind != "other"]
     cells = []
     for j in range(int(canvas[1] / step)):
         for i in range(int(canvas[0] / step)):
             x, y = (i + 0.5) * step, (j + 0.5) * step
             top = next((s for s in reversed(shapes) if s.contains(x, y)), None)
-            cells.append(_colour(top, tol) if top else None)
+            cells.append((_colour(top, tol) or "unmatched") if top else None)
     return cells
 
 

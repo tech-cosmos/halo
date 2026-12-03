@@ -22,7 +22,9 @@ EVAL_SEED_STRIDE = 100_000  # eval sets N and N + 1 share no spec while per-fami
 INSTRUCTIONS = (
     "Answer with only the SVG code: one <svg> element whose width, height and viewBox match the canvas, "
     "using only <rect>, <circle>, <ellipse>, <line> and <polygon> elements. Fill every shape with its colour, "
-    "draw nothing else, and do not use transforms. Coordinates are in pixels, with (0, 0) at the top left."
+    "draw nothing else, and do not use transforms. Coordinates are in pixels, with (0, 0) at the top left. "
+    "A shape's centre is the centre of its bounding box, and a triangle points up: one corner above the middle "
+    "of a horizontal base."
 )
 _NUMBER_WORDS = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six"}
 
@@ -192,9 +194,13 @@ def _at_constraint(group, points):
 
 
 def _build_count(scene):
-    """Two or three groups of one to four shapes each, sizes free, no two shapes overlapping."""
+    """Two or three groups of one to four shapes each, no two overlapping, every side at least a tenth of the
+    canvas (a stated floor, so the inventory cannot be met by dots)."""
     kinds = scene.rng.sample(KINDS, scene.rng.randint(2, 3))
     groups = [scene.group(kind, scene.rng.randint(1, 4), low=2, high=6) for kind in kinds]
+    smallest = 5 * round(min(scene.canvas) / 50)
+    if any(min(g["size"]) < smallest for g in groups):
+        return False
     for group in groups:
         for _ in range(group["count"]):
             centre = scene.free_centre(group["size"])
@@ -202,8 +208,12 @@ def _build_count(scene):
                 return False
             scene.place(group, centre)
     phrases = [f"{_NUMBER_WORDS[g['count']]} {_noun(g, g['count'] > 1)}" for g in groups]
-    scene.sentences.append(f"draw {', '.join(phrases[:-1])} and {phrases[-1]}. No two shapes may overlap.")
-    scene.constraints.append({"type": "separate", "groups": [g["id"] for g in groups]})
+    scene.sentences.append(
+        f"draw {', '.join(phrases[:-1])} and {phrases[-1]}. No two shapes may overlap, and every shape is at least "
+        f"{smallest} wide and {smallest} tall."
+    )
+    ids = [g["id"] for g in groups]
+    scene.constraints += [{"type": "separate", "groups": ids}, {"type": "min_size", "groups": ids, "value": smallest}]
     return True
 
 
