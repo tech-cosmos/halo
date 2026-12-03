@@ -1,0 +1,205 @@
+"""Offline GRPO in rounds on the SVG task: sample, score, train, evaluate, repeat, as one seeded run.
+
+Each round samples K answers per fresh train-split spec from the current policy (sample.py), keeps groups whose
+rewards differ, trains offline GRPO from the previous round's checkpoint, then scores the adapter on the eval split
+(eval.py), paired by spec against the base and the previous round. Prints wall time per stage.
+Run: python competition/svg/rounds.py --out <dir> --seed 0
+"""
+
+import argparse
+import json
+import os
+import random
+import statistics
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import yaml
+from generator import FAMILIES, TRAIN_FAMILIES
+from sample import MODEL
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+CONFIG = REPO / "examples/grpo/offline/qwen3/offline-grpo-qwen3-4b-svg-lora.yaml"
+GROUPS_PER_STEP = 16  # prompts per optimizer step; the config's batch x accumulation holds this x --samples rows
+RUN_SEED_STRIDE = 1_000_000  # train-spec seeds of runs --seed N and N + 1 never meet
+
+
+def run_stage(name, cmd, log):
+    """Run one stage in its own process (the GPU is free when it returns); return its wall seconds."""
+    env = {**os.environ, "PYTHONPATH": str(REPO)}  # the checkout's halo, not the image's copy
+    start = time.time()
+    with open(log, "w") as f:
+        code = subprocess.run(cmd, cwd=REPO, env=env, stdout=f, stderr=subprocess.STDOUT, check=False).returncode
+    seconds = time.time() - start
+    print(f"  stage {name}: {seconds:.0f} s, log {log}", flush=True)
+    if code:
+        tail = Path(log).read_text().splitlines()[-20:]
+        raise RuntimeError(f"stage {name} exited {code}; last lines of {log}:\n" + "\n".join(tail))
+    return seconds
+
+
+def append_jsonl(path, record):
+    with open(path, "a") as f:
+        f.write(json.dumps(record) + "\n")
+
+
+def read_jsonl(path):
+    with open(path) as f:
+        return [json.loads(line) for line in f]
+
+
+def training_groups(rows, steps, rng):
+    """Pick `steps` x GROUPS_PER_STEP groups whose rewards are not all equal, as few full steps as there are."""
+    varied = [r for r in rows if len({a["reward"] for a in r["completions"]}) > 1]
+    rng.shuffle(varied)
+    return varied[: min(steps, len(varied) // GROUPS_PER_STEP) * GROUPS_PER_STEP]
+
+
+def offline_row(row):
+    return {
+        "prompt": [{"role": "user", "content": row["prompt"]}],
+        "completions": [[{"role": "assistant", "content": a["text"]}] for a in row["completions"]],
+        "rewards": [a["reward"] for a in row["completions"]],
+    }
+
+
+def distinct_share(rows):
+    """Mean share of distinct answer texts per prompt: 1.0 when no two samples of a prompt are equal."""
+    return statistics.fmean(len({a["text"] for a in r["completions"]}) / len(r["completions"]) for r in rows)
+
+
+def paired(before, after, held_out, rng, resamples=2000):
+    """Mean reward change per eval spec (after - before) on one side of the split, with a 95% bootstrap interval."""
+    old = {r["id"]: r["completions"][0]["reward"] for r in before if r["held_out"] == held_out}
+    diffs = [r["completions"][0]["reward"] - old[r["id"]] for r in after if r["held_out"] == held_out]
+    means = sorted(statistics.fmean(rng.choices(diffs, k=len(diffs))) for _ in range(resamples))
+    lo, hi = means[resamples // 40], means[-resamples // 40]
+    return {"n": len(diffs), "mean": statistics.fmean(diffs), "lo": lo, "hi": hi}
+
+
+def eval_report(rows):
+    def side(flag):
+        mine = [r["completions"][0] for r in rows if r["held_out"] == flag]
+        ious = [a["gold_iou"] for a in mine if a["gold_iou"] is not None]
+        return {
+            "reward": statistics.fmean(a["reward"] for a in mine),
+            "pass": statistics.fmean(a["all_passed"] for a in mine),
+            "gold_iou": statistics.fmean(ious) if ious else None,  # not rewarded: the gaming check
+        }
+
+    return {"seen": side(False), "held_out": side(True)}
+
+
+def write_round_config(path, args, data, train_dir, max_steps, resume):
+    config = yaml.safe_load(CONFIG.read_text())
+    rows = config["per_device_train_batch_size"] * config["gradient_accumulation_steps"]
+    if rows != GROUPS_PER_STEP * args.samples:
+        raise ValueError(f"{CONFIG.name} trains {rows} rows a step, not {GROUPS_PER_STEP} groups x {args.samples}")
+    config.update(
+        dataset=[str(data)],
+        output_dir=str(train_dir),
+        max_steps=max_steps,
+        save_steps=max_steps,  # the only multiple of itself this round reaches: one checkpoint, at its end
+        seed=args.seed,
+        data_seed=args.seed,
+    )
+    if resume:
+        config.update(resume_from_checkpoint=True, ignore_data_skip=True)  # new rows: skip none of them
+    path.write_text(yaml.safe_dump(config, sort_keys=False))
+
+
+def evaluate(args, model, out):
+    cmd = [sys.executable, str(HERE / "eval.py"), "--model", str(model), "--seed", str(args.eval_seed)]
+    cmd += ["--per-family", str(args.eval_per_family), "--max-new-tokens", str(args.max_new_tokens), "--out", str(out)]
+    seconds = run_stage("eval", cmd, out.with_suffix(".log"))
+    return read_jsonl(out / "eval_rows.jsonl"), seconds
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--seed", type=int, default=0, help="fixes train specs, sampling and training")
+    parser.add_argument("--rounds", type=int, default=5)
+    parser.add_argument("--steps-per-round", type=int, default=20)
+    parser.add_argument("--samples", type=int, default=8, help="answers per spec, the GRPO group size")
+    parser.add_argument("--oversample", type=float, default=1.5, help="specs sampled per group trained")
+    parser.add_argument("--max-new-tokens", type=int, default=1024)
+    parser.add_argument("--sample-batch-size", type=int, default=16)
+    parser.add_argument("--eval-seed", type=int, default=0)
+    parser.add_argument("--eval-per-family", type=int, default=25)
+    parser.add_argument("--min-distinct", type=float, default=0.5, help="stop below this share of round 0's")
+    args = parser.parse_args()
+    args.out.mkdir(parents=True, exist_ok=True)
+    rng = random.Random(args.seed)
+    per_family = -(-round(args.steps_per_round * GROUPS_PER_STEP * args.oversample) // len(TRAIN_FAMILIES))
+    train_dir = args.out / "train"
+    log = args.out / "rounds.jsonl"
+
+    base_eval = args.out / "eval-base"
+    base_rows, seconds = evaluate(args, MODEL, base_eval)
+    print(f"base: {json.dumps(eval_report(base_rows))}  eval {seconds:.0f} s", flush=True)
+    previous_rows, adapter, steps_done, first_distinct = base_rows, None, 0, None
+    for r in range(args.rounds):
+        start = time.time()
+        here = args.out / f"round-{r}"
+        here.mkdir(exist_ok=True)
+        first_seed = args.seed * RUN_SEED_STRIDE + r * per_family * len(FAMILIES)
+        cmd = [sys.executable, str(HERE / "sample.py"), "--model", MODEL, "--split", "train"]
+        cmd += ["--per-family", str(per_family), "--first-seed", str(first_seed), "--samples", str(args.samples)]
+        cmd += ["--batch-size", str(args.sample_batch_size), "--max-new-tokens", str(args.max_new_tokens)]
+        cmd += ["--seed", str(args.seed * 1000 + r), "--out", str(here / "samples")]
+        if adapter is not None:
+            cmd += ["--adapter", str(adapter)]
+        times = {"sample": run_stage("sample", cmd, here / "sample.log")}
+        sampled = read_jsonl(here / "samples" / "samples.jsonl")
+        distinct = distinct_share(sampled)
+        first_distinct = first_distinct or distinct
+        groups = training_groups(sampled, args.steps_per_round, rng)
+        steps = len(groups) // GROUPS_PER_STEP
+        record = {
+            "round": r,
+            "spec_seeds": [g["seed"] for g in groups],
+            "sampled_prompts": len(sampled),
+            "varied_groups": sum(len({a["reward"] for a in s["completions"]}) > 1 for s in sampled),
+            "sample_reward": statistics.fmean(a["reward"] for s in sampled for a in s["completions"]),
+            "distinct_share": distinct,
+            "steps": steps,
+        }
+        if distinct < args.min_distinct * first_distinct or steps == 0:
+            record["stopped"] = "diversity collapsed" if steps else "no group with differing rewards"
+            append_jsonl(log, record)
+            print(f"round {r}: STOP, {record['stopped']}", flush=True)
+            break
+        data = here / "train.jsonl"
+        data.write_text("".join(json.dumps(offline_row(g)) + "\n" for g in groups))
+        config = here / "config.yaml"
+        write_round_config(config, args, data, train_dir, steps_done + steps, resume=adapter is not None)
+        cmd = [sys.executable, str(REPO / "scripts/training/grpo/offline.py"), str(config)]
+        times["train"] = run_stage("train", cmd, here / "train.log")
+        steps_done += steps
+        adapter = train_dir / f"checkpoint-{steps_done}"
+        if not (adapter / "adapter_config.json").is_file():
+            raise RuntimeError(f"round {r} trained to step {steps_done} but {adapter} holds no adapter_config.json")
+        rows, times["eval"] = evaluate(args, adapter, here / "eval")
+        record.update(
+            adapter=str(adapter),
+            eval=eval_report(rows),
+            vs_base={side: paired(base_rows, rows, side == "held_out", rng) for side in ("seen", "held_out")},
+            vs_previous={side: paired(previous_rows, rows, side == "held_out", rng) for side in ("seen", "held_out")},
+            seconds={**times, "round": time.time() - start},
+        )
+        append_jsonl(log, record)
+        held = record["vs_previous"]["held_out"]
+        print(f"round {r}: {json.dumps({k: record[k] for k in ('steps', 'distinct_share', 'eval', 'vs_base')})}")
+        print(f"round {r}: seconds {json.dumps(record['seconds'])}", flush=True)
+        if held["hi"] < 0:
+            print(f"round {r}: STOP, held-out reward fell vs round {r - 1}: {held}", flush=True)
+            break
+        previous_rows = rows
+
+
+if __name__ == "__main__":
+    main()
