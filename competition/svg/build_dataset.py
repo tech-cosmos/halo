@@ -98,14 +98,16 @@ def _card(record):
     present = {name: glob for name, glob in configs.items() if any(fnmatch(f, glob) for f in record["files"])}
     yaml = "\n".join(f"- config_name: {name}\n  data_files: data/{glob}.jsonl" for name, glob in present.items())
     table = "\n".join(f"| {name} | {f['rows']} | {f['trained']} |" for name, f in record["files"].items())
+    rounds = "; round files hold the model's own sampled answers with the verifier's reward"
+    rounds = rounds if set(present) - {"warmup"} else ""
     return f"""---
 configs:
 {yaml}
 ---
 Training data for a LoRA post-training of Qwen/Qwen3-4B-Instruct-2507 that writes SVG from a plain-language layout
 spec, built for the White Circle Halo Competition (track ft-hf). Specs and gold SVGs come from a seeded procedural
-generator; round files hold the model's own sampled answers with the verifier's reward. `build.json` records the
-command, the seeds, the generator's commit and source hashes, and each file's overlap with the eval sets.
+generator{rounds}. `build.json` records the command, the seeds, the generator's commit and source hashes, and each
+file's overlap with the eval sets.
 
 | file | rows | trained on |
 |---|---|---|

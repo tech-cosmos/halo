@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import shutil
 
 import pytest
 from build_dataset import main
@@ -80,3 +81,11 @@ def test_a_non_empty_publish_directory_is_refused(tmp_path):
     (tmp_path / "publish" / "old.jsonl").write_text("{}\n")
     with pytest.raises(SystemExit):
         _build(tmp_path, _run(tmp_path))
+
+
+def test_a_warmup_only_build_publishes_no_round_config_or_round_text(tmp_path):
+    run = _run(tmp_path)
+    shutil.rmtree(run / "round-0")
+    publish, record = _build(tmp_path, run)
+    assert set(record["files"]) == {"warmup"}
+    assert "round" not in (publish / "README.md").read_text()
