@@ -2,9 +2,10 @@
 
 An optional SFT warm-up trains a LoRA on gold SVGs, scores chosen checkpoints on a dev eval set (a learning curve)
 and is merged, so the rounds and their KL anchor start from it. Each round samples K answers per fresh train-split
-spec (sample.py), trains offline GRPO on groups whose rewards differ, and scores the adapter on the dev set (eval.py),
-which only stops a collapse: the run reports its last model, the round count being fixed in advance. The reported
-eval sets are scored once, at the end, on the base and that model. Prints wall time per stage.
+spec (sample.py), trains offline GRPO on groups whose rewards differ (--round-kind imitation: SFT on the specs' own
+passing answers, imitation.py), and scores the adapter on the dev set (eval.py), which only stops a collapse: the run
+reports its last model, the round count being fixed in advance. The reported eval sets are scored once, at the end,
+on the base and that model. Prints wall time per stage.
 Run: python competition/svg/rounds.py --out <dir> --seed 0
 """
 
@@ -21,6 +22,7 @@ from pathlib import Path
 
 import yaml
 from generator import FAMILIES, TRAIN_FAMILIES, build_specs, eval_specs
+from imitation import imitation_rows
 from overlap import OverlapIndex
 from sample import MODEL, REVISION
 from svg_subset import parse_answer
@@ -152,12 +154,37 @@ def pin_model(config, model):
         config.pop("model_revision", None)
 
 
-def write_round_config(path, args, data, train_dir, max_steps, resume, model=MODEL):
-    config = yaml.safe_load(CONFIG.read_text())
+def rows_per_step(config):
+    return config["per_device_train_batch_size"] * config["gradient_accumulation_steps"]
+
+
+def round_data(kind, sampled, args, rng, eval_index):
+    """Return (training rows, steps, record fields) of one round over its samples; specs matching eval never train.
+
+    GRPO trains groups whose rewards differ; imitation trains one pass over the passing answers (gold for specs
+    with none), family-balanced, in full steps of the warm-up config's batch."""
+    if kind == "grpo":
+        groups = training_groups(sampled, args.steps_per_round, rng, eval_index)
+        return (
+            [offline_row(g) for g in groups],
+            len(groups) // GROUPS_PER_STEP,
+            {"spec_seeds": [g["seed"] for g in groups]},
+        )
+    kept = [r for r in sampled if eval_index.match(r) not in ("exact", "near")]
+    rows, counts = imitation_rows(kept)
+    rng.shuffle(rows)
+    steps = len(rows) // rows_per_step(yaml.safe_load(WARMUP_CONFIG.read_text()))
+    return rows, steps, {"spec_seeds": [r["seed"] for r in kept], "imitation": counts}
+
+
+def write_round_config(path, args, data, train_dir, max_steps, resume, model=MODEL, kind="grpo"):
+    config = yaml.safe_load((CONFIG if kind == "grpo" else WARMUP_CONFIG).read_text())
     pin_model(config, model)
-    rows = config["per_device_train_batch_size"] * config["gradient_accumulation_steps"]
-    if rows != GROUPS_PER_STEP * args.samples:
+    rows = rows_per_step(config)
+    if kind == "grpo" and rows != GROUPS_PER_STEP * args.samples:
         raise ValueError(f"{CONFIG.name} trains {rows} rows a step, not {GROUPS_PER_STEP} groups x {args.samples}")
+    if kind == "imitation":
+        config.update(lr_scheduler_type="constant_with_warmup")  # a resumed round keeps the schedule, as GRPO's does
     config.update(
         dataset=[str(data)],
         output_dir=str(train_dir),
@@ -182,8 +209,7 @@ def warm_up(args, eval_index, out):
     """Train the SFT warm-up LoRA on gold SVGs, saving every step in --warmup-evals; return (train dir, record)."""
     out.mkdir(exist_ok=True)
     config = yaml.safe_load(WARMUP_CONFIG.read_text())
-    rows_per_step = config["per_device_train_batch_size"] * config["gradient_accumulation_steps"]
-    per_family = -(-args.warmup_steps * rows_per_step // len(TRAIN_FAMILIES))
+    per_family = -(-args.warmup_steps * rows_per_step(config) // len(TRAIN_FAMILIES))
     first_seed = args.seed * RUN_SEED_STRIDE + WARMUP_SEED_OFFSET
     specs = build_specs("train", TRAIN_FAMILIES, per_family, first_seed)
     rows = warmup_rows(specs, eval_index)
@@ -248,7 +274,8 @@ def main(argv=None):
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--seed", type=int, default=0, help="fixes train specs, sampling and training")
     parser.add_argument("--rounds", type=int, default=5)
-    parser.add_argument("--steps-per-round", type=int, default=20)
+    parser.add_argument("--round-kind", choices=("grpo", "imitation"), default="grpo")
+    parser.add_argument("--steps-per-round", type=int, default=20, help="GRPO steps; sizes every round's sampling")
     parser.add_argument("--samples", type=int, default=8, help="answers per spec, the GRPO group size")
     parser.add_argument("--oversample", type=float, default=1.5, help="specs sampled per group trained")
     parser.add_argument("--max-new-tokens", type=int, default=1024)
@@ -312,11 +339,11 @@ def main(argv=None):
         sampled = read_jsonl(here / "samples" / "samples.jsonl")
         distinct = distinct_share(sampled)
         first_distinct = first_distinct or distinct
-        groups = training_groups(sampled, args.steps_per_round, rng, eval_index)
-        steps = len(groups) // GROUPS_PER_STEP
+        train_rows, steps, fields = round_data(args.round_kind, sampled, args, rng, eval_index)
         record = {
             "round": r,
-            "spec_seeds": [g["seed"] for g in groups],
+            "kind": args.round_kind,
+            **fields,
             "sampled_prompts": len(sampled),
             "eval_overlap_dropped": sum(eval_index.match(s) in ("exact", "near") for s in sampled),
             "varied_groups": sum(len({a["reward"] for a in s["completions"]}) > 1 for s in sampled),
@@ -326,15 +353,17 @@ def main(argv=None):
             "steps": steps,
         }
         if distinct < args.min_distinct * first_distinct or steps == 0:
-            record["stopped"] = "diversity collapsed" if steps else "no group with differing rewards"
+            record["stopped"] = "diversity collapsed" if steps else "nothing to train"
             append_jsonl(log, record)
             print(f"round {r}: STOP, {record['stopped']}", flush=True)  # noqa: T201
             break
         data = here / "train.jsonl"
-        data.write_text("".join(json.dumps(offline_row(g)) + "\n" for g in groups))
+        data.write_text("".join(json.dumps(row) + "\n" for row in train_rows))
         config = here / "config.yaml"
-        write_round_config(config, args, data, train_dir, steps_done + steps, adapter is not None, policy)
-        cmd = [sys.executable, str(REPO / "scripts/training/grpo/offline.py"), str(config)]
+        resume = adapter is not None
+        write_round_config(config, args, data, train_dir, steps_done + steps, resume, policy, args.round_kind)
+        script = "scripts/training/grpo/offline.py" if args.round_kind == "grpo" else "scripts/training/sft.py"
+        cmd = [sys.executable, str(REPO / script), str(config)]
         times["train"] = run_stage("train", cmd, here / "train.log")
         steps_done += steps
         adapter = train_dir / f"checkpoint-{steps_done}"

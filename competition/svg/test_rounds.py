@@ -140,7 +140,8 @@ class _FakeStages:
             specs = build_specs("train", TRAIN_FAMILIES, per, first)
             self.sampled_seeds.append({s["seed"] for s in specs})
             self.configs.append(("sample", _flag(cmd, "--model")))
-            rows = [{**_answered(s, 0.0, False), "completions": _answers([0.0, 1.0])} for s in specs]
+            answers = [{**a, "all_passed": a["reward"] == 1.0} for a in _answers([0.0, 1.0])]
+            rows = [{**_answered(s, 0.0, False), "completions": answers} for s in specs]
             _write(Path(_flag(cmd, "--out")) / "samples.jsonl", rows)
         elif script in ("offline.py", "sft.py"):
             config = yaml.safe_load(Path(cmd[2]).read_text())
@@ -161,7 +162,7 @@ def _answers(rewards, passed=False):
 
 
 def _answered(spec, reward, passed):
-    keep = ("id", "seed", "family", "held_out", "prompt", "canvas")
+    keep = ("id", "split", "seed", "family", "held_out", "prompt", "canvas")
     return {**{k: spec[k] for k in keep}, "completions": _answers([reward], passed)}
 
 
@@ -237,3 +238,23 @@ def test_a_curve_without_rounds_reports_the_last_warmup_adapter_unmerged(tmp_pat
 def test_warmup_evals_must_be_increasing_steps_below_the_last(tmp_path, evals):
     with pytest.raises(ValueError, match="warmup-evals"):
         rounds.main(["--out", str(tmp_path), "--warmup-steps", "4", "--warmup-evals", *evals])
+
+
+def test_imitation_rounds_train_sft_on_passing_answers_and_resume_one_adapter(tmp_path, monkeypatch):
+    stages = _FakeStages(dev_pass={})
+    monkeypatch.setattr(rounds, "run_stage", stages)
+    args = ["--out", str(tmp_path), "--rounds", "2", "--steps-per-round", "1", "--eval-per-family", "2"]
+    rounds.main(args + ["--round-kind", "imitation", "--eval-sets", "0"])
+    scripts = [script for script, _ in stages.configs if script != "sample"]
+    assert scripts == ["sft.py", "sft.py"]
+    first, second = (config for script, config in stages.configs if script == "sft.py")
+    assert first["lr_scheduler_type"] == second["lr_scheduler_type"] == "constant_with_warmup"
+    assert "resume_from_checkpoint" not in first and second["resume_from_checkpoint"] is True
+    assert first["output_dir"] == second["output_dir"] and second["max_steps"] == 2 * first["max_steps"] > 0
+    for config in (first, second):
+        rows = [json.loads(line) for line in Path(config["dataset"][0]).read_text().splitlines()]
+        assert len(rows) >= first["max_steps"] * 16
+        assert {r["messages"][1]["content"] for r in rows} == {"<svg>1.0</svg>"}  # the passing answer, never 0.0
+    records = [json.loads(line) for line in (tmp_path / "rounds.jsonl").read_text().splitlines()]
+    assert [(r["round"], r.get("kind")) for r in records] == [(0, "imitation"), (1, "imitation"), ("final", None)]
+    assert all(c["passing_specs"] == c["specs"] and c["golds"] == 0 for c in records[0]["imitation"].values())
