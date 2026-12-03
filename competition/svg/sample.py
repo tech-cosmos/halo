@@ -114,18 +114,18 @@ def main():
         for row in rows:
             f.write(json.dumps(row) + "\n")
     config = {k: (str(v) if isinstance(v, Path) else v) for k, v in vars(args).items()}
-    (args.out / "summary.json").write_text(json.dumps({"args": config, "timing": timing, "families": summary}, indent=1))
-    print(json.dumps(timing))
-    head = "family        n   r@1   pass@1  r@best pass@best gate   spread tied  med_tok cap"
-    print(head)
-    for name, s in summary.items():
-        print(
-            f"{name:12s} {s['prompts']:3d} {s['reward_1']:.3f} {s['pass_1']:.3f}  {s['reward_best']:.3f} "
-            f"{s['pass_best']:.3f}    {s['gate_share']:.3f} {s['spread']:.3f}  {s['tied_groups']:.2f} "
-            f"{s['median_tokens']:6.0f}  {s['cap_share']:.3f}"
-        )
-    for name, s in summary.items():
-        print("GATES", name, s["top_gates"])
+    (args.out / "summary.json").write_text(
+        json.dumps({"args": config, "timing": timing, "families": summary}, indent=1)
+    )
+    lines = [json.dumps(timing), "family        n   r@1   pass@1  r@best pass@best gate   spread tied  med_tok cap"]
+    lines += [
+        f"{name:12s} {s['prompts']:3d} {s['reward_1']:.3f} {s['pass_1']:.3f}  {s['reward_best']:.3f} "
+        f"{s['pass_best']:.3f}    {s['gate_share']:.3f} {s['spread']:.3f}  {s['tied_groups']:.2f} "
+        f"{s['median_tokens']:6.0f}  {s['cap_share']:.3f}"
+        for name, s in summary.items()
+    ]
+    lines += [f"GATES {name} {s['top_gates']}" for name, s in summary.items()]
+    print("\n".join(lines))  # noqa: T201
 
 
 if __name__ == "__main__":

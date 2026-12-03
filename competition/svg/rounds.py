@@ -34,7 +34,7 @@ def run_stage(name, cmd, log):
     with open(log, "w") as f:
         code = subprocess.run(cmd, cwd=REPO, env=env, stdout=f, stderr=subprocess.STDOUT, check=False).returncode
     seconds = time.time() - start
-    print(f"  stage {name}: {seconds:.0f} s, log {log}", flush=True)
+    print(f"  stage {name}: {seconds:.0f} s, log {log}", flush=True)  # noqa: T201
     if code:
         tail = Path(log).read_text().splitlines()[-20:]
         raise RuntimeError(f"stage {name} exited {code}; last lines of {log}:\n" + "\n".join(tail))
@@ -140,7 +140,7 @@ def main():
 
     base_eval = args.out / "eval-base"
     base_rows, seconds = evaluate(args, MODEL, base_eval)
-    print(f"base: {json.dumps(eval_report(base_rows))}  eval {seconds:.0f} s", flush=True)
+    print(f"base: {json.dumps(eval_report(base_rows))}  eval {seconds:.0f} s", flush=True)  # noqa: T201
     previous_rows, adapter, steps_done, first_distinct = base_rows, None, 0, None
     for r in range(args.rounds):
         start = time.time()
@@ -171,7 +171,7 @@ def main():
         if distinct < args.min_distinct * first_distinct or steps == 0:
             record["stopped"] = "diversity collapsed" if steps else "no group with differing rewards"
             append_jsonl(log, record)
-            print(f"round {r}: STOP, {record['stopped']}", flush=True)
+            print(f"round {r}: STOP, {record['stopped']}", flush=True)  # noqa: T201
             break
         data = here / "train.jsonl"
         data.write_text("".join(json.dumps(offline_row(g)) + "\n" for g in groups))
@@ -193,10 +193,11 @@ def main():
         )
         append_jsonl(log, record)
         held = record["vs_previous"]["held_out"]
-        print(f"round {r}: {json.dumps({k: record[k] for k in ('steps', 'distinct_share', 'eval', 'vs_base')})}")
-        print(f"round {r}: seconds {json.dumps(record['seconds'])}", flush=True)
+        brief = {k: record[k] for k in ("steps", "distinct_share", "eval", "vs_base")}
+        print(f"round {r}: {json.dumps(brief)}", flush=True)  # noqa: T201
+        print(f"round {r}: seconds {json.dumps(record['seconds'])}", flush=True)  # noqa: T201
         if held["hi"] < 0:
-            print(f"round {r}: STOP, held-out reward fell vs round {r - 1}: {held}", flush=True)
+            print(f"round {r}: STOP, held-out reward fell vs round {r - 1}: {held}", flush=True)  # noqa: T201
             break
         previous_rows = rows
 
