@@ -1,16 +1,31 @@
 """The rounds driver trains only groups whose rewards differ, in full steps, and pairs eval rewards by spec."""
 
+import json
 import random
+from pathlib import Path
 
-from generator import build_spec
+import pytest
+import rounds
+import yaml
+from generator import TRAIN_FAMILIES, build_spec, build_specs, eval_specs
 from overlap import OverlapIndex
-from rounds import GROUPS_PER_STEP, distinct_share, offline_row, paired, pin_model, training_groups, warmup_rows
+from rounds import (
+    GROUPS_PER_STEP,
+    choose,
+    distinct_share,
+    offline_row,
+    paired,
+    pin_model,
+    training_groups,
+    warmup_rows,
+)
 from sample import MODEL, REVISION
 
 
-def _row(seed, rewards, texts=None, held_out=False):
+def _row(seed, rewards, texts=None, held_out=False, passed=None):
     texts = texts or [f"<svg>{seed}-{i}</svg>" for i in range(len(rewards))]
-    answers = [{"text": t, "reward": r} for t, r in zip(texts, rewards, strict=True)]
+    passed = passed or [False] * len(rewards)
+    answers = [{"text": t, "reward": r, "all_passed": p} for t, r, p in zip(texts, rewards, passed, strict=True)]
     return {"id": f"s{seed}", "seed": seed, "prompt": f"spec {seed}", "held_out": held_out, "completions": answers}
 
 
@@ -53,8 +68,24 @@ def test_paired_change_is_per_spec_and_per_split():
     seen = paired(before, after, held_out=False, rng=random.Random(0))
     held = paired(before, after, held_out=True, rng=random.Random(0))
     assert seen["n"] == held["n"] == 10
-    assert abs(seen["mean"] - 0.3) < 1e-9 and seen["lo"] > 0
-    assert abs(held["mean"] + 0.1) < 1e-9 and held["hi"] < 0
+    assert abs(seen["reward"]["mean"] - 0.3) < 1e-9 and seen["reward"]["lo"] > 0
+    assert abs(held["reward"]["mean"] + 0.1) < 1e-9 and held["reward"]["hi"] < 0
+
+
+def test_paired_reports_the_pass_rate_change():
+    before = [_row(s, [0.9], passed=[s < 5]) for s in range(10)]
+    after = [_row(s, [0.9], passed=[True]) for s in range(10)]
+    change = paired(before, after, held_out=False, rng=random.Random(0))
+    assert change["pass"]["mean"] == 0.5 and change["pass"]["lo"] > 0
+    assert change["reward"] == {"mean": 0.0, "lo": 0.0, "hi": 0.0}
+
+
+def test_choose_takes_the_best_dev_pass_rate_then_the_earliest():
+    def rows(passes):
+        return [_row(s, [0.5], passed=[p]) for s, p in enumerate(passes)]
+
+    candidates = [("a", "m-a", rows([1, 0])), ("b", "m-b", rows([1, 1])), ("c", "m-c", rows([1, 1]))]
+    assert choose(candidates)[0] == "b"
 
 
 def test_warmup_rows_answer_with_gold_and_skip_eval_matches():
@@ -71,3 +102,72 @@ def test_a_warmed_model_drops_the_hub_revision_pin():
     local = dict(hub)
     pin_model(local, "/scratch/run/warmup/merged")
     assert local == {"model_name_or_path": "/scratch/run/warmup/merged"}
+
+
+def _flag(cmd, name):
+    return cmd[cmd.index(name) + 1]
+
+
+class _FakeStages:
+    """Stands in for the GPU stages: writes each stage's output and records which eval set scored which model."""
+
+    def __init__(self, dev_pass):
+        self.dev_pass, self.evals, self.sampled_seeds = dev_pass, [], []
+
+    def __call__(self, name, cmd, log):
+        script = Path(cmd[1]).name
+        if script == "eval.py":
+            model, seed = _flag(cmd, "--model"), int(_flag(cmd, "--seed"))
+            self.evals.append((model, seed))
+            passed = self.dev_pass.get(Path(model).name, False)
+            rows = [_answered(s, 0.5, passed) for s in eval_specs(seed, int(_flag(cmd, "--per-family")))]
+            _write(Path(_flag(cmd, "--out")) / "eval_rows.jsonl", rows)
+        elif script == "sample.py":
+            per, first = int(_flag(cmd, "--per-family")), int(_flag(cmd, "--first-seed"))
+            specs = build_specs("train", TRAIN_FAMILIES, per, first)
+            self.sampled_seeds.append({s["seed"] for s in specs})
+            rows = [{**_answered(s, 0.0, False), "completions": _answers([0.0, 1.0])} for s in specs]
+            _write(Path(_flag(cmd, "--out")) / "samples.jsonl", rows)
+        elif script == "offline.py":
+            config = yaml.safe_load(Path(cmd[2]).read_text())
+            checkpoint = Path(config["output_dir"]) / f"checkpoint-{config['max_steps']}"
+            checkpoint.mkdir(parents=True)
+            (checkpoint / "adapter_config.json").write_text("{}")
+        return 1.0
+
+
+def _answers(rewards, passed=False):
+    return [{"text": f"<svg>{r}</svg>", "reward": r, "all_passed": passed, "gold_iou": None} for r in rewards]
+
+
+def _answered(spec, reward, passed):
+    keep = ("id", "seed", "family", "held_out", "prompt", "canvas")
+    return {**{k: spec[k] for k in keep}, "completions": _answers([reward], passed)}
+
+
+def _write(path, rows):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+
+
+def test_two_rounds_choose_on_dev_and_report_the_eval_sets_once(tmp_path, monkeypatch):
+    stages = _FakeStages(dev_pass={"checkpoint-1": True})  # round 0 passes everything on dev, round 1 nothing
+    monkeypatch.setattr(rounds, "run_stage", stages)
+    args = ["--out", str(tmp_path), "--rounds", "2", "--steps-per-round", "1", "--eval-per-family", "2"]
+    rounds.main(args + ["--dev-seed", "3", "--eval-sets", "0", "1"])
+    records = [json.loads(line) for line in (tmp_path / "rounds.jsonl").read_text().splitlines()]
+    assert [r["round"] for r in records] == [0, 1, "final"]
+    assert [r["steps"] for r in records[:2]] == [1, 1]
+    assert not stages.sampled_seeds[0] & stages.sampled_seeds[1]
+    dev_models = [Path(m).name for m, seed in stages.evals if seed == 3]
+    assert dev_models == [MODEL.split("/")[-1], "checkpoint-1", "checkpoint-2"]
+    final = records[-1]
+    assert final["chosen"] == "round-0" and Path(final["model"]).name == "checkpoint-1"
+    reported = [(Path(m).name, seed) for m, seed in stages.evals if seed != 3]
+    assert reported == [(MODEL.split("/")[-1], 0), ("checkpoint-1", 0), (MODEL.split("/")[-1], 1), ("checkpoint-1", 1)]
+    assert final["vs_base"]["seen"]["pass"]["mean"] == 1.0
+
+
+def test_a_dev_seed_among_the_reported_sets_is_refused(tmp_path):
+    with pytest.raises(ValueError, match="dev-seed"):
+        rounds.main(["--out", str(tmp_path), "--dev-seed", "1"])

@@ -1,9 +1,9 @@
 """Offline GRPO in rounds on the SVG task: sample, score, train, evaluate, repeat, as one seeded run.
 
-An optional SFT warm-up first trains a LoRA on gold SVGs of train-split specs and merges it, so the rounds (and
-their KL anchor) start from the warmed model. Each round samples K answers per fresh train-split spec from the current policy (sample.py), keeps groups whose
-rewards differ, trains offline GRPO from the previous round's checkpoint, then scores the adapter on the eval split
-(eval.py), paired by spec against the base and the previous round. Prints wall time per stage.
+An optional SFT warm-up trains a LoRA on gold SVGs and merges it, so the rounds and their KL anchor start from it.
+Each round samples K answers per fresh train-split spec (sample.py), trains offline GRPO on groups whose rewards
+differ, and scores the adapter on a dev eval set (eval.py), which alone decides stopping and the chosen model.
+The reported eval sets are scored once, at the end, on the base and the chosen model. Prints wall time per stage.
 Run: python competition/svg/rounds.py --out <dir> --seed 0
 """
 
@@ -90,12 +90,39 @@ def distinct_share(rows):
 
 
 def paired(before, after, held_out, rng, resamples=2000):
-    """Mean reward change per eval spec (after - before) on one side of the split, with a 95% bootstrap interval."""
-    old = {r["id"]: r["completions"][0]["reward"] for r in before if r["held_out"] == held_out}
-    diffs = [r["completions"][0]["reward"] - old[r["id"]] for r in after if r["held_out"] == held_out]
-    means = sorted(statistics.fmean(rng.choices(diffs, k=len(diffs))) for _ in range(resamples))
-    lo, hi = means[resamples // 40], means[-resamples // 40]
-    return {"n": len(diffs), "mean": statistics.fmean(diffs), "lo": lo, "hi": hi}
+    """Change per eval spec (after - before) on one side of the split in reward and in pass (every constraint met),
+    each a mean with a 95% bootstrap interval over the same resampled specs."""
+    old = {r["id"]: r["completions"][0] for r in before if r["held_out"] == held_out}
+    pairs = [(r["completions"][0], old[r["id"]]) for r in after if r["held_out"] == held_out]
+    diffs = {
+        "reward": [a["reward"] - b["reward"] for a, b in pairs],
+        "pass": [int(a["all_passed"]) - int(b["all_passed"]) for a, b in pairs],
+    }
+    picks = [rng.choices(range(len(pairs)), k=len(pairs)) for _ in range(resamples)]
+    result = {"n": len(pairs)}
+    for key, d in diffs.items():
+        means = sorted(statistics.fmean(d[i] for i in pick) for pick in picks)
+        result[key] = {"mean": statistics.fmean(d), "lo": means[resamples // 40], "hi": means[-resamples // 40]}
+    return result
+
+
+def both_sides(before, after, rng):
+    return {side: paired(before, after, side == "held_out", rng) for side in ("seen", "held_out")}
+
+
+def choose(candidates):
+    """The (name, model, dev rows) candidate with the highest dev pass rate, then mean reward; the earliest on a tie."""
+
+    def key(item):
+        index, (_, _, rows) = item
+        answers = [r["completions"][0] for r in rows]
+        return (
+            statistics.fmean(a["all_passed"] for a in answers),
+            statistics.fmean(a["reward"] for a in answers),
+            -index,
+        )
+
+    return max(enumerate(candidates), key=key)[1]
 
 
 def eval_report(rows):
@@ -137,8 +164,8 @@ def write_round_config(path, args, data, train_dir, max_steps, resume, model=MOD
     path.write_text(yaml.safe_dump(config, sort_keys=False))
 
 
-def evaluate(args, model, out):
-    cmd = [sys.executable, str(HERE / "eval.py"), "--model", str(model), "--seed", str(args.eval_seed)]
+def evaluate(args, model, eval_seed, out):
+    cmd = [sys.executable, str(HERE / "eval.py"), "--model", str(model), "--seed", str(eval_seed)]
     cmd += ["--per-family", str(args.eval_per_family), "--max-new-tokens", str(args.max_new_tokens), "--out", str(out)]
     seconds = run_stage("eval", cmd, out.with_suffix(".log"))
     return read_jsonl(out / "eval_rows.jsonl"), seconds
@@ -180,7 +207,27 @@ def warm_up(args, eval_index, out):
     return merged, {**record, "steps": args.warmup_steps, "seconds": times}
 
 
-def main():
+def final_eval(args, chosen, out, rng):
+    """Score the base and the chosen model once on every reported eval set; return the paired record."""
+    base_rows, chosen_rows, seconds = [], [], 0.0
+    for n in args.eval_sets:
+        for rows, model, name in ((base_rows, MODEL, "base"), (chosen_rows, chosen[1], "chosen")):
+            got, took = evaluate(args, model, n, out / f"{name}-set{n}")
+            rows.extend(got)
+            seconds += took
+    return {
+        "round": "final",
+        "chosen": chosen[0],
+        "model": str(chosen[1]),
+        "eval_sets": args.eval_sets,
+        "base": eval_report(base_rows),
+        "eval": eval_report(chosen_rows),
+        "vs_base": both_sides(base_rows, chosen_rows, rng),
+        "seconds": {"eval": seconds},
+    }
+
+
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--seed", type=int, default=0, help="fixes train specs, sampling and training")
@@ -190,12 +237,16 @@ def main():
     parser.add_argument("--oversample", type=float, default=1.5, help="specs sampled per group trained")
     parser.add_argument("--max-new-tokens", type=int, default=1024)
     parser.add_argument("--sample-batch-size", type=int, default=16)
-    parser.add_argument("--eval-seed", type=int, default=0)
+    parser.add_argument("--dev-seed", type=int, default=3, help="eval.py seed that decides stopping and the model")
     parser.add_argument("--eval-per-family", type=int, default=25)
-    parser.add_argument("--eval-sets", type=int, nargs="+", default=[0, 1, 2], help="eval.py seeds never trained on")
+    parser.add_argument(
+        "--eval-sets", type=int, nargs="+", default=[0, 1, 2], help="eval.py seeds reported at the end"
+    )
     parser.add_argument("--min-distinct", type=float, default=0.5, help="stop below this share of round 0's")
     parser.add_argument("--warmup-steps", type=int, default=0, help="SFT steps on gold SVGs before round 0; 0 = none")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    if args.dev_seed in args.eval_sets:
+        raise ValueError(f"--dev-seed {args.dev_seed} is a reported eval set: choosing on it tunes on the test items")
     args.out.mkdir(parents=True, exist_ok=True)
     rng = random.Random(args.seed)
     per_family = -(-round(args.steps_per_round * GROUPS_PER_STEP * args.oversample) // len(TRAIN_FAMILIES))
@@ -203,20 +254,18 @@ def main():
         raise ValueError(f"{args.rounds} rounds of {per_family} specs per family reach the warm-up seeds")
     train_dir = args.out / "train"
     log = args.out / "rounds.jsonl"
-    sets = sorted({*args.eval_sets, args.eval_seed})
+    sets = [*args.eval_sets, args.dev_seed]
     eval_index = OverlapIndex([spec for n in sets for spec in eval_specs(n, args.eval_per_family)])
 
-    base_eval = args.out / "eval-base"
-    base_rows, seconds = evaluate(args, MODEL, base_eval)
-    print(f"base: {json.dumps(eval_report(base_rows))}  eval {seconds:.0f} s", flush=True)  # noqa: T201
-    policy, previous_rows = MODEL, base_rows
+    base_rows, seconds = evaluate(args, MODEL, args.dev_seed, args.out / "eval-base")
+    print(f"base (dev): {json.dumps(eval_report(base_rows))}  eval {seconds:.0f} s", flush=True)  # noqa: T201
+    policy, previous_rows, candidates = MODEL, base_rows, []
     if args.warmup_steps:
         policy, record = warm_up(args, eval_index, args.out / "warmup")
-        previous_rows, record["seconds"]["eval"] = evaluate(args, policy, args.out / "warmup" / "eval")
+        previous_rows, record["seconds"]["eval"] = evaluate(args, policy, args.dev_seed, args.out / "warmup" / "eval")
+        candidates.append(("warmup", policy, previous_rows))
         record.update(
-            round="warmup",
-            eval=eval_report(previous_rows),
-            vs_base={side: paired(base_rows, previous_rows, side == "held_out", rng) for side in ("seen", "held_out")},
+            round="warmup", eval=eval_report(previous_rows), vs_base=both_sides(base_rows, previous_rows, rng)
         )
         append_jsonl(log, record)
         print(f"warmup: {json.dumps(record)}", flush=True)  # noqa: T201
@@ -263,23 +312,30 @@ def main():
         adapter = train_dir / f"checkpoint-{steps_done}"
         if not (adapter / "adapter_config.json").is_file():
             raise RuntimeError(f"round {r} trained to step {steps_done} but {adapter} holds no adapter_config.json")
-        rows, times["eval"] = evaluate(args, adapter, here / "eval")
+        rows, times["eval"] = evaluate(args, adapter, args.dev_seed, here / "eval")
+        candidates.append((f"round-{r}", adapter, rows))
         record.update(
             adapter=str(adapter),
             eval=eval_report(rows),
-            vs_base={side: paired(base_rows, rows, side == "held_out", rng) for side in ("seen", "held_out")},
-            vs_previous={side: paired(previous_rows, rows, side == "held_out", rng) for side in ("seen", "held_out")},
+            vs_base=both_sides(base_rows, rows, rng),
+            vs_previous=both_sides(previous_rows, rows, rng),
             seconds={**times, "round": time.time() - start},
         )
         append_jsonl(log, record)
         held = record["vs_previous"]["held_out"]
         brief = {k: record[k] for k in ("steps", "distinct_share", "eval", "vs_base")}
-        print(f"round {r}: {json.dumps(brief)}", flush=True)  # noqa: T201
+        print(f"round {r} (dev): {json.dumps(brief)}", flush=True)  # noqa: T201
         print(f"round {r}: seconds {json.dumps(record['seconds'])}", flush=True)  # noqa: T201
-        if held["hi"] < 0:
-            print(f"round {r}: STOP, held-out reward fell vs round {r - 1}: {held}", flush=True)  # noqa: T201
+        if held["reward"]["hi"] < 0 or held["pass"]["hi"] < 0:
+            print(f"round {r}: STOP, dev held-out score fell vs the previous model: {held}", flush=True)  # noqa: T201
             break
         previous_rows = rows
+    if not candidates:
+        print("no model was trained: nothing to report", flush=True)  # noqa: T201
+        return
+    record = final_eval(args, choose(candidates), args.out / "final", rng)
+    append_jsonl(log, record)
+    print(f"final on eval sets {args.eval_sets}: {json.dumps(record)}", flush=True)  # noqa: T201
 
 
 if __name__ == "__main__":
