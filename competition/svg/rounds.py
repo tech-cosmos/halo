@@ -17,7 +17,8 @@ import time
 from pathlib import Path
 
 import yaml
-from generator import FAMILIES, TRAIN_FAMILIES
+from generator import FAMILIES, TRAIN_FAMILIES, eval_specs
+from overlap import OverlapIndex
 from sample import MODEL
 
 HERE = Path(__file__).resolve().parent
@@ -51,9 +52,14 @@ def read_jsonl(path):
         return [json.loads(line) for line in f]
 
 
-def training_groups(rows, steps, rng):
-    """Pick `steps` x GROUPS_PER_STEP groups whose rewards are not all equal, as few full steps as there are."""
+def training_groups(rows, steps, rng, held=None):
+    """Pick `steps` x GROUPS_PER_STEP groups whose rewards are not all equal, as few full steps as there are.
+
+    A spec that `held` (an OverlapIndex of eval specs) matches exactly or nearly is never trained on.
+    """
     varied = [r for r in rows if len({a["reward"] for a in r["completions"]}) > 1]
+    if held is not None:
+        varied = [r for r in varied if held.match(r) not in ("exact", "near")]
     rng.shuffle(varied)
     return varied[: min(steps, len(varied) // GROUPS_PER_STEP) * GROUPS_PER_STEP]
 
@@ -130,6 +136,7 @@ def main():
     parser.add_argument("--sample-batch-size", type=int, default=16)
     parser.add_argument("--eval-seed", type=int, default=0)
     parser.add_argument("--eval-per-family", type=int, default=25)
+    parser.add_argument("--eval-sets", type=int, nargs="+", default=[0, 1, 2], help="eval.py seeds never trained on")
     parser.add_argument("--min-distinct", type=float, default=0.5, help="stop below this share of round 0's")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
@@ -137,6 +144,8 @@ def main():
     per_family = -(-round(args.steps_per_round * GROUPS_PER_STEP * args.oversample) // len(TRAIN_FAMILIES))
     train_dir = args.out / "train"
     log = args.out / "rounds.jsonl"
+    sets = sorted({*args.eval_sets, args.eval_seed})
+    held = OverlapIndex([spec for n in sets for spec in eval_specs(n, args.eval_per_family)])
 
     base_eval = args.out / "eval-base"
     base_rows, seconds = evaluate(args, MODEL, base_eval)
@@ -157,12 +166,13 @@ def main():
         sampled = read_jsonl(here / "samples" / "samples.jsonl")
         distinct = distinct_share(sampled)
         first_distinct = first_distinct or distinct
-        groups = training_groups(sampled, args.steps_per_round, rng)
+        groups = training_groups(sampled, args.steps_per_round, rng, held)
         steps = len(groups) // GROUPS_PER_STEP
         record = {
             "round": r,
             "spec_seeds": [g["seed"] for g in groups],
             "sampled_prompts": len(sampled),
+            "eval_overlap_dropped": sum(held.match(s) in ("exact", "near") for s in sampled),
             "varied_groups": sum(len({a["reward"] for a in s["completions"]}) > 1 for s in sampled),
             "sample_reward": statistics.fmean(a["reward"] for s in sampled for a in s["completions"]),
             "distinct_share": distinct,
