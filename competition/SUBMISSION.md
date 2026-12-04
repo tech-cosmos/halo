@@ -74,6 +74,24 @@ The eval specs are generated on the fly: `eval_specs(N, 25)` gives 25 specs for 
 seed. Decoding is greedy. The seed-0 adapter was trained at commit d86cd79c on a training file this tree's
 `rounds.py` writes byte for byte; seeds 1 and 2 were trained at fa61ccfb.
 
+With `VLLM_SERVER_URL` set, `eval.py` takes its answers from that vLLM server instead of loading the model
+(`--served-name` names a LoRA module; without the variable nothing changes). Every reported number was generated
+in the image, not through a server. The server path was run once, on vLLM 0.32.0 installed in its own venv on the
+same card:
+
+```bash
+vllm serve Qwen/Qwen3-4B-Instruct-2507 --revision cdbee75f17c01a7cc42f958dc650907174af0554 --dtype bfloat16 \
+    --max-model-len 4096 --enable-lora --max-lora-rank 32 --lora-modules svg=<adapter directory> \
+    --gpu-memory-utilization 0.85 --port 8011
+VLLM_SERVER_URL=http://127.0.0.1:8011 python competition/svg/eval.py --seed <N>                                           # base
+VLLM_SERVER_URL=http://127.0.0.1:8011 python competition/svg/eval.py --model <adapter directory> --served-name svg --seed <N>
+```
+
+On sets 0, 1 and 2 (600 specs) against the in-image scoring of the same sets, row by row: the base model passes
+0.157 through vLLM and 0.162 in the image (-0.005, 95% interval -0.013 to +0.002; 475 of 600 rows equal by the same
+hash, 5 verdicts differ); the seed-0 adapter 0.672 and 0.665 (+0.007, -0.008 to +0.022; 436 rows equal, 20 verdicts
+differ, 12 of them to a pass). Sets 7, 8 and 9 and seeds 1 and 2 were not run through vLLM.
+
 <!-- GPUs it needs, the GPU type you measured on, and how many minutes it takes. -->
 
 ## What it builds on
