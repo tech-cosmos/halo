@@ -5,10 +5,12 @@ Runs in the Halo image as is (torch, transformers, peft), on one GPU, with no se
 
 import contextlib
 from dataclasses import dataclass
+from pathlib import Path
 
 import torch
 from peft import PeftModel
-from transformers import AutoModelForCausalLM, AutoTokenizer
+from transformers import AutoConfig, AutoModelForCausalLM, AutoModelForImageTextToText, AutoTokenizer
+from transformers.models.auto.modeling_auto import MODEL_FOR_CAUSAL_LM_MAPPING
 
 
 @dataclass(frozen=True)
@@ -24,15 +26,34 @@ class Chat:
     tools: list[dict] | None = None
 
 
-class ChatGenerator:
-    """A causal LM in bf16 on one GPU, optionally wrapped in a PEFT adapter that `base_only()` turns off."""
+def model_class(config):
+    """The auto class that loads `config`: a causal LM, or an image-text composite (such as Ministral 3) whose text
+    tower answers text-only chats."""
+    return AutoModelForCausalLM if type(config) in MODEL_FOR_CAUSAL_LM_MAPPING else AutoModelForImageTextToText
 
-    def __init__(self, model_id: str, adapter: str | None = None, *, revision: str | None = None):
+
+class ChatGenerator:
+    """A chat model in bf16 on one GPU, optionally wrapped in a PEFT adapter that `base_only()` turns off.
+
+    `chat_template` is a jinja file that replaces the tokenizer's own template, as training's force_chat_template does.
+    """
+
+    def __init__(
+        self,
+        model_id: str,
+        adapter: str | None = None,
+        *,
+        revision: str | None = None,
+        chat_template: Path | None = None,
+    ):
         self.tokenizer = AutoTokenizer.from_pretrained(model_id, revision=revision)
         self.tokenizer.padding_side = "left"
         if self.tokenizer.pad_token_id is None:
             raise ValueError(f"{model_id} has no pad token: batched generation needs one to left-pad prompts")
-        model = AutoModelForCausalLM.from_pretrained(model_id, revision=revision, dtype=torch.bfloat16)
+        if chat_template is not None:
+            self.tokenizer.chat_template = chat_template.read_text()
+        config = AutoConfig.from_pretrained(model_id, revision=revision)
+        model = model_class(config).from_pretrained(model_id, revision=revision, dtype=torch.bfloat16)
         if adapter is not None:
             model = PeftModel.from_pretrained(model, adapter)
         self.model = model.to("cuda").eval()

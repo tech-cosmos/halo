@@ -16,8 +16,10 @@ from generator import DRAWS, SPLITS, build_specs
 from textgen import Chat, ChatGenerator
 from verifier import score
 
-MODEL = "Qwen/Qwen3-4B-Instruct-2507"
-REVISION = "cdbee75f17c01a7cc42f958dc650907174af0554"
+MODEL = "mistralai/Ministral-3-8B-Instruct-2512-BF16"
+REVISION = "fb3313d27dd71163eb24636a1845883489b542f2"
+# The hub template with no render date, so a prompt reads the same on any day; training forces the same file.
+CHAT_TEMPLATE = Path(__file__).resolve().parents[2] / "jinja-templates/ministral3/ministral3-fixed-date.jinja"
 
 
 def score_answer(spec, text, finish, tokens):
@@ -95,7 +97,10 @@ def main():
     specs = [spec for family, n in counts.items() for spec in build_specs(args.split, [family], n, args.first_seed)]
     start = time.time()
     generator = ChatGenerator(
-        args.model, args.adapter, revision=args.revision or (REVISION if args.model == MODEL else None)
+        args.model,
+        args.adapter,
+        revision=args.revision or (REVISION if args.model == MODEL else None),
+        chat_template=CHAT_TEMPLATE if args.model == MODEL else None,
     )
     loaded = time.time()
     chats = [Chat([{"role": "user", "content": spec["prompt"]}]) for spec in specs]

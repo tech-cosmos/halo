@@ -13,7 +13,7 @@ import re
 import gradio as gr
 from eval import resolve_model
 from generator import FAMILIES, build_spec
-from sample import MODEL, REVISION
+from sample import CHAT_TEMPLATE, MODEL, REVISION
 from textgen import Chat, ChatGenerator
 from verifier import score
 
@@ -89,7 +89,10 @@ def main():
     base, adapter = resolve_model(args.model)
     if adapter is None:
         raise SystemExit(f"{args.model} holds no adapter_config.json: the demo compares an adapter with its base")
-    generator = ChatGenerator(base, adapter, revision=REVISION if base == MODEL else None)
+    pinned = base == MODEL
+    generator = ChatGenerator(
+        base, adapter, revision=REVISION if pinned else None, chat_template=CHAT_TEMPLATE if pinned else None
+    )
     build_app(generator, args.max_new_tokens).launch()
 
 

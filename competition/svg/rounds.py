@@ -30,7 +30,7 @@ from svg_subset import parse_answer
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 CONFIG = REPO / "examples/grpo/offline/qwen3/offline-grpo-qwen3-4b-svg-lora.yaml"
-WARMUP_CONFIG = REPO / "examples/sft/qwen3/qwen3-4b-svg-warmup-lora.yaml"
+WARMUP_CONFIG = REPO / "examples/sft/ministral3/ministral3-8b-svg-warmup-lora.yaml"
 GROUPS_PER_STEP = 16  # groups' worth of rows per optimizer step: the config's batch x accumulation = this x --samples
 RUN_SEED_STRIDE = 1_000_000  # train-spec seeds of runs --seed N and N + 1 never meet
 WARMUP_SEED_OFFSET = 500_000  # warm-up specs start here within a run's stride; round specs stay below it

@@ -1,0 +1,61 @@
+# SFT warm-up — Ministral-3-8B-Instruct-2512 LoRA on gold SVGs of generated layout specs, one GPU. The settings are
+# those of examples/sft/qwen3/qwen3-4b-svg-warmup-lora.yaml; only the model, its adapter targets, its completion
+# marker and its chat template differ.
+# competition/svg/rounds.py --warmup-steps N drives it: it writes `dataset` (train-split specs, each answered by the
+# generator's gold SVG), `output_dir` and `max_steps`.
+# Launch by hand from the repository root: python scripts/training/sft.py <this config> (with dataset set).
+# See agent-docs/models/ministral3.md.
+
+# --- Model ---
+model_name_or_path: mistralai/Ministral-3-8B-Instruct-2512-BF16
+model_revision: fb3313d27dd71163eb24636a1845883489b542f2
+use_liger_kernel: false               # Liger has no applier for this class; on, the run only warns
+
+# --- Dataset: {"messages": [user spec, assistant gold SVG]} ---
+dataset:
+- path/to/warmup_train.jsonl
+conversation_field: messages
+# [/INST] immediately precedes the assistant content, so it is the completions marker; the span ends at </s>.
+assistant_message_template: "[/INST]"
+
+# --- Chat template: the hub's default system prompt without the day it renders, as eval.py renders it ---
+chat_template: jinja-templates/ministral3/ministral3-fixed-date.jinja
+force_chat_template: true
+
+# --- LoRA: the language model's projections only (a name list also matches the Pixtral tower) ---
+use_peft: true
+lora_r: 32
+lora_alpha: 64
+lora_dropout: 0.0
+lora_target_modules: '.*language_model\.layers\.\d+\.(self_attn\.(q_proj|k_proj|v_proj|o_proj)|mlp\.(gate_proj|up_proj|down_proj))'
+
+# --- Training: 16 answers a step ---
+per_device_train_batch_size: 8
+gradient_accumulation_steps: 2
+gradient_checkpointing: true
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+learning_rate: 5.0e-05
+lr_scheduler_type: cosine
+warmup_steps: 5
+weight_decay: 0.0
+max_grad_norm: 1.0
+seed: 0
+data_seed: 0
+
+# --- Sequence Length ---
+max_length: 2048
+
+# --- Output: one adapter at the last step ---
+output_dir: checkpoints/sft-ministral3-8b-svg-warmup-lora
+save_strategy: steps
+eval_strategy: "no"
+save_only_model: true
+
+# --- Logging ---
+logging_steps: 1
+logging_first_step: true
+report_to: none
+
+# --- Data ---
+dataloader_num_workers: 2

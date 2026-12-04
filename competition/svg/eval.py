@@ -14,7 +14,7 @@ import statistics
 from pathlib import Path
 
 from generator import dev_specs, eval_specs
-from sample import MODEL, REVISION, scored_rows, summarize
+from sample import CHAT_TEMPLATE, MODEL, REVISION, scored_rows, summarize
 from svg_subset import parse_answer
 from textgen import Chat, ChatGenerator
 from verifier import is_fault
@@ -50,7 +50,7 @@ def main():
     base, adapter = resolve_model(args.model)
     specs = (eval_specs if args.split == "eval" else dev_specs)(args.seed, args.per_family)
     revision = args.revision or (REVISION if base == MODEL else None)
-    generator = ChatGenerator(base, adapter, revision=revision)
+    generator = ChatGenerator(base, adapter, revision=revision, chat_template=CHAT_TEMPLATE if base == MODEL else None)
     chats = [Chat([{"role": "user", "content": spec["prompt"]}]) for spec in specs]
     groups = generator.generate(chats, max_new_tokens=args.max_new_tokens, batch_size=args.batch_size)
     rows = scored_rows(specs, groups)

@@ -1,6 +1,6 @@
 """General-capability guard for an SVG adapter: math, knowledge, instruction following and tool use, base vs adapter.
 
-    python competition/svg/general_check.py run --model Qwen/Qwen3-4B-Instruct-2507 --adapter <dir> --out <dir>
+    python competition/svg/general_check.py run --adapter <dir> --out <dir>
     python competition/svg/general_check.py compare <base.json> <adapter.json>
 
 `run` scores the base and, given an adapter, the adapter on the same fixed items in one process (greedy decoding),
@@ -17,7 +17,7 @@ import time
 from pathlib import Path
 
 from general_tasks import AREA_SIZES, MAX_NEW_TOKENS, SOURCES, build_items, score
-from sample import MODEL, REVISION
+from sample import CHAT_TEMPLATE, MODEL, REVISION
 from textgen import ChatGenerator
 
 BOOTSTRAP_RESAMPLES = 4000
@@ -95,7 +95,8 @@ def _run(args: argparse.Namespace) -> int:
     out.mkdir(parents=True, exist_ok=True)
     items = build_items(args.areas, args.limit)
     revision = args.revision or (REVISION if args.model == MODEL else None)
-    generator = ChatGenerator(args.model, args.adapter, revision=revision)
+    chat_template = CHAT_TEMPLATE if args.model == MODEL else None
+    generator = ChatGenerator(args.model, args.adapter, revision=revision, chat_template=chat_template)
     header = {"model": args.model, "revision": revision, "sources": SOURCES, "limit": args.limit}
     with generator.base_only():
         base = header | {"adapter": None} | _score_side(generator, items, args.batch_size, "base")
