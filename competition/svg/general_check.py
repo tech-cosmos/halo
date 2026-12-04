@@ -10,6 +10,7 @@ largest drop the run cannot exclude; an area where it passes -RESOLUTION without
 """
 
 import argparse
+import hashlib
 import json
 import random
 import sys
@@ -31,8 +32,12 @@ def _score_side(generator: ChatGenerator, items: list, batch_size: int, label: s
     for area in dict.fromkeys(item.area for item in items):
         area_started = time.monotonic()
         area_items = [item for item in items if item.area == area]
+        # Tool-call markers can be special tokens (Mistral's), so the tools area reads its replies with them kept.
         completions = generator.generate(
-            [item.chat for item in area_items], max_new_tokens=MAX_NEW_TOKENS[area], batch_size=batch_size
+            [item.chat for item in area_items],
+            max_new_tokens=MAX_NEW_TOKENS[area],
+            batch_size=batch_size,
+            skip_special_tokens=area != "tools",
         )
         for item, (completion,) in zip(area_items, completions, strict=True):
             records.append(
@@ -97,7 +102,15 @@ def _run(args: argparse.Namespace) -> int:
     revision = args.revision or (REVISION if args.model == MODEL else None)
     chat_template = CHAT_TEMPLATE if args.model == MODEL else None
     generator = ChatGenerator(args.model, args.adapter, revision=revision, chat_template=chat_template)
-    header = {"model": args.model, "revision": revision, "sources": SOURCES, "limit": args.limit}
+    template_sha = hashlib.sha256(chat_template.read_bytes()).hexdigest() if chat_template is not None else None
+    header = {
+        "model": args.model,
+        "revision": revision,
+        "chat_template_sha256": template_sha,
+        "sources": SOURCES,
+        "limit": args.limit,
+    }
+    sys.stdout.write(f"model {args.model} revision {revision} chat template sha256 {template_sha}\n")
     with generator.base_only():
         base = header | {"adapter": None} | _score_side(generator, items, args.batch_size, "base")
     (out / "base.json").write_text(json.dumps(base, indent=1))

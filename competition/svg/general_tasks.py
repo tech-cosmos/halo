@@ -28,6 +28,7 @@ SOURCES = {
 AREA_SIZES = {"math": 300, "knowledge": 400, "instructions": 446, "tools": 300}
 MAX_NEW_TOKENS = {"math": 1024, "knowledge": 128, "instructions": 1280, "tools": 384}
 BFCL_PARTS = {"simple": 120, "multiple": 120, "irrelevance": 60}
+MISTRAL_CALL = "[TOOL_CALLS]"
 
 
 @dataclass(frozen=True)
@@ -156,8 +157,29 @@ def _score_knowledge(text: str, gold: str) -> float:
     return float(letter == gold)
 
 
+def _mistral_tool_calls(text: str) -> list[dict] | None:
+    """Mistral's `[TOOL_CALLS]name[ARGS]{json}` calls, one marker per call; None when one does not parse."""
+    calls = []
+    for chunk in text.split(MISTRAL_CALL)[1:]:
+        name, marker, arguments = chunk.partition("[ARGS]")
+        try:
+            parsed = json.loads(arguments)
+        except ValueError:
+            return None
+        if not marker or not name.strip() or not isinstance(parsed, dict):
+            return None
+        calls.append({"name": name.strip(), "arguments": parsed})
+    return calls
+
+
 def _tool_calls(text: str) -> list[dict] | None:
-    """The calls a reply makes, as {name, arguments} dicts: [] for none, None for a call that does not parse."""
+    """The calls a reply makes, as {name, arguments} dicts: [] for none, None for a call that does not parse.
+
+    Reads Qwen's `<tool_call>` JSON and Mistral's markers; the latter are special tokens, so the reply must be decoded
+    with them kept.
+    """
+    if MISTRAL_CALL in text:
+        return _mistral_tool_calls(text)
     blobs = re.findall(r"<tool_call>(.*?)</tool_call>", text, flags=re.DOTALL)
     if not blobs and text.strip().startswith(("{", "[")):
         blobs = [text]

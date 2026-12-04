@@ -1,10 +1,19 @@
 """Scorers and verdict of the general-capability guard, on hand-written replies (no model, no download)."""
 
+import contextlib
+import hashlib
+import json
+import sys
+
+import general_check
 import pytest
 from general_check import compare
 from general_tasks import Item, _draw, _openai_schema, score
 from ifeval_rules import follows_all
-from textgen import Chat
+from sample import CHAT_TEMPLATE
+from textgen import Chat, Completion
+
+FIXED_DATE_TEMPLATE_SHA256 = "7926c8d2045920994a6e1a29d51e4e757d3e4062a21c4817f2c7c72c31d87d64"
 
 CHAT = Chat([{"role": "user", "content": "q"}])
 
@@ -67,6 +76,14 @@ GOLD = [{"geo.area": {"radius": [10], "unit": ["meters", ""], "shape": ["circle"
         ('<tool_call>{"name": "geo.area", "arguments": {"radius": true, "shape": "circle"}}</tool_call>', 0.0),
         ("<tool_call>{not json}</tool_call>", 0.0),
         ("I cannot do that.", 0.0),
+        ('[TOOL_CALLS]geo.area[ARGS]{"radius": 10, "shape": "circle"}', 1.0),
+        ('Let me compute that.[TOOL_CALLS]geo.area[ARGS]{"radius": 10.0, "shape": "Circle", "unit": "meters"}', 1.0),
+        ('[TOOL_CALLS]geo.area[ARGS]{"radius": 11, "shape": "circle"}', 0.0),
+        ('[TOOL_CALLS]geo.area[ARGS]{"radius": 10, "shape": "circle"} and more', 0.0),
+        ('[TOOL_CALLS]geo.area{"radius": 10, "shape": "circle"}', 0.0),
+        ('[TOOL_CALLS]geo.area[ARGS]{"radius": 10, "shape": "circle"}[TOOL_CALLS]geo.area[ARGS]{"radius": 10}', 0.0),
+        # The same call decoded with its special tokens skipped: the markers are gone, and so is the call.
+        ('geo.area{"radius": 10, "shape": "circle"}', 0.0),
     ],
 )
 def test_tool_call_matches_name_and_accepted_arguments(reply, expected):
@@ -76,6 +93,7 @@ def test_tool_call_matches_name_and_accepted_arguments(reply, expected):
 def test_irrelevant_tool_items_pass_only_without_a_call():
     assert score(_item("tools", []), "None of these functions fits the question.") == 1.0
     assert score(_item("tools", []), '<tool_call>{"name": "f", "arguments": {}}</tool_call>') == 0.0
+    assert score(_item("tools", []), "[TOOL_CALLS]f[ARGS]{}") == 0.0
 
 
 @pytest.mark.parametrize(
@@ -163,6 +181,54 @@ def test_draw_keeps_the_smaller_set_as_its_prefix():
 def test_compare_refuses_different_item_sets():
     with pytest.raises(ValueError, match="different items"):
         compare(_side([1.0]), _side([1.0, 0.0]))
+
+
+class _FakeGenerator:
+    """Records how the guard builds and calls its generator; answers every chat with an empty stopped reply."""
+
+    def __init__(self, model_id, adapter=None, *, revision=None, chat_template=None):
+        self.built = {"model": model_id, "revision": revision, "chat_template": chat_template}
+        self.decoding = {}
+        _FakeGenerator.last = self
+
+    def base_only(self):
+        return contextlib.nullcontext()
+
+    def generate(self, chats, *, max_new_tokens, batch_size, skip_special_tokens=True):
+        self.decoding[max_new_tokens] = skip_special_tokens
+        return [[Completion("", "stop", 1)] for _ in chats]
+
+
+def _run_guard(monkeypatch, tmp_path, *flags):
+    items = [Item(area, area, CHAT, gold) for area, gold in [("math", 1.0), ("knowledge", "A"), ("tools", [])]]
+    monkeypatch.setattr(general_check, "ChatGenerator", _FakeGenerator)
+    monkeypatch.setattr(general_check, "build_items", lambda areas, limit: items)
+    monkeypatch.setattr(sys, "argv", ["general_check.py", "run", "--out", str(tmp_path), *flags])
+    assert general_check.main() == 0
+    return _FakeGenerator.last, json.loads((tmp_path / "base.json").read_text())
+
+
+def test_the_guard_loads_the_pinned_revision_and_fixed_date_template(monkeypatch, tmp_path):
+    generator, base = _run_guard(monkeypatch, tmp_path)
+    assert generator.built == {
+        "model": "mistralai/Ministral-3-8B-Instruct-2512-BF16",
+        "revision": "fb3313d27dd71163eb24636a1845883489b542f2",
+        "chat_template": CHAT_TEMPLATE,
+    }
+    assert base["chat_template_sha256"] == FIXED_DATE_TEMPLATE_SHA256
+    assert hashlib.sha256(CHAT_TEMPLATE.read_bytes()).hexdigest() == FIXED_DATE_TEMPLATE_SHA256
+
+
+def test_another_model_gets_no_pin_and_its_hub_template(monkeypatch, tmp_path):
+    generator, base = _run_guard(monkeypatch, tmp_path, "--model", "Qwen/Qwen3-4B-Instruct-2507")
+    assert generator.built["revision"] is None and generator.built["chat_template"] is None
+    assert base["chat_template_sha256"] is None
+
+
+def test_only_the_tools_area_keeps_special_tokens(monkeypatch, tmp_path):
+    generator, _ = _run_guard(monkeypatch, tmp_path)
+    budgets = general_check.MAX_NEW_TOKENS
+    assert generator.decoding == {budgets["math"]: True, budgets["knowledge"]: True, budgets["tools"]: False}
 
 
 if __name__ == "__main__":

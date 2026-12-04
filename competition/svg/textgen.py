@@ -81,8 +81,12 @@ class ChatGenerator:
         top_p: float = 1.0,
         num_samples: int = 1,
         seed: int = 0,
+        skip_special_tokens: bool = True,
     ) -> list[list[Completion]]:
-        """Return `num_samples` completions per chat, in input order; temperature 0 decodes greedily."""
+        """Return `num_samples` completions per chat, in input order; temperature 0 decodes greedily.
+
+        `skip_special_tokens` False keeps markers such as Mistral's `[TOOL_CALLS]` in the text (the stop token never).
+        """
         if temperature == 0.0 and num_samples != 1:
             raise ValueError("greedy decoding gives one completion per chat: set temperature > 0 for num_samples > 1")
         prompts = [self.render(chat) for chat in chats]
@@ -110,11 +114,11 @@ class ChatGenerator:
             )
             new = generated[:, batch["input_ids"].shape[1] :].tolist()
             for k, ids in enumerate(new):
-                out[rows[k // num_samples]].append(self._completion(ids))
+                out[rows[k // num_samples]].append(self._completion(ids, skip_special_tokens))
         return out
 
-    def _completion(self, ids: list[int]) -> Completion:
+    def _completion(self, ids: list[int], skip_special_tokens: bool) -> Completion:
         end = next((i for i, t in enumerate(ids) if t in self.stop_ids), None)
         if end is None:
-            return Completion(self.tokenizer.decode(ids, skip_special_tokens=True), "length", len(ids))
-        return Completion(self.tokenizer.decode(ids[:end], skip_special_tokens=True), "stop", end + 1)
+            return Completion(self.tokenizer.decode(ids, skip_special_tokens=skip_special_tokens), "length", len(ids))
+        return Completion(self.tokenizer.decode(ids[:end], skip_special_tokens=skip_special_tokens), "stop", end + 1)
