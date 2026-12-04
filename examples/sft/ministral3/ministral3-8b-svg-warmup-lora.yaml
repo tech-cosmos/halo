@@ -3,7 +3,8 @@
 # marker and its chat template differ.
 # competition/svg/rounds.py --warmup-steps N drives it: it writes `dataset` (train-split specs, each answered by the
 # generator's gold SVG), `output_dir` and `max_steps`.
-# Launch by hand from the repository root: python scripts/training/sft.py <this config> (with dataset set).
+# Launch by hand from the repository root (with dataset set):
+# PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True python scripts/training/sft.py <this config>
 # See agent-docs/models/ministral3.md.
 
 # --- Model ---
@@ -32,14 +33,11 @@ lora_target_modules: '.*language_model\.layers\.\d+\.(self_attn\.(q_proj|k_proj|
 # --- Training: 16 answers a step ---
 per_device_train_batch_size: 8
 gradient_accumulation_steps: 2
-gradient_checkpointing: true
 gradient_checkpointing_kwargs:
   use_reentrant: false
 learning_rate: 5.0e-05
 lr_scheduler_type: cosine
 warmup_steps: 5
-weight_decay: 0.0
-max_grad_norm: 1.0
 seed: 0
 data_seed: 0
 
@@ -48,14 +46,11 @@ max_length: 2048
 
 # --- Output: one adapter at the last step ---
 output_dir: checkpoints/sft-ministral3-8b-svg-warmup-lora
-save_strategy: steps
-eval_strategy: "no"
 save_only_model: true
 
 # --- Logging ---
 logging_steps: 1
 logging_first_step: true
-report_to: none
 
 # --- Data ---
 dataloader_num_workers: 2
