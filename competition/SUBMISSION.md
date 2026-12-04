@@ -39,8 +39,9 @@ Pass rate over all eight families (the share of specs whose SVG passes every con
 first), eval sets 7, 8 and 9, 600 specs, greedy decoding, scored once after the recipe was fixed, one RTX 6000 PRO:
 **0.152** for the base model, **0.670** for the mean of the three adapters (seeds 0, 1, 2: 0.675, 0.655, 0.680).
 
-Greedy decoding gives the same answers on every repeat, so the base model was scored once; the three on the trained
-side are three trainings, `--seed` 0, 1 and 2. Sets 0, 1 and 2 were scored the same way at the same commit, but
+The base model was scored three times, the second and third on a sandbox created anew from the same image, and the
+seed-0 adapter twice: all 600 rows came back equal each time (id, prompt, answer text and verdict, compared by hash).
+The three on the trained side are three trainings, `--seed` 0, 1 and 2. Sets 0, 1 and 2 were scored the same way at the same commit, but
 they were read during development, so they stand beside the headline, not in it: 0.162 for the base, 0.665 for the mean of the three
 adapters (0.665, 0.668, 0.662).
 
