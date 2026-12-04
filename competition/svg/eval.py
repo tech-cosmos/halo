@@ -6,17 +6,22 @@ train-only families' own dev sets instead, which no reported number includes. Wr
 unless --out is given; prints the pass rate (every constraint met and no stray shape: the headline, since a right
 inventory with no layout still earns about 0.6 mean reward), mean reward, the share of answers with text outside the
 SVG (allowed, not rewarded), the count of answers the verifier itself failed on (must be 0) and the per-family table.
+With VLLM_SERVER_URL set, the answers come from that vLLM server (`--served-name`, default `--model`) instead of a
+model loaded here; the reported numbers were generated here.
 """
 
 import argparse
 import json
+import os
 import statistics
 from pathlib import Path
 
+from endpoint import ServerGenerator
 from generator import dev_specs, eval_specs
 from sample import MODEL, REVISION, scored_rows, summarize
 from svg_subset import parse_answer
 from textgen import Chat, ChatGenerator
+from transformers import AutoTokenizer
 from verifier import is_fault
 
 
@@ -45,12 +50,18 @@ def main():
     parser.add_argument("--per-family", type=int, default=25)
     parser.add_argument("--max-new-tokens", type=int, default=1024)
     parser.add_argument("--batch-size", type=int, default=32)
+    parser.add_argument("--served-name", default=None, help="with VLLM_SERVER_URL: the served model (default --model)")
     parser.add_argument("--out", type=Path, default=None, help="directory for per-answer rows and the summary")
     args = parser.parse_args()
     base, adapter = resolve_model(args.model)
     specs = (eval_specs if args.split == "eval" else dev_specs)(args.seed, args.per_family)
     revision = args.revision or (REVISION if base == MODEL else None)
-    generator = ChatGenerator(base, adapter, revision=revision)
+    server = os.environ.get("VLLM_SERVER_URL")
+    if server:
+        tokenizer = AutoTokenizer.from_pretrained(base, revision=revision)
+        generator = ServerGenerator(server, args.served_name or args.model, tokenizer)
+    else:
+        generator = ChatGenerator(base, adapter, revision=revision)
     chats = [Chat([{"role": "user", "content": spec["prompt"]}]) for spec in specs]
     groups = generator.generate(chats, max_new_tokens=args.max_new_tokens, batch_size=args.batch_size)
     rows = scored_rows(specs, groups)
@@ -66,7 +77,8 @@ def main():
     )
 
     report = [
-        f"model {base}@{revision} adapter {adapter} {args.split} seed {args.seed} specs {len(rows)}",
+        f"model {base}@{revision} adapter {adapter} {args.split} seed {args.seed} specs {len(rows)}"
+        + (f" server {server} served {generator.model}" if server else ""),
         f"pass_rate {families['ALL']['pass_1']:.4f} mean_reward {statistics.fmean(rewards):.4f} "
         f"extra_text_share {chatty:.4f} verifier_faults {faults}",
         "family       n     reward pass   gate   gold_iou(not rewarded)",
