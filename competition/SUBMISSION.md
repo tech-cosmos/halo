@@ -11,6 +11,8 @@ update this file in the same commit as the manifest, and state no number here th
 - Reference row (optimization tracks): <!-- the row ID, the same value as extra.reference_row in submission.yaml -->
 - Best-use tracks: <!-- modal, baseten, nebius, openrouter, firecrawl, lovable, white-circle, or none -->
 - Team lead: @tech-cosmos
+- Status: NOT READY. Seed 2 of the recipe fails the regression check (see Limits); the recipe needs a change
+  that passes it on three new seeds.
 - Branch of the public fork that holds the final code: <!-- for example work -->
 
 ## What changed and why
@@ -85,7 +87,10 @@ exactly, with its optimizer, scheduler and RNG state, on the same cosine schedul
   and 2 more are near duplicates of one; the last table row leaves out the 3 exact matches only.
 - The eval is our own generator and verifier and measures this task only. A separate check on math, knowledge,
   instruction following and tool calls found no area whose interval lies below 0 for seeds 0 and 1; the knowledge
-  and tool-call intervals span 0. Seed 2 is not measured yet.
+  and tool-call intervals span 0.
+- Seed 2 fails that check in all four areas: math -0.033, knowledge -0.365, instructions -0.126 and tool calls
+  -0.693, each interval below 0. It writes no SVG off-task; it stops calling tools, answers multiple choice in prose
+  and repeats itself. The judges retrain from the recipe with their own seed, so the entry is not ready.
 - Reinforcement learning was not tried on this model, and the vLLM path of `eval.py` was not run for it.
 
 ## Acknowledgment
