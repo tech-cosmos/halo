@@ -23,7 +23,7 @@ schema: 1
 #   optimization    opt-<model>   make Halo train that model faster or with less memory
 #   post-training   ft-<model>    post-train that model with Halo so it gets better at something useful
 # The models: gpt-oss, gemma, mistral, inkling, nemotron, hf, meta.
-track: "ft-hf"
+track: "ft-mistral"
 
 # Best-use tracks this project also enters, one per partner platform you used:
 #   modal, baseten, nebius (Token Factory), openrouter, firecrawl, lovable, white-circle
@@ -70,23 +70,20 @@ run:
 result:
   metric: "pass rate over all 8 families: share of eval specs whose SVG passes every constraint of the verifier"  # what you measured, for example "tokens per second per GPU" or "task success"
   unit: "share of specs"
-  baseline: 0.152    # headline number WITHOUT your change (base commit, or the base model)
-  value: 0.670      # the same WITH it
+  baseline: 0.280    # headline number WITHOUT your change (base commit, or the base model)
+  value: 0.753      # the same WITH it
   repeats: 3        # how many times you measured each side. At least 3.
   seed: 0
-  conditions: "eval.py at fa61ccfb on eval sets 7, 8 and 9 (600 specs, 25 per family per set), scored once after the recipe was fixed; greedy decoding, no sampling; baseline = the hub base model, scored three times, once on Dec 3 and twice on Dec 4 on a sandbox created anew from the same image, with all 600 rows equal each time (compared by a hash of id, prompt, answer text and verdict); the seed-0 adapter was scored a second time the same way, all 600 rows equal; value = mean of three adapters, three trainings with --seed 0, 1 and 2 (0.675, 0.655, 0.680), so repeats counts trainings and seed names the first; sets 0, 1 and 2 (points below) were read during development; one RTX 6000 PRO"  # anything else that fixes the measurement: batch size, context length, sampling settings
+  conditions: "eval.py at 007fba2d on eval sets 31, 32 and 33 (600 specs, 25 per family per set), named before any Ministral adapter existed and scored once, after the three trainings; greedy decoding, no sampling; baseline = the hub base model at revision fb3313d2 with the fixed-date chat template (jinja-templates/ministral3/ministral3-fixed-date.jinja), scored once; value = mean of three adapters, three trainings with --seed 0, 1 and 2 (0.7450, 0.7433, 0.7717), so repeats counts trainings and seed names the first; mean minus base +0.4733, paired bootstrap 95% interval +0.4294 to +0.5161; one RTX 6000 PRO"  # anything else that fixes the measurement: batch size, context length, sampling settings
   # Every point you measured, slowdowns included, and every point your category requires. A submission that
   # leaves one out isn't judged. For SFT step time the required points are sequence lengths 1k, 2k, 4k, 8k,
   # 16k and 32k, each at batch size 1 and at the largest batch that fits. Long-context work also needs 64k
   # and 128k.
   points:           # - {label: "seq 4k, batch 1", baseline: 41200, value: 48900}
-    - {label: "trained families, seen canvases, sets 7-9 (375 specs), mean of 3 seeds", baseline: 0.136, value: 0.849}
-    - {label: "trained families, held-out canvas 250x400, sets 7-9 (75 specs), mean of 3 seeds", baseline: 0.133, value: 0.876}
-    - {label: "held-out families symmetry and grid, sets 7-9 (150 specs), mean of 3 seeds: a fall", baseline: 0.200, value: 0.120}
-    - {label: "all 8 families, sets 0-2 (600 specs, read during development), mean of 3 seeds (0.665, 0.668, 0.662)", baseline: 0.162, value: 0.665}
-    - {label: "trained families, seen canvases, sets 0-2 (364 specs), mean of 3 seeds", baseline: 0.173, value: 0.850}
-    - {label: "trained families, held-out canvas 250x400, sets 0-2 (86 specs), mean of 3 seeds", baseline: 0.093, value: 0.876}
-    - {label: "held-out families symmetry and grid, sets 0-2 (150 specs), mean of 3 seeds: a fall", baseline: 0.173, value: 0.096}
+    - {label: "trained families, seen canvases, sets 31-33 (368 specs), mean of 3 seeds (0.9103, 0.9049, 0.9402)", baseline: 0.2989, value: 0.9185}
+    - {label: "trained families, held-out canvas 250x400, sets 31-33 (82 specs), mean of 3 seeds (0.9268, 0.9024, 0.7683)", baseline: 0.2683, value: 0.8659}
+    - {label: "held-out families symmetry and grid, sets 31-33 (150 specs), mean of 3 seeds (0.2400, 0.2600, 0.3600)", baseline: 0.2400, value: 0.2867}
+    - {label: "all 8 families, sets 31-33 without the 3 specs that match a training row (597 specs), mean of 3 seeds", baseline: 0.2781, value: 0.7521}
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
@@ -111,13 +108,13 @@ optimization:
 finetune:
   checkpoint: ""        # HuggingFace repo with your checkpoint or adapter. Private while you work;
                         # make it public for your final submission.
-  recipe: "examples/sft/qwen3/qwen3-4b-svg-warmup-lora.yaml"  # path of the Halo config you trained with
+  recipe: "examples/sft/ministral3/ministral3-8b-svg-warmup-lora.yaml"  # path of the Halo config you trained with
   command: "python competition/svg/rounds.py --out <run dir> --seed 0 --train-split train-wide --warmup-steps 2400 --rounds 0 --eval-sets"  # the training command you ran. Its seed goes in result.seed.
   dataset: ""           # where your FULL training dataset is, on HuggingFace
   dataset_code: "competition/svg/build_dataset.py"  # path of the code that generated it
   generated_with: []    # models that generated the data, each as "<service>: <model>"
   eval_command: "python competition/svg/eval.py --model <hub id or adapter directory> --seed <N>"  # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
-  eval_data: "generated, not stored: competition/svg/generator.py eval_specs(N, 25), 200 specs per --seed N; reported sets 7, 8, 9 and 0, 1, 2"  # where your eval data is. Scores for the base model and yours go in result.baseline/.value
+  eval_data: "generated, not stored: competition/svg/generator.py eval_specs(N, 25), 200 specs per --seed N; reported sets 31, 32, 33"  # where your eval data is. Scores for the base model and yours go in result.baseline/.value
   post: ""              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
                         # about what you fine-tuned with Halo, with a link to your writeup
 
@@ -164,9 +161,9 @@ writeup: ""         # address of your writeup on your HuggingFace Space or on Lo
                     # a "Platforms used" section.
 artifacts: []       # paths with logs, traces or profiles
 agents: []          # coding agents used: - {name: "Claude Code", model: "..."}
-notes: "Reinforcement learning was tried three ways on top of the SFT adapter and none met its mark, so the recipe is SFT only: offline GRPO in rounds twice (rounds.py without --rounds 0), then on-policy micro-rounds (code on branch sft/svg-lane at ffcd1d5e, not in the submitted tree): 100 updates from the seed-0 adapter, each on 16 kept groups x 8 samples at temperature 1, LR 2e-5, KL 0.02 to the hub base. On dev set 3, trained families on seen canvases: greedy pass 0.848 -> 0.872 (+0.024, 95% interval -0.040 to +0.080), one sample at temperature 1 0.744 -> 0.784 (+0.040, -0.040 to +0.136); the marks were +0.04 and +0.06 with the interval above 0. vLLM: with VLLM_SERVER_URL set, eval.py takes its answers from that server (--served-name names a LoRA module); every reported number was generated in the image, not through a server. The server path was run once, vLLM 0.32.0 in its own venv on the same card, launched as: vllm serve Qwen/Qwen3-4B-Instruct-2507 --revision cdbee75f17c01a7cc42f958dc650907174af0554 --dtype bfloat16 --max-model-len 4096 --enable-lora --max-lora-rank 32 --lora-modules svg=<adapter directory> --gpu-memory-utilization 0.85 --port 8011. On sets 0, 1 and 2 (600 specs) against the in-image scoring of the same sets, row by row: base 0.157 through vLLM, 0.162 in the image (-0.005, 95% interval -0.013 to +0.002; 475 of 600 rows equal by a hash of id, prompt, answer text and verdict; 5 verdicts differ); seed-0 adapter 0.672 and 0.665 (+0.007, -0.008 to +0.022; 436 rows equal, 20 verdicts differ, 12 of them to a pass). Sets 7, 8 and 9 and seeds 1 and 2 were not run through vLLM."           # free form: anything else the judges should know
+notes: "Generator, verifier, eval and recipe are those of our ft-hf entry on Qwen3-4B-Instruct-2507, unchanged; only the model, its LoRA targets, its completion marker and its chat template differ. Chat template: the hub template of Ministral-3-8B-Instruct-2512-BF16 at fb3313d2, edited so the default system prompt states no render date (the hub's writes the day it renders); training and eval both use the edited file. Dev set 3 base pass: 0.300 with the hub template, 0.280 with the edited one. Training ran in 3 (seed 0) or 4 (seeds 1, 2) chunks of under 49 minutes, each resuming the last complete checkpoint with its optimizer, scheduler and RNG state (save_steps 100, save_only_model false), on the same 2,400-step cosine schedule; peak GPU memory by nvidia-smi 36,384 MiB at most. Training draws: train.jsonl sha256 4d8c3c0c, 677fb687, 8f400048 for seeds 0, 1, 2, the same files as the ft-hf entry's. Sets 31-33 were named after these draws, so 3 of their 600 specs match a training row of one seed each (eval-3300106 seed 0, eval-3200104 seed 1, eval-3300088 seed 2); the table without them is the last point. Unseen families: base 0.2400, mean of three seeds 0.2867, +0.0467 (95% interval -0.0311 to +0.1289); seed 2 +0.1200 (+0.0333 to +0.2133). Trained families: seen canvases +0.6196 (+0.5716 to +0.6703), held-out canvas +0.5976 (+0.4959 to +0.6951). Gate failures (reward 0 before any constraint is graded): seed 2 has 21 of 600 on sets 31-33 (8, 5 and 8 a set) and 7 of 200 on dev set 3; the base model and seeds 0 and 1 have none. Dev set 3 (not a reported set): base 0.280, seeds 0.745, 0.740, 0.725. Regression check against the fixed-date base (math, knowledge, instructions, tool calls; paired 95% intervals): seed 0 +0.007 (-0.013 to +0.027), -0.015 (-0.043 to +0.013), +0.081 (+0.038 to +0.128), -0.010 (-0.050 to +0.030); seed 1 +0.003 (-0.017 to +0.023), -0.015 (-0.048 to +0.018), +0.072 (+0.025 to +0.119), +0.003 (-0.037 to +0.043). No interval lies below 0; the knowledge and tool-call intervals span 0. Seed 2: not measured yet. Reinforcement learning was not tried on this model. The VLLM_SERVER_URL path of eval.py renders the same edited template; it was not run for this model, and every number here was generated in the image."           # free form: anything else the judges should know
 limitations: ""     # free form: where it does not help, what it costs, what you did not test
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
 # Every value under `extra` is a quoted string.
-extra: {model: "Qwen/Qwen3-4B-Instruct-2507"}           # for example {model: "openai/gpt-oss-20b", reference_row: "gpt-oss-20b-sft-ep8"}
+extra: {model: "mistralai/Ministral-3-8B-Instruct-2512-BF16"}           # for example {model: "openai/gpt-oss-20b", reference_row: "gpt-oss-20b-sft-ep8"}
