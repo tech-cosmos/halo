@@ -81,8 +81,8 @@ exactly, with its optimizer, scheduler and RNG state, on the same cosine schedul
 - The training teaches the six trained families; on the two held-out families the interval spans 0.
 - Seed 2 fails the verifier's gate, which wants a readable SVG that draws something, on 21 of 600 final specs and 7 of 200 dev specs; the
   base model and seeds 0 and 1 fail it on none.
-- Sets 31-33 were named after the training draws, so 3 of their 600 specs match a training row of one seed each;
-  the last table row leaves them out.
+- Sets 31-33 were named after the training draws, so 3 of their 600 specs match a training row of one seed exactly
+  and 2 more are near duplicates of one; the last table row leaves out the 3 exact matches only.
 - The eval is our own generator and verifier and measures this task only. A separate check on math, knowledge,
   instruction following and tool calls found no area whose interval lies below 0 for seeds 0 and 1; the knowledge
   and tool-call intervals span 0. Seed 2 is not measured yet.
