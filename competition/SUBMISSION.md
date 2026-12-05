@@ -91,6 +91,9 @@ exactly, with its optimizer, scheduler and RNG state, on the same cosine schedul
 - Seed 2 fails that check in all four areas: math -0.033, knowledge -0.365, instructions -0.126 and tool calls
   -0.693, each interval below 0. It writes no SVG off-task; it stops calling tools, answers multiple choice in prose
   and repeats itself. The judges retrain from the recipe with their own seed, so the entry is not ready.
+  Its training ran the same way as seeds 0 and 1; data of SVG answers only leaves off-task replies unconstrained.
+  This finding is why the next recipe mixes in anchor rows, the base model's own replies to general prompts; that
+  recipe is not trained yet.
 - Reinforcement learning was not tried on this model, and the vLLM path of `eval.py` was not run for it.
 
 ## Acknowledgment
