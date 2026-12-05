@@ -433,3 +433,69 @@ def test_rounds_sample_the_chosen_train_split_on_seeds_of_their_own(tmp_path, mo
     rounds.main([*args, "--eval-sets", "--train-split", "train-families"])
     assert [set(counts) for counts in stages.counts] == [set(TRAIN_FAMILIES)] * 2
     assert not stages.sampled_seeds[0] & stages.sampled_seeds[1]
+
+
+_ANCHORS = [
+    {
+        "messages": [
+            {"role": "user", "content": "Weather in Paris?"},
+            {"role": "assistant", "content": "[TOOL_CALLS]w"},
+        ]
+    },
+    {
+        "messages": [
+            {"role": "user", "content": "Answer with one word: sky colour?"},
+            {"role": "assistant", "content": "Blue"},
+        ]
+    },
+]
+
+
+def _anchor_file(path, rows):
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    return path
+
+
+def test_anchor_rows_join_the_warmup_beside_an_unchanged_svg_draw(tmp_path, monkeypatch):
+    rows = [{**_ANCHORS[0], "tools": json.dumps([{"type": "function", "function": {"name": "w"}}])}]
+    rows.append({**_ANCHORS[1], "tools": "[]", "source": "chat/7"})
+    anchors = _anchor_file(tmp_path / "a.jsonl", rows)
+    args = ["--rounds", "0", "--eval-per-family", "2", "--eval-sets", "--warmup-steps", "4"]
+    configs = {}
+    for name, extra in (("plain", []), ("anchored", ["--anchors", str(anchors)])):
+        stages = _FakeStages(dev_pass={})
+        monkeypatch.setattr(rounds, "run_stage", stages)
+        rounds.main(["--out", str(tmp_path / name), *args, *extra])
+        configs[name] = stages.configs[0][1]
+    warm = tmp_path / "anchored" / "warmup"
+    assert configs["anchored"]["dataset"] == [str(warm / "train.jsonl"), str(warm / "anchors.jsonl")]
+    assert configs["anchored"]["tools_field"] == "tools" and "tools_field" not in configs["plain"]
+    plain = {k: v for k, v in configs["plain"].items() if k not in ("dataset", "output_dir")}
+    assert plain == {k: v for k, v in configs["anchored"].items() if k not in ("dataset", "output_dir", "tools_field")}
+    assert (warm / "train.jsonl").read_bytes() == (tmp_path / "plain" / "warmup" / "train.jsonl").read_bytes()
+    assert (warm / "anchors.jsonl").read_bytes() == anchors.read_bytes()
+    record = json.loads((tmp_path / "anchored" / "rounds.jsonl").read_text().splitlines()[-1])
+    svg_rows = (warm / "train.jsonl").read_text().count("\n")
+    digest = hashlib.sha256(anchors.read_bytes()).hexdigest()
+    assert record["anchors"] == {"rows": 2, "share": 2 / (2 + svg_rows), "sha256": digest}
+
+
+@pytest.mark.parametrize(
+    ("row", "match"),
+    [
+        ({**_ANCHORS[0]}, "tools must be"),
+        ({**_ANCHORS[0], "tools": []}, "tools must be"),
+        ({**_ANCHORS[0], "tools": "{}"}, "tools must be"),
+        ({"messages": _ANCHORS[0]["messages"][:1], "tools": "[]"}, "messages must be"),
+        ({"messages": _ANCHORS[0]["messages"][::-1], "tools": "[]"}, "messages must be"),
+        (
+            {"messages": [*_ANCHORS[0]["messages"][:1], {"role": "assistant", "content": ""}], "tools": "[]"},
+            "messages",
+        ),
+        ({"messages": [*_ANCHORS[0]["messages"], *_ANCHORS[1]["messages"]], "tools": "[]"}, "messages must be"),
+    ],
+)
+def test_an_anchor_row_the_warmup_would_misrender_is_refused_with_its_line(tmp_path, row, match):
+    anchors = _anchor_file(tmp_path / "a.jsonl", [{**_ANCHORS[1], "tools": "[]"}, row])
+    with pytest.raises(ValueError, match=f"a.jsonl:2: {match}"):
+        rounds.anchor_text(anchors)

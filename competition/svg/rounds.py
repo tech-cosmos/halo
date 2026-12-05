@@ -10,6 +10,7 @@ Run: python competition/svg/rounds.py --out <dir> --seed 0; after an interruptio
 """
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -249,6 +250,31 @@ def warmup_specs(seed, steps, split):
     return first_seed, build_specs(split, families, -(-rows // len(families)), first_seed)
 
 
+def anchor_text(path):
+    """Return the text of anchor file `path`, refusing a row the warm-up would render other than as written.
+
+    An anchor row is {"messages": [user or system turns, then the base model's own reply as one assistant string,
+    special markers such as [TOOL_CALLS] kept], "tools": the tool schemas as a JSON list text, "[]" for none}; text, so
+    the column has one type across rows. Other keys (provenance) may be present; the warm-up drops them."""
+    lines = Path(path).read_text().splitlines()
+    for n, line in enumerate(lines, 1):
+        row = json.loads(line)
+        turns, tools = row.get("messages"), row.get("tools")
+        roles = [t.get("role") for t in turns] if isinstance(turns, list) else []
+        if (
+            len(roles) < 2
+            or roles[-1] != "assistant"
+            or not set(roles[:-1]) <= {"system", "user"}
+            or not all(isinstance(t.get("content"), str) and t["content"] for t in turns)
+        ):
+            raise ValueError(f"{path}:{n}: messages must be user or system turns, then one assistant reply, as text")
+        if not isinstance(tools, str) or not isinstance(json.loads(tools), list):
+            raise ValueError(f"{path}:{n}: tools must be a JSON list as text ('[]' when the prompt declares none)")
+    if not lines:
+        raise ValueError(f"{path} holds no anchor rows")
+    return "".join(line + "\n" for line in lines)
+
+
 def write_or_match(path, text):
     """Write `text` to `path`, or raise if the file already holds other text: a shared or resumed warm-up directory
     must belong to this run's warm-up."""
@@ -258,15 +284,26 @@ def write_or_match(path, text):
 
 
 def warm_up(args, eval_index, out):
-    """Train the SFT warm-up LoRA on gold SVGs, saving every step in --warmup-evals; return (train dir, record)."""
+    """Train the SFT warm-up LoRA on gold SVGs (and --anchors rows, which the trainer shuffles in), saving every step
+    in --warmup-evals; return (train dir, record)."""
     out.mkdir(parents=True, exist_ok=True)
     config = yaml.safe_load(WARMUP_CONFIG.read_text())
     first_seed, specs = warmup_specs(args.seed, args.warmup_steps, args.train_split)
     rows = warmup_rows(specs, eval_index)
     data = out / "train.jsonl"
     write_or_match(data, "".join(json.dumps(r) + "\n" for r in rows))
+    record = {"split": args.train_split, "first_seed": first_seed, "specs": len(specs)}
+    datasets = [str(data)]
+    if args.anchors:
+        anchors = anchor_text(args.anchors)
+        write_or_match(out / "anchors.jsonl", anchors)
+        datasets.append(str(out / "anchors.jsonl"))
+        config.update(tools_field="tools")
+        count = anchors.count("\n")
+        digest = hashlib.sha256(anchors.encode()).hexdigest()
+        record["anchors"] = {"rows": count, "share": count / (count + len(rows)), "sha256": digest}
     config.update(
-        dataset=[str(data)],
+        dataset=datasets,
         output_dir=str(out / "train"),
         max_steps=args.warmup_steps,
         save_steps=math.gcd(args.warmup_steps, *args.warmup_evals),
@@ -276,7 +313,6 @@ def warm_up(args, eval_index, out):
     write_or_match(out / "config.yaml", yaml.safe_dump(config, sort_keys=False))
     cmd = [sys.executable, str(REPO / "scripts/training/sft.py"), str(out / "config.yaml")]
     seconds = cached_stage(args.resume, "warmup", cmd, out / "train.log")
-    record = {"split": args.train_split, "first_seed": first_seed, "specs": len(specs)}
     record["eval_overlap_dropped"] = len(specs) - len(rows)
     return out / "train", {**record, "steps": args.warmup_steps, "seconds": {"train": seconds}}
 
@@ -376,6 +412,11 @@ def build_parser():
     )
     parser.add_argument(
         "--warmup-evals", type=int, nargs="*", default=[], help="earlier warm-up steps also saved and scored on dev"
+    )
+    parser.add_argument(
+        "--anchors",
+        type=Path,
+        help="rows of the base model's own replies to general prompts, mixed into the warm-up beside the gold SVGs",
     )
     return parser
 
