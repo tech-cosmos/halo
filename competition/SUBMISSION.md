@@ -5,10 +5,10 @@ update this file in the same commit as the manifest, and state no number here th
 
 ## Track
 
-- Track: opt-gemma
-- Model: google/gemma-4-26B-A4B-it
+- Track: opt-mistral
+- Model: mistralai/Mistral-Small-4-119B-2603
 - Category (optimization tracks): tokenization
-- Reference row (optimization tracks): gemma4-26b-a4b-tokenization-cpu16
+- Reference row (optimization tracks): mistral-small-4-tokenization-cpu16
 - Best-use tracks: <!-- modal, baseten, nebius, openrouter, firecrawl, lovable, white-circle, or none -->
 - Team lead: @tech-cosmos
 - Branch of the public fork that holds the final code: <!-- for example work -->
@@ -37,8 +37,8 @@ describe the new paths. No config key, environment variable or dependency is add
 <!-- The headline number without and with your change, the unit, and the conditions that fix it: GPU type and
 count, model, sequence length, batch size, seed, repeats. Then one line per measured point, slowdowns included. -->
 
-Headline: `gemma4-26b-a4b-tokenization-cpu16`, judged by `compare.py run` against `base_commit`, 3 interleaved
-repeats a side on 16 pinned CPUs: 4,602,369.1 -> 8,478,145.0 text-tokens/s, gain 1.8421, with every check ok
+Headline: `mistral-small-4-tokenization-cpu16`, judged by `compare.py run` against `base_commit`, 3 interleaved
+repeats a side on 16 pinned CPUs: 6,035,807.5 -> 9,540,354.1 text-tokens/s, gain 1.5806, with every check ok
 (inputs, `batch_digests`, `cold_launches`, `whole_launch`). The row has one point, the whole sample.
 
 The same changes run in every preparation row, so the other rows stand beside it as evidence, judged the same way
@@ -46,11 +46,11 @@ with every check ok. Each row's `result.json` is under `competition/results/`.
 
 | Row | Base | Head | Unit | Gain |
 |---|---|---|---|---|
+| `gemma4-26b-a4b-tokenization-cpu16` | 4,602,369.1 | 8,478,145.0 | text-tokens/s | 1.842 |
 | `gemma4-26b-a4b-data-processing-cpu16` | 4,090.6 | 7,296.6 | rows/s | 1.784 |
 | `qwen3-4b-tokenization-cpu16` | 5,034,020.4 | 8,923,987.7 | text-tokens/s | 1.773 |
 | `qwen3-4b-data-processing-cpu16` | 4,624.9 | 7,628.9 | rows/s | 1.650 |
 | `nemotron-3.5-lightning-data-processing-cpu16` | 4,923.7 | 7,990.4 | rows/s | 1.623 |
-| `mistral-small-4-tokenization-cpu16` | 6,035,807.5 | 9,540,354.1 | text-tokens/s | 1.581 |
 | `gpt-oss-20b-data-processing-cpu16` | 4,940.2 | 7,177.7 | rows/s | 1.453 |
 | `nemotron-3.5-lightning-tokenization-cpu16` | 6,335,778.7 | 9,170,845.4 | text-tokens/s | 1.447 |
 | `inkling2-small-tokenization-cpu16` | 5,998,786.4 | 8,624,669.0 | text-tokens/s | 1.438 |
@@ -61,7 +61,7 @@ with every check ok. Each row's `result.json` is under `competition/results/`.
 ## How to reproduce
 
 ```bash
-python scripts/benchmarks/reference/compare.py measure gemma4-26b-a4b-tokenization-cpu16
+python scripts/benchmarks/reference/compare.py measure mistral-small-4-tokenization-cpu16
 ```
 
 Run it in a checkout of `base_commit` and in this one: the last line of each starts with `REFERENCE_RESULT` and holds
