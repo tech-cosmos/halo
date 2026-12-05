@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 
 import pyarrow.parquet as pq
-from general_tasks import MISTRAL_CALL, SOURCES
+from general_tasks import MISTRAL_CALL, SOURCES, _mistral_tool_calls
 from huggingface_hub import hf_hub_download
 from sample import CHAT_TEMPLATE, MODEL, REVISION
 from textgen import Chat, ChatGenerator
@@ -34,6 +34,8 @@ GUARD_NGRAM = 10
 # A run of 20 or more characters repeated four times in a row: the loops seen in the failed seed's replies.
 LOOP = re.compile(r"(.{20,}?)\1{3,}", re.DOTALL)
 MAX_CONTEXT_CHARS = 2000
+# The warm-up's max_length: the trainer drops a longer row, so it is dropped here and counted.
+MAX_ROW_TOKENS = 2048
 
 
 def _fetch(repo: str, filename: str, revision: str) -> str:
@@ -434,45 +436,30 @@ class GuardOverlap:
 # --- replies to rows ---
 
 
-def reply_message(text: str) -> dict | None:
-    """The assistant message that renders back to `text`; None when a tool call's arguments are not a JSON object.
-
-    `text` is decoded with special tokens kept, so Mistral's `[TOOL_CALLS]name[ARGS]{json}` calls show. The arguments
-    stay the model's own JSON text, which the chat template writes as stored.
-    """
-    if MISTRAL_CALL not in text:
-        return {"role": "assistant", "content": text}
-    content, *chunks = text.split(MISTRAL_CALL)
-    calls = []
-    for chunk in chunks:
-        name, marker, arguments = chunk.partition("[ARGS]")
-        try:
-            parsed = json.loads(arguments)
-        except ValueError:
-            return None
-        if not marker or not name or not isinstance(parsed, dict):
-            return None
-        calls.append({"type": "function", "function": {"name": name, "arguments": arguments}})
-    return {"role": "assistant", "content": content, "tool_calls": calls}
-
-
 def drop_reason(text: str, finish: str) -> str | None:
-    """Why a reply is not kept: "cut" at the token cap, "loop" when a span repeats four times, else None."""
+    """Why a reply is not kept, else None: "cut" at the token cap, "empty", "loop" when a span repeats four times, or
+    "bad_call" when a `[TOOL_CALLS]name[ARGS]{json}` call (special markers kept in `text`) does not parse."""
     if finish != "stop":
         return "cut"
+    if not text.strip():
+        return "empty"
     if LOOP.search(text):
         return "loop"
+    if MISTRAL_CALL in text and _mistral_tool_calls(text) is None:
+        return "bad_call"
     return None
 
 
-def anchor_row(chat: Chat, message: dict) -> dict:
-    """A training row: the conversation, and the tool declarations as JSON text (null when none)."""
-    return {"messages": [*chat.messages, message], "tools": json.dumps(chat.tools) if chat.tools else None}
+def anchor_row(chat: Chat, reply: str, family: str) -> dict:
+    """A training row in rounds.anchor_text's form: the prompt and the reply as written, the tool declarations as JSON
+    text ("[]" for none), and the family it came from."""
+    reply_turn = {"role": "assistant", "content": reply}
+    return {"messages": [*chat.messages, reply_turn], "tools": json.dumps(chat.tools or []), "source": family}
 
 
 def _family_rows(generator, family, chats, batch_size, overlap):
     """Generate the family's replies; return its kept rows and the count of each drop reason."""
-    drops = {"overlap": 0, "cut": 0, "loop": 0, "bad_call": 0, "render": 0}
+    drops = {"overlap": 0, "cut": 0, "empty": 0, "loop": 0, "bad_call": 0, "render": 0, "long": 0}
     kept_chats = []
     for chat in chats:
         if overlap.overlaps(chat):
@@ -486,14 +473,13 @@ def _family_rows(generator, family, chats, batch_size, overlap):
     rows = []
     for chat, (completion,) in zip(kept_chats, completions, strict=True):
         reason = drop_reason(completion.text, completion.finish)
-        message = reply_message(completion.text) if reason is None else None
-        if reason is None and message is None:
-            reason = "bad_call"
         if reason is None:
-            row = anchor_row(chat, message)
+            row = anchor_row(chat, completion.text, family)
             rendered = generator.tokenizer.apply_chat_template(row["messages"], tools=chat.tools, tokenize=False)
             if rendered != generator.render(chat) + completion.text + eos:
                 reason = "render"
+            elif len(generator.tokenizer(rendered, add_special_tokens=False)["input_ids"]) > MAX_ROW_TOKENS:
+                reason = "long"
         if reason is not None:
             drops[reason] += 1
             continue
@@ -503,7 +489,7 @@ def _family_rows(generator, family, chats, batch_size, overlap):
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--out", required=True, type=Path, help="rounds.py --anchors reads <out>/anchors.jsonl")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--families", nargs="+", default=list(FAMILY_SIZES), choices=list(FAMILY_SIZES))
     parser.add_argument("--scale", type=float, default=1.0, help="multiplies FAMILY_SIZES (smoke runs)")
