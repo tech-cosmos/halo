@@ -39,7 +39,15 @@ count, model, sequence length, batch size, seed, repeats. Then one line per meas
 
 Headline: `gemma4-26b-a4b-tokenization-cpu16`, judged by `compare.py run` against `base_commit`, 3 interleaved
 repeats a side on 16 pinned CPUs: 4,602,369.1 -> 8,478,145.0 text-tokens/s, gain 1.8421, with every check ok
-(inputs, `batch_digests`, `cold_launches`, `whole_launch`). The row has one point, the whole sample.
+(inputs, `batch_digests`, `cold_launches`, `whole_launch`). The row has one point, the whole sample. The 1.842 is
+the kit's text-tokens/s over the timed stage; from launch to exit, the median run goes from 36.1 s to 26.0 s (1.39).
+
+Each change's share was judged in its own run of the same row: the full stack against the stack without that one
+change, 3 repeats a side, every check ok. Without the batched encode: 1.137. Without the inherited callable: 1.379
+(launch to exit 32.7 -> 27.7 s, a fixed saving per launch). Without the Arrow filter: 1.284. The three ratios do not
+multiply to 1.842 (their product is 2.013): a fixed cost removed counts for more once the rest is fast. The head ran
+7.83 to 8.02 M text-tokens/s in that run against 8.48 M in the headline run, same code on the same host type, so the
+split is its own run and 1.842 stays the headline.
 
 The same changes run in every preparation row, so the other rows stand beside it as evidence, judged the same way
 with every check ok. Each row's `result.json` is under `competition/results/`.
@@ -66,7 +74,9 @@ python scripts/benchmarks/reference/compare.py measure gemma4-26b-a4b-tokenizati
 
 Run it in a checkout of `base_commit` and in this one: the last line of each starts with `REFERENCE_RESULT` and holds
 the same `batch_digests_sha256`. The row runs on CPUs only, so `run.hardware` is empty; it was measured on the
-16 CPUs of an RTX PRO 6000 Blackwell node.
+16 CPUs of an RTX PRO 6000 Blackwell node. From a fresh clone of the sandbox's mirror of the pushed commit, with empty
+caches, the command took 52 s cold and 29 s warm here (65 s and 40 s on `base_commit`), so `run.minutes` is 1; the cold
+time includes downloading the public data and tokenizer.
 
 ## What it builds on
 
