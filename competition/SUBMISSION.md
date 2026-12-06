@@ -38,6 +38,9 @@ count, model, sequence length, batch size, seed, repeats. Then one line per meas
 Pass rate over all eight families (the share of specs whose SVG passes every constraint, what `eval.py` prints
 first), eval sets 7, 8 and 9, 600 specs, greedy decoding, scored once after the recipe was fixed, one RTX 6000 PRO:
 **0.152** for the base model, **0.670** for the mean of the three adapters (seeds 0, 1, 2: 0.675, 0.655, 0.680).
+Over all eight families the gain is +0.5183 (95% interval +0.4750 to +0.5617; mean of the three seeds minus the base,
+bootstrap over the 600 specs, paired). On the two held-out families it is -0.0800 (-0.1356 to -0.0289): the interval
+is wholly below 0.
 
 The base model was scored three times, the second and third on a sandbox created anew from the same image, and the
 seed-0 adapter twice: all 600 rows came back equal each time (id, prompt, answer text and verdict, compared by hash).
@@ -101,7 +104,8 @@ differ, 12 of them to a pass). Sets 7, 8 and 9 and seeds 1 and 2 were not run th
 ## Limits
 
 - On the two held-out families the trained adapters pass less often than the base model: the training teaches the
-  six trained families and does not carry to the unseen mirror and lattice relations.
+  six trained families and does not carry to the unseen mirror and lattice relations. On sets 7-9 that change is
+  -0.0800 (95% interval -0.1356 to -0.0289), wholly below 0.
 - The eval is our own generator and verifier and measures this task only. A separate check
   on math, knowledge, instruction following and tool calls looked for regressions against the base.
 - Eval sets 0, 1 and 2 were scored during development, dev set 3 chose between recipes, and sets 7, 8 and 9 were
