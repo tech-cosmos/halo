@@ -103,6 +103,32 @@ seed. The 2,400 steps ran in 4 chunks of under 45 minutes per seed. Each chunk r
 checkpoint exactly, with its optimizer, scheduler and RNG state, on the same cosine schedule. Peak GPU memory was
 48,750 MiB. `build_dataset.py` rebuilds the SVG rows; the anchor rows are the file `anchors.py` writes.
 
+With `VLLM_SERVER_URL` set, `eval.py` takes its answers from that vLLM server instead of loading the model
+(`--served-name` names a LoRA module). Every reported number was generated in the image, not through a server. The
+server path was run once, on vLLM 0.32.0 in its own venv on the same card. `eval.py` sends prompt text it rendered
+with the chat template, so the server takes Hugging Face's tokenizer (`--tokenizer-mode hf`):
+
+```bash
+vllm serve mistralai/Ministral-3-8B-Instruct-2512-BF16 --revision fb3313d27dd71163eb24636a1845883489b542f2 \
+    --tokenizer-mode hf --config-format hf --load-format safetensors --limit-mm-per-prompt '{"image":0}' \
+    --dtype bfloat16 --max-model-len 4096 --enable-lora --max-lora-rank 32 --lora-modules svg=<adapter directory> \
+    --gpu-memory-utilization 0.85 --port 8012
+VLLM_SERVER_URL=http://127.0.0.1:8012 python competition/svg/eval.py --model mistralai/Ministral-3-8B-Instruct-2512-BF16 --seed <N>
+VLLM_SERVER_URL=http://127.0.0.1:8012 python competition/svg/eval.py --model <adapter directory> --served-name svg --seed <N>
+```
+
+Sets 34-36, 600 specs, row by row against the in-image scoring with the fixed-date template. The hub-template rows
+render the prompt with the hub's template instead, so they hold the template's effect and the server's together:
+
+| Through vLLM | vLLM | in the image | difference (95% interval) | answers equal | verdicts differ |
+|---|---|---|---|---|---|
+| base, fixed-date template | 0.2883 | 0.2833 | +0.0050 (-0.0083 to +0.0183) | 498 | 15 |
+| v2 seed 0, fixed-date template | 0.7900 | 0.7883 | +0.0017 (-0.0083 to +0.0117) | 457 | 9 |
+| base, hub template | 0.2733 | 0.2833 | -0.0100 (-0.0283 to +0.0067) | 428 | 28 |
+| v2 seed 0, hub template | 0.7817 | 0.7883 | -0.0067 (-0.0183 to +0.0033) | 446 | 12 |
+
+Seeds 1 and 2 were not run through vLLM.
+
 <!-- GPUs it needs, the GPU type you measured on, and how many minutes it takes. -->
 
 ## What it builds on
@@ -120,7 +146,13 @@ checkpoint exactly, with its optimizer, scheduler and RNG state, on the same cos
   model's off-task habits. v2 passed on three seeds, which does not prove that no seed can fail.
 - A variant with 8,608 anchor rows (v3) removed the knowledge cost on seed 2 but fell below the SVG mark fixed
   before training, so it was not taken.
-- Reinforcement learning was not tried on this model, and the vLLM path of `eval.py` was not run for it.
+- Reinforcement learning was not tried on this model.
+- The verifier reads a colour as the nearest palette colour within an RGB distance of 130, so some wrong named
+  colours pass: lime as green, maroon as brown, silver and light gray as pink. On sets 34-36 no adapter pass rests
+  on that, and 4 of the base model's do (#8b4513 as brown three times, lime as green once): with exact palette
+  colours the base would score at most 0.2767. The verifier is too strict in one case: a shape on or inside a shape
+  of the same colour is graded by document order. Of the 319 gold answers of eval sets 0 and 5 whose picture stays
+  the same when the whole document is reordered, 8 fail after the reorder.
 
 ## Acknowledgment
 
