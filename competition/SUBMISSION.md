@@ -93,7 +93,12 @@ VLLM_SERVER_URL=http://127.0.0.1:8011 python competition/svg/eval.py --model <ad
 On sets 0, 1 and 2 (600 specs) against the in-image scoring of the same sets, row by row: the base model passes
 0.157 through vLLM and 0.162 in the image (-0.005, 95% interval -0.013 to +0.002; 475 of 600 rows equal by the same
 hash, 5 verdicts differ); the seed-0 adapter 0.672 and 0.665 (+0.007, -0.008 to +0.022; 436 rows equal, 20 verdicts
-differ, 12 of them to a pass). Sets 7, 8 and 9 and seeds 1 and 2 were not run through vLLM.
+differ, 12 of them to a pass).
+
+On the final sets 7, 8 and 9, with the same launch line and card: the base model passes 0.157 through vLLM and
+0.152 in the image (+0.005, -0.003 to +0.013; 439 of 600 answers equal, 7 verdicts differ); the seed-0 adapter
+0.678 and 0.675 (+0.003, -0.013 to +0.020; 443 answers equal, 26 verdicts differ). Seeds 1 and 2 were not run
+through vLLM.
 
 <!-- GPUs it needs, the GPU type you measured on, and how many minutes it takes. -->
 
@@ -113,6 +118,11 @@ differ, 12 of them to a pass). Sets 7, 8 and 9 and seeds 1 and 2 were not run th
 - Eval set 4 was scored once in development, on the seed-0 adapter and the 600-step reference. It was not on the
   never-train list, so three of its 200 specs (count family) are also in seed 0's training rows under another
   wording; seeds 1 and 2 hold none. Set 4 is not a reported set.
+- The verifier reads a colour as the nearest palette colour within an RGB distance of 130, so some wrong named
+  colours pass: lime as green, maroon as brown, silver and light gray as pink. That decides no reported pass: in
+  the 6,000 kept answers of the final scoring every fill is a palette name or white. It is too strict in one case: a
+  shape on or inside a shape of the same colour is graded by document order. Of the 319 gold answers of eval sets
+  0 and 5 whose picture stays the same when the whole document is reordered, 8 fail after the reorder.
 
 ## Acknowledgment
 
