@@ -159,6 +159,26 @@ cache was not measured, so `run.minutes` is empty.
 
 <!-- Anyone else's published work you reused, with links, or "nothing". The same entries as builds_on. -->
 
+The training data and the chat template reuse four published works, listed in `builds_on`. Each licence is the one
+its card states at the pinned revision:
+
+- ARC train questions, [allenai/ai2_arc](https://huggingface.co/datasets/allenai/ai2_arc) at 210d026f: the
+  multiple-choice anchor prompts. CC BY-SA 4.0.
+- Dolly 15k requests, [databricks/databricks-dolly-15k](https://huggingface.co/datasets/databricks/databricks-dolly-15k)
+  at bdd27f4d: the request anchor prompts. CC BY-SA 3.0.
+- GSM8K train problems, [openai/gsm8k](https://huggingface.co/datasets/openai/gsm8k) at 740312ad: the worked
+  arithmetic anchor prompts. MIT.
+- The chat template of [Ministral-3-8B-Instruct-2512-BF16](https://huggingface.co/mistralai/Ministral-3-8B-Instruct-2512-BF16/blob/fb3313d27dd71163eb24636a1845883489b542f2/chat_template.jinja)
+  at fb3313d2, edited into `ministral3-fixed-date.jinja`. Apache 2.0.
+
+`anchors.jsonl` republishes ARC and Dolly prompts, so the dataset that carries it must be share-alike: CC BY-SA 4.0,
+ARC's own licence and a later version that CC BY-SA 3.0 allows for Dolly's material. GSM8K's MIT licence allows it.
+
+The regression check reads four eval sets and republishes none of them: GSM8K test (MIT),
+[cais/mmlu](https://huggingface.co/datasets/cais/mmlu) test (MIT), [google/IFEval](https://huggingface.co/datasets/google/IFEval)
+(Apache 2.0) and the [Berkeley Function Calling Leaderboard](https://huggingface.co/datasets/gorilla-llm/Berkeley-Function-Calling-Leaderboard)
+(Apache 2.0). They are not in `builds_on`. The generator, verifier, eval and SVG recipe are our own, from our ft-hf entry.
+
 ## Limits
 
 - The training teaches the six trained families; the gain on the two held-out families is well under theirs.
