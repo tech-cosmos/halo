@@ -61,7 +61,7 @@ pass less often than the base.
 ## How to reproduce
 
 ```bash
-hf download <finetune.checkpoint> --local-dir /tmp/svg/adapters &&
+hf download shiv0339/halo-svg-qwen3-4b-lora --local-dir /tmp/svg/adapters &&
 for s in 7 8 9; do
   python competition/svg/eval.py --seed $s --out /tmp/svg/eval/base-$s
   for k in 0 1 2; do
@@ -73,8 +73,10 @@ done
 That loop is `run.command`. It downloads the three adapters from the checkpoint repository, in the folders
 `seed0`, `seed1` and `seed2`, and scores the base model and each adapter on eval sets 7, 8 and 9. `eval.py` prints
 the pass rate of each set first. The headline baseline is the base model's mean over the three sets, and the value
-is the mean over the three sets and the three adapters. The checkpoint repository is not
-published yet, so `<finetune.checkpoint>` stands for its name until it is.
+is the mean over the three sets and the three adapters. The adapters are in
+[shiv0339/halo-svg-qwen3-4b-lora](https://huggingface.co/shiv0339/halo-svg-qwen3-4b-lora) and the training
+data in [shiv0339/halo-svg-qwen3-4b-data](https://huggingface.co/datasets/shiv0339/halo-svg-qwen3-4b-data).
+Both are private until the final submission, so until then `hf download` needs a token that can read them.
 
 Train (one GPU; seeds 0, 1 and 2 differ only in `--seed`), score a model on one eval set, and rebuild the training
 dataset with its overlap check against every eval and dev set:
