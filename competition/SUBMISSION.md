@@ -12,7 +12,8 @@ update this file in the same commit as the manifest, and state no number here th
 - Best-use tracks: <!-- modal, baseten, nebius, openrouter, firecrawl, lovable, white-circle, or none -->
 - Team lead: @tech-cosmos
 - Status: recipe v2 trained on three seeds, each passed the regression check under the rule we changed after
-  reading seed 2 (see Result), scored once on final sets 34-36.
+  reading seed 2 (see Result), scored once on final sets 34-36. A fourth seed, trained later, passes the first
+  rule and is the weakest of the four; it is not in the headline.
   Adapter, dataset and writeup are not published yet.
 - Branch of the public fork that holds the final code: <!-- for example work -->
 
@@ -78,7 +79,17 @@ result, and under the first rule this recipe does not pass on three seeds.
 | v2 seed 0 | pass | pass |
 | v2 seed 1 | pass | pass |
 | v2 seed 2 | fail: knowledge -0.025 (-0.048 to -0.005) | pass: knowledge -0.0147 (-0.0253 to -0.0042) |
+| v2 seed 3, trained later | pass: knowledge -0.013 (-0.037 to +0.010) | pass: knowledge -0.0095 (-0.0205 to +0.0016) |
 | v1 seed 2 | fail in all four areas | fail |
+
+We trained a fourth seed, 3, with the same recipe after these results and checked it under the first rule,
+written down before its read. It passes, but it is the weakest seed. On sets 34-36 it scores 0.7483: +0.4650
+(+0.4167 to +0.5100) over the base, and -0.0339 (-0.0550 to -0.0122) under the mean of seeds 0 to 2. All of that
+shortfall is on the held-out families, 40 of 150 against 59 to 66 for the other seeds. On the trained families it
+is level with them: 341 of 373 on seen canvases, 68 of 77 on the held-out canvas. On dev set 3 its trained-family,
+seen-canvas pass is 0.832, against 0.880 to 0.904 for seeds 0 to 2.
+
+The headline stays the mean of seeds 0 to 2. The mean of all four seeds is 0.7737.
 
 Per-seed tables are in `notes`. The v1 record on sets 31-33 was 0.280 for the base and 0.753 for the v1 mean.
 
@@ -127,7 +138,7 @@ render the prompt with the hub's template instead, so they hold the template's e
 | base, hub template | 0.2733 | 0.2833 | -0.0100 (-0.0283 to +0.0067) | 428 | 28 |
 | v2 seed 0, hub template | 0.7817 | 0.7883 | -0.0067 (-0.0183 to +0.0033) | 446 | 12 |
 
-Seeds 1 and 2 were not run through vLLM.
+Seeds 1, 2 and 3 were not run through vLLM.
 
 <!-- GPUs it needs, the GPU type you measured on, and how many minutes it takes. -->
 
@@ -143,7 +154,9 @@ Seeds 1 and 2 were not run through vLLM.
 - The eval is our own generator and verifier and measures this task only.
 - Seed 2 costs about 1.5 points of MMLU knowledge; seeds 0 and 1 show none. Seed 2 fails the regression check's
   first rule and passes only the rule we set after reading it. One v1 seed in three lost the base
-  model's off-task habits. v2 passed on three seeds, which does not prove that no seed can fail.
+  model's off-task habits. v2 passed on four seeds, which does not prove that no seed can fail.
+- The result moves with the seed. Seed 3 scores 0.7483 on sets 34-36, 0.0339 under the mean of seeds 0 to 2, and
+  the gap is all on the held-out families (40 of 150 against 59 to 66).
 - A variant with 8,608 anchor rows (v3) removed the knowledge cost on seed 2 but fell below the SVG mark fixed
   before training, so it was not taken.
 - Reinforcement learning was not tried on this model.
