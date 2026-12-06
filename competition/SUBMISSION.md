@@ -61,8 +61,20 @@ pass less often than the base.
 ## How to reproduce
 
 ```bash
-# the one command from run.command in submission.yaml
+hf download <finetune.checkpoint> --local-dir /tmp/svg/adapters &&
+for s in 7 8 9; do
+  python competition/svg/eval.py --seed $s --out /tmp/svg/eval/base-$s
+  for k in 0 1 2; do
+    python competition/svg/eval.py --model /tmp/svg/adapters/seed$k --seed $s --out /tmp/svg/eval/seed$k-$s
+  done
+done
 ```
+
+That loop is `run.command`. It downloads the three adapters from the checkpoint repository, in the folders
+`seed0`, `seed1` and `seed2`, and scores the base model and each adapter on eval sets 7, 8 and 9. `eval.py` prints
+the pass rate of each set first. The headline baseline is the base model's mean over the three sets, and the value
+is the mean over the three sets and the three adapters. The checkpoint repository is not
+published yet, so `<finetune.checkpoint>` stands for its name until it is.
 
 Train (one GPU; seeds 0, 1 and 2 differ only in `--seed`), score a model on one eval set, and rebuild the training
 dataset with its overlap check against every eval and dev set:
@@ -100,7 +112,8 @@ On the final sets 7, 8 and 9, with the same launch line and card: the base model
 0.678 and 0.675 (+0.003, -0.013 to +0.020; 443 answers equal, 26 verdicts differ). Seeds 1 and 2 were not run
 through vLLM.
 
-<!-- GPUs it needs, the GPU type you measured on, and how many minutes it takes. -->
+One GPU. Every reported number was measured on an RTX 6000 PRO. How long `run.command` takes from an empty
+cache was not measured, so `run.minutes` is empty.
 
 ## What it builds on
 
