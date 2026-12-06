@@ -14,7 +14,7 @@ update this file in the same commit as the manifest, and state no number here th
 - Status: recipe v2 trained on three seeds, each passed the regression check under the rule we changed after
   reading seed 2 (see Result), scored once on final sets 34-36. A fourth seed, trained later, passes the first
   rule and is the weakest of the four; it is not in the headline.
-  Adapter, dataset and writeup are not published yet.
+  Adapters and dataset are on Hugging Face, private for now; the writeup is not published yet.
 - Branch of the public fork that holds the final code: <!-- for example work -->
 
 ## What changed and why
@@ -96,7 +96,7 @@ Per-seed tables are in `notes`. The v1 record on sets 31-33 was 0.280 for the ba
 ## How to reproduce
 
 ```bash
-hf download <finetune.checkpoint> --local-dir /tmp/svg/adapters &&
+hf download shiv0339/halo-svg-ministral-3-8b-lora --local-dir /tmp/svg/adapters &&
 for s in 34 35 36; do
   python competition/svg/eval.py --seed $s --out /tmp/svg/eval/base-$s
   for k in 0 1 2; do
@@ -108,8 +108,10 @@ done
 That loop is `run.command`. It downloads the three adapters from the checkpoint repository, in the folders
 `seed0`, `seed1` and `seed2`, and scores the base model and each adapter on eval sets 34, 35 and 36. `eval.py` prints
 the pass rate of each set first. The headline baseline is the base model's mean over the three sets, and the value
-is the mean over the three sets and the three adapters. The checkpoint repository is not
-published yet, so `<finetune.checkpoint>` stands for its name until it is.
+is the mean over the three sets and the three adapters. The adapters are in
+[shiv0339/halo-svg-ministral-3-8b-lora](https://huggingface.co/shiv0339/halo-svg-ministral-3-8b-lora) and the training
+data in [shiv0339/halo-svg-ministral-3-8b-data](https://huggingface.co/datasets/shiv0339/halo-svg-ministral-3-8b-data).
+Both are private until the final submission, so until then `hf download` needs a token that can read them.
 
 Build the anchor rows once, train on one GPU, score a model on one eval set, and rebuild the training dataset with its overlap check; seeds 0,
 1 and 2 differ only in `--seed`:
@@ -199,6 +201,9 @@ The regression check reads four eval sets and republishes none of them: GSM8K te
   colours the base would score at most 0.2767. The verifier is too strict in one case: a shape on or inside a shape
   of the same colour is graded by document order. Of the 319 gold answers of eval sets 0 and 5 whose picture stays
   the same when the whole document is reordered, 8 fail after the reorder.
+- transformers warns at load that this tokenizer's regex pattern is incorrect. The `tokenizer.json` at fb3313d2
+  already holds the corrected pattern that `fix_mistral_regex=True` installs: with it forced in, every token of
+  the 38,400 seed-0 training rows, the 4,262 anchor rows and the prompts of eval sets 34-36 stays the same.
 
 ## Acknowledgment
 
