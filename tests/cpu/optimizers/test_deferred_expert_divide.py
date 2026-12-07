@@ -35,7 +35,8 @@ def _steps(dtype: torch.dtype, divisor: int, scale: float | None, *, deferred: b
         if scale is not None:
             optimizer.defer_grad_scale(torch.tensor(scale))
         optimizer.step()
-    return [p.detach() for p in params] + [optimizer.state[p][key] for p in params for key in ("exp_avg", "exp_avg_sq")]
+    moments = [optimizer.state[p][key] for p in params for key in ("exp_avg", "exp_avg_sq")]
+    return [p.detach() for p in params] + moments
 
 
 @pytest.mark.parametrize("scale", (None, 0.3), ids=("unclipped", "clipped"))
