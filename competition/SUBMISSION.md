@@ -117,6 +117,10 @@ through vLLM.
 One GPU. Every reported number was measured on an RTX 6000 PRO. How long `run.command` takes from an empty
 cache was not measured, so `run.minutes` is empty.
 
+A teammate reran `run.command` as written, from a fresh clone and a cold cache, on one H100 80GB in the
+halo:hopper-1.3.0 image: base 0.1467, seeds 0.6767, 0.6483 and 0.6783 (mean 0.6678), held-out families 52 of 450,
+in 39.4 minutes there.
+
 ## What it builds on
 
 <!-- Anyone else's published work you reused, with links, or "nothing". The same entries as builds_on. -->
