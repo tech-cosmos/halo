@@ -16,6 +16,14 @@ from halo.hardware import current_device
 from halo.trainers.parallelism.ep_layers import require_ep_config
 
 
+def find_grad_deferring_optimizer(trainer, method: str):
+    """The trainer's optimizer, out of accelerate's ``AcceleratedOptimizer`` wrapper, when it exposes ``method`` (a
+    ``defer_grad_*`` hand-off); ``None`` otherwise."""
+    optimizer = getattr(trainer, "optimizer", None)
+    optimizer = getattr(optimizer, "optimizer", optimizer)
+    return optimizer if optimizer is not None and hasattr(optimizer, method) else None
+
+
 def require_l2(norm_type, path: str) -> None:
     """Every distributed clip sums squared L2 shard norms across ranks, so any other norm would come back silently
     wrong."""
@@ -83,6 +91,9 @@ def pp_clip_grad_norm(parameters, max_norm, norm_type=2) -> torch.Tensor:
 
 
 class GradientClippingMixin:
+    # The divide the expert sweep left to the optimizer step this step; the norm reads grads not yet divided.
+    _pending_expert_grad_divisor: int = 1
+
     def _install_ep_clip(self) -> None:
         """A model without EP layers here skipped EP patching and its experts would drift apart silently, so it raises
         at install, as does a missing EP config."""
@@ -150,9 +161,8 @@ class GradientClippingMixin:
         """Only an optimizer exposing ``defer_grad_scale`` (AdamWBF16) whose parameters with gradients are exactly the
         clipped ones qualifies; any other set would leave a clipped parameter unclipped or scale one the clip did not
         select."""
-        optimizer = getattr(self, "optimizer", None)
-        optimizer = getattr(optimizer, "optimizer", optimizer)  # accelerate's AcceleratedOptimizer wrapper
-        if optimizer is None or not hasattr(optimizer, "defer_grad_scale"):
+        optimizer = find_grad_deferring_optimizer(self, "defer_grad_scale")
+        if optimizer is None:
             return None
         clipped = {id(p) for p in params if p.grad is not None}
         stepped = {id(p) for group in optimizer.param_groups for p in group["params"] if p.grad is not None}
@@ -191,6 +201,9 @@ class GradientClippingMixin:
         ep_cfg = self._ep_config
         if ep_cfg is not None:
             expert_norm_sq = norm_sq["expert"]
+            if self._pending_expert_grad_divisor != 1:
+                # The step divides these grads (defer_grad_divide); by a power of two, so this scales exactly.
+                expert_norm_sq = expert_norm_sq / self._pending_expert_grad_divisor**2
             if ep_cfg.expert_tp_size > 1 and ep_cfg.expert_tp_group is not None:
                 dist.all_reduce(expert_norm_sq, op=dist.ReduceOp.SUM, group=ep_cfg.expert_tp_group)
             if ep_cfg.dispatch_ep_group is not None:

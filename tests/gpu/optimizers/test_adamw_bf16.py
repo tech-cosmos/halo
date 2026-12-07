@@ -495,6 +495,37 @@ def test_deferred_grad_scale_is_consumed_once_and_cleared_by_zero_grad():
     assert agree(), "a scale deferred before zero_grad reached the next step"
 
 
+def _divided_steps(divisor: int, scale: float | None, *, deferred: bool) -> list[torch.Tensor]:
+    """Three fused steps over four bf16 params, the first two divided (as expert grads), the others not."""
+    torch.manual_seed(0)
+    base = [torch.randn(shape, device="cuda").to(torch.bfloat16) for shape in ((4099,), (33, 65)) * 2]
+    params = [nn.Parameter(t.clone()) for t in base]
+    optimizer = AdamWBF16([(f"p{i}", p) for i, p in enumerate(params)], lr=1e-2, weight_decay=0.1)
+    for _ in range(3):
+        for p in params:
+            p.grad = torch.randn_like(p)
+        if deferred:
+            optimizer.defer_grad_divide(params[:2], divisor)
+        else:
+            for p in params[:2]:
+                p.grad.div_(divisor)
+        if scale is not None:
+            optimizer.defer_grad_scale(torch.tensor(scale, device="cuda"))
+        optimizer.step()
+    return [p.detach() for p in params] + [optimizer.state[p]["exp_avg_sq"] for p in params]
+
+
+def test_deferred_grad_divide_matches_divided_grads():
+    """A power-of-two divide folded into the fused step equals ``grad.div_`` first, bit for bit, beside a clip scale or
+    alone, while the step's undivided params keep their own scale."""
+    for divisor in (2, 4):
+        for scale in (None, 0.3):
+            in_place = _divided_steps(divisor, scale, deferred=False)
+            deferred = _divided_steps(divisor, scale, deferred=True)
+            for a, b in zip(in_place, deferred, strict=True):
+                assert torch.equal(a, b), (divisor, scale)
+
+
 def test_state_dict_roundtrip():
     """Save -> deepcopy -> load is bit-exact. ``load_state_dict`` keeps a same-dtype tensor, so the live dict would
     alias."""
@@ -590,6 +621,7 @@ def run(ctx) -> dict:
         "deferred_grad_scale_is_consumed_once_and_cleared_by_zero_grad",
         test_deferred_grad_scale_is_consumed_once_and_cleared_by_zero_grad,
     )
+    record_check(checks, "deferred_grad_divide_matches_divided_grads", test_deferred_grad_divide_matches_divided_grads)
     record_check(checks, "state_dict_roundtrip", test_state_dict_roundtrip)
     record_check(checks, "restore_replays_the_rounding", test_restore_replays_the_rounding)
     return {"checks": checks}
