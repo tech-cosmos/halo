@@ -2,13 +2,15 @@
 """``id(param)`` memos must not survive the wrapping that replaces Parameter objects, or every EP param lands in the
 wrong grad-norm bucket silently. Setup calls ``_get_ep_param_ids`` before wrapping."""
 
-from types import SimpleNamespace
+from types import MethodType, SimpleNamespace
 
 import pytest
 import torch
 from torch import nn
 
 from halo.distributed.expert_parallel.moe_layer.layer import EPMoELayerBase
+from halo.trainers import distributed_trainer
+from halo.trainers.distributed_trainer import DistributedTrainerMixin
 from halo.trainers.parallelism.ep_layers import EPLayersMixin
 from halo.trainers.parallelism.grad_sync import GradientSyncMixin
 from tests.common.ep_stubs import StubEPLayerBase
@@ -61,6 +63,23 @@ def test_the_ep_layer_list_follows_the_model_object():
     assert layers == [trainer.model[1]] and trainer._ep_layers() is layers
     trainer.model = nn.Sequential(nn.Linear(H, H))
     assert trainer._ep_layers() == []
+
+
+def test_the_top_level_model_unwraps_once_per_model_object(monkeypatch):
+    """The recursive unwrap walks and reassigns every submodule, and the clip reads the model every step."""
+    unwrapped = []
+
+    def counting_unwrap(model):
+        unwrapped.append(model)
+        return model._orig_mod if hasattr(model, "_orig_mod") else model
+
+    monkeypatch.setattr(distributed_trainer, "unwrap_framework_wrappers", counting_unwrap)
+    host = SimpleNamespace(model=nn.Linear(H, H))
+    top_level_model = MethodType(DistributedTrainerMixin._top_level_model, host)
+    first = top_level_model()
+    assert top_level_model() is first is host.model and unwrapped == [host.model]
+    host.model = torch.compile(nn.Linear(H, H))
+    assert top_level_model() is host.model._orig_mod and len(unwrapped) == 2
 
 
 def test_stale_ids_would_misclassify_every_ep_param():
