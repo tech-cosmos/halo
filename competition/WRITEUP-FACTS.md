@@ -56,7 +56,7 @@ None of these ran on 51d94d6b itself. On B200, 51d94d6b runs the code of 9fd77ec
 | d820fc2b | 85b2d556 | 2x B200 | 8k x1 | 9,727.6 → 9,860.8 | 1.014 outside noise | 7/7 | same |
 | d820fc2b | 85b2d556 | 2x B200 | 1k x5 | 10,404.3 → 10,700.5 | raw 1.028, within noise (1.000) | 7/7 | same |
 | 814f9444 (3 alone) | 85b2d556 | 2x B200 | 2k x1 | 7,479.3 → 7,573.8 | raw 1.013, within noise (1.000) | 7/7 | same |
-| 71b569ee (1-4) | 85b2d556 | 2x B200 | 8k x1 | 9,858.6 → 10,398.0 | 1.055 outside noise | 7/7 | Modal ap-6rfm8t6y (Dean s322) |
+| 71b569ee (1-4) | 85b2d556 | 2x B200 | 8k x1 | 9,858.6 → 10,398.0 | 1.055 outside noise | 7/7 | Modal ap-6rfm8t6ymMtxYLUYcx7Dd8 (Dean s322) |
 | 71b569ee | 85b2d556 | 2x B200 | 1k x8 (kit max) | 13,789.6 → 14,918.5 | 1.082 outside noise | 7/7 | same |
 | 24e42f93 (1-5) | 71b569ee | 2x B200 | 8k x1 | 10,308.3 → 15,169.9 | 1.472 outside noise, margin 1.11% | 7/7 | Modal ap-xFxlrD3A4Ru2Oe9BvIg4zQ (bake s141) |
 | f809d104 (1-5, docs) | 71b569ee | 2x B200 | 8k x1 | 10,278.4 → 15,029.4 | 1.462 outside noise | 7/7 | Modal ap-g877NKuHUd2wt7RNJ36uJw (Dean s323) |
