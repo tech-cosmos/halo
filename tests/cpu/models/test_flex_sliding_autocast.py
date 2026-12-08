@@ -56,11 +56,25 @@ def test_inputs_keep_their_dtype_outside_autocast():
     assert call["dtypes"] == (torch.float32,) * 3, call["dtypes"]
 
 
-def test_cast_inputs_take_the_tuned_tiles():
-    """Tiles follow the inputs the kernel receives: cast inputs at head dim 256 on SM100+ take the tuned ones."""
-    with patch.object(sdpa_flex_sliding, "is_blackwell_gpu", lambda: True):
+@pytest.mark.parametrize(
+    ("blackwell", "hopper", "options"),
+    [(True, False, "_SM100_SLIDING_KERNEL_OPTIONS"), (False, True, "_SM90_SLIDING_KERNEL_OPTIONS"), (False, False, None)],
+)
+def test_cast_inputs_take_the_tuned_tiles(blackwell, hopper, options):
+    """Tiles follow the inputs the kernel receives: cast inputs at head dim 256 take their architecture's tuned
+    options on SM100+ and SM90, and FlexAttention's defaults elsewhere."""
+    with (
+        patch.object(sdpa_flex_sliding, "is_blackwell_gpu", lambda: blackwell),
+        patch.object(sdpa_flex_sliding, "is_hopper_gpu", lambda: hopper),
+    ):
         (call,) = _sliding_call(*_inputs(256, (torch.float32,) * 3), autocast=True)
-    assert call["kernel_options"] is sdpa_flex_sliding._SM100_SLIDING_KERNEL_OPTIONS
+    assert call["kernel_options"] is (None if options is None else getattr(sdpa_flex_sliding, options))
+
+
+def test_other_head_dims_keep_the_default_tiles():
+    with patch.object(sdpa_flex_sliding, "is_hopper_gpu", lambda: True):
+        (call,) = _sliding_call(*_inputs(128, (torch.bfloat16,) * 3), autocast=False)
+    assert call["kernel_options"] is None
 
 
 def test_the_sdpa_fallback_takes_the_calls_is_causal_over_the_modules():

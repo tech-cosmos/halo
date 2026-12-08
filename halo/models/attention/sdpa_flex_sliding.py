@@ -12,7 +12,7 @@ from transformers.masking_utils import ALL_MASK_ATTENTION_FUNCTIONS, sdpa_mask
 from transformers.modeling_utils import ALL_ATTENTION_FUNCTIONS
 
 from halo.env import env_flag
-from halo.hardware import is_blackwell_gpu
+from halo.hardware import is_blackwell_gpu, is_hopper_gpu
 from halo.kernels.fp32_matmul import bmm_fp32, to_autocast_dtype
 from halo.log import warn_once
 from halo.models.attention.gpt_oss_sinks import uses_gpt_oss_sinks
@@ -49,6 +49,9 @@ _SM100_SLIDING_KERNEL_OPTIONS = {
     "num_warps": 8,
     "num_stages": 2,
 }
+# Hopper keeps FlexAttention's default tiles, so its backward sums in the same order and returns the same bits; eight
+# warps split each head_dim-256 tile, about 1.4x faster than four at Gemma 4's shapes.
+_SM90_SLIDING_KERNEL_OPTIONS = {"bwd_num_warps": 8}
 _TUNED_HEAD_DIM = 256
 
 # FlexAttention's block-sparsity tile.
@@ -197,10 +200,12 @@ def _block_sparse_attention(
     if records_grad:
         # A frozen input joins as a detached leaf, so the graph never depends on which projections train.
         query, key, value = (t if t.requires_grad else t.detach().requires_grad_() for t in (query, key, value))
-    tuned = (
-        query.dtype in (torch.bfloat16, torch.float16) and query.shape[-1] == _TUNED_HEAD_DIM and is_blackwell_gpu()
-    )
-    kernel_options = _SM100_SLIDING_KERNEL_OPTIONS if tuned else None
+    tuned = query.dtype in (torch.bfloat16, torch.float16) and query.shape[-1] == _TUNED_HEAD_DIM
+    kernel_options = None
+    if tuned and is_blackwell_gpu():
+        kernel_options = _SM100_SLIDING_KERNEL_OPTIONS
+    elif tuned and is_hopper_gpu():
+        kernel_options = _SM90_SLIDING_KERNEL_OPTIONS
     rows = zip(_padded_rows(query), _padded_rows(key), _padded_rows(value), block_masks, strict=True)
     with torch.set_grad_enabled(records_grad), torch.autocast(query.device.type, enabled=False):
         out = torch.cat(

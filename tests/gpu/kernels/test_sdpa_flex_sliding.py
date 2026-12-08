@@ -12,6 +12,7 @@ from torch.nn.attention import SDPBackend, sdpa_kernel
 from torch.nn.attention.flex_attention import flex_attention
 from transformers import Gemma4ForCausalLM, Gemma4TextConfig, GptOssConfig, MistralConfig, MistralForCausalLM
 
+from halo.hardware import is_hopper_gpu
 from halo.models.attention import sdpa_flex_sliding
 from halo.models.attention.backend_setup import patch_sdpa_for_wide_heads
 from halo.models.attention.sdpa_flex_sliding import (
@@ -170,6 +171,30 @@ def test_tuned_tiles_match_sdpa_at_gemma4_shapes():
     assert fro_rel_err(out, expected.transpose(1, 2)) < 2e-2
     for got, want in ((q.grad, q2.grad), (k.grad, k2.grad), (v.grad, v2.grad)):
         assert fro_rel_err(got, want) < 2e-2
+
+
+def test_hopper_backward_warps_keep_the_default_bits():
+    """SM90's tuned options change only the backward's warp count over FlexAttention's default tiles, so the output
+    and every gradient at Gemma 4's sliding shape equal the defaults' bit for bit."""
+    torch.manual_seed(0)
+    seq, window = 2048, 1024
+    positions = torch.arange(seq, device="cuda", dtype=torch.int32)
+    block_mask = sdpa_flex_sliding.interval_block_mask((positions - window + 1).clamp(min=0), positions, seq)
+    inputs = [torch.randn(1, heads, seq, 256, device="cuda", dtype=torch.bfloat16) for heads in (16, 8, 8)]
+    grad = torch.randn(1, 16, seq, 256, device="cuda", dtype=torch.bfloat16)
+
+    def attend(kernel_options) -> list[torch.Tensor]:
+        torch._dynamo.reset()
+        q, k, v = (t.clone().requires_grad_(True) for t in inputs)
+        out = torch.compile(flex_attention, dynamic=True)(
+            q, k, v, block_mask=block_mask, scale=1.0, enable_gqa=True, kernel_options=kernel_options
+        )
+        out.backward(grad)
+        return [out.detach(), q.grad, k.grad, v.grad]
+
+    default, tuned = attend(None), attend(sdpa_flex_sliding._SM90_SLIDING_KERNEL_OPTIONS)
+    torch._dynamo.reset()
+    assert all(torch.equal(a, b) for a, b in zip(default, tuned, strict=True))
 
 
 def test_bf16_model_error_is_within_the_sdpa_noise_floor():
@@ -746,6 +771,10 @@ def run(ctx) -> dict:
         checks, "compiled_flex_kernel_matches_fp64_reference", test_compiled_flex_kernel_matches_fp64_reference
     )
     record_check(checks, "tuned_tiles_match_sdpa_at_gemma4_shapes", test_tuned_tiles_match_sdpa_at_gemma4_shapes)
+    if is_hopper_gpu():
+        record_check(
+            checks, "hopper_backward_warps_keep_the_default_bits", test_hopper_backward_warps_keep_the_default_bits
+        )
     record_check(
         checks, "bf16_model_error_is_within_the_sdpa_noise_floor", test_bf16_model_error_is_within_the_sdpa_noise_floor
     )
