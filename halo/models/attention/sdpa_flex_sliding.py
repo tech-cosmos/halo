@@ -1,5 +1,6 @@
 """The ``sdpa_flex_sliding`` attention: masked causal layers on compiled FlexAttention, wide-head global layers on
-matmul attention or, on packed rows past its budget, mem-efficient attention per document; the rest on ``sdpa``."""
+matmul attention or past its budget on mem-efficient attention (per document on packed rows, with a recomputed
+backward on unmasked ones); the rest on ``sdpa``."""
 
 from __future__ import annotations
 
@@ -63,6 +64,10 @@ _BLOCK_MASKS_ATTR = "_flex_sliding_block_masks"
 _DOCUMENTS_ATTR = "_flex_sliding_documents"
 # ``custom_mask_type`` of the mem-efficient kernel: causal from each document's first query and key.
 _CAUSAL_FROM_TOP_LEFT = 1
+# The fp32 scores one query chunk of the recomputed backward holds, and its widest chunk (the fastest measured at
+# Gemma 4's head_dim-512 global layers, 8k tokens).
+_RECOMPUTE_SCORE_BYTES = 256 * 2**20
+_RECOMPUTE_MAX_ROWS = 512
 
 # Every call has one shape family per attention signature (one padded row, a block mask, autocast off, all
 # inputs requiring grad or none), so it compiles twice, a training and a forward-only graph, both at warm-up.
@@ -347,6 +352,103 @@ def _varlen_causal_attention(
     return out.view(batch, seq, heads, dim)
 
 
+class _RecomputedCausalAttention(torch.autograd.Function):
+    """SDPA's own mem-efficient forward, so the output keeps its bits, and a backward that recomputes the fp32 scores
+    one query chunk at a time against the saved logsumexp: at head_dim 512 the mem-efficient backward runs at a small
+    fraction of the GEMM rate. Each KV group's query heads stack on the row axis, as in the matmul path."""
+
+    @staticmethod
+    def forward(ctx, query, key, value, scale: float) -> torch.Tensor:
+        group = query.shape[1] // key.shape[1]
+
+        def heads_second(tensor: torch.Tensor) -> torch.Tensor:  # SDPA's manual KV repeat, then its own transpose
+            return (tensor.repeat_interleave(group, dim=1) if group > 1 else tensor).transpose(1, 2)
+
+        records_grad = any(ctx.needs_input_grad[:3])
+        out, logsumexp, *_ = torch.ops.aten._efficient_attention_forward(
+            query.transpose(1, 2),
+            heads_second(key),
+            heads_second(value),
+            None,
+            None,
+            None,
+            None,
+            None,
+            0.0,
+            _CAUSAL_FROM_TOP_LEFT,
+            compute_log_sumexp=records_grad,
+            scale=scale,
+        )
+        if records_grad:
+            ctx.save_for_backward(query, key, value, out, logsumexp)
+            ctx.scale = scale
+        return out
+
+    @staticmethod
+    def backward(ctx, grad: torch.Tensor):
+        query, key, value, out, logsumexp = ctx.saved_tensors
+        batch, heads, seq, dim = query.shape
+        kv_heads = key.shape[1]
+        group, pairs = heads // kv_heads, batch * kv_heads
+        q = query.reshape(pairs, group, seq, dim)
+        k, v = key.reshape(pairs, seq, dim), value.reshape(pairs, seq, dim)
+        grad_rows = grad.transpose(1, 2).reshape(pairs, group, seq, dim)
+        delta = (grad.float() * out.float()).sum(-1).transpose(1, 2).reshape(pairs, group, seq)
+        logsumexp = logsumexp[..., :seq].reshape(pairs, group, seq)
+        grad_query = torch.empty_like(q)
+        grad_key = torch.zeros(pairs, seq, dim, device=key.device, dtype=torch.float32)
+        grad_value = torch.zeros_like(grad_key)
+        rows = _RECOMPUTE_SCORE_BYTES // (batch * heads * seq * 4) // _TILE * _TILE
+        rows = min(max(rows, _TILE), _RECOMPUTE_MAX_ROWS)
+        future = torch.ones(rows, rows, dtype=torch.bool, device=query.device).triu(1)
+        for start in range(0, seq, rows):
+            end = min(start + rows, seq)
+            count = end - start
+            q_rows = q[:, :, start:end].reshape(pairs, group * count, dim)
+            grad_out = grad_rows[:, :, start:end].reshape(pairs, group * count, dim)
+            scores = bmm_fp32(q_rows, k[:, :end].transpose(1, 2))
+            if ctx.scale != 1.0:
+                scores.mul_(ctx.scale)
+            scores = scores.view(pairs, group, count, end)
+            scores[..., start:].masked_fill_(future[:count, :count], torch.finfo(torch.float32).min)
+            probs = scores.sub_(logsumexp[:, :, start:end, None]).exp_()
+            weights = probs.to(query.dtype).view(pairs, group * count, end)
+            grad_value[:, :end] += bmm_fp32(weights.transpose(1, 2), grad_out)
+            grad_probs = bmm_fp32(grad_out, v[:, :end].transpose(1, 2)).view(pairs, group, count, end)
+            grad_scores = probs.mul_(grad_probs.sub_(delta[:, :, start:end, None]))
+            if ctx.scale != 1.0:
+                grad_scores.mul_(ctx.scale)
+            grad_scores = grad_scores.to(query.dtype).view(pairs, group * count, end)
+            grad_query[:, :, start:end] = torch.bmm(grad_scores, k[:, :end]).view(pairs, group, count, dim)
+            grad_key[:, :end] += bmm_fp32(grad_scores.transpose(1, 2), q_rows)
+        return (
+            grad_query.view(batch, heads, seq, dim),
+            grad_key.to(key.dtype).view(batch, kv_heads, seq, dim),
+            grad_value.to(value.dtype).view(batch, kv_heads, seq, dim),
+            None,
+        )
+
+
+def _recomputed_serves(
+    query: torch.Tensor, key: torch.Tensor, attention_mask: torch.Tensor | None, causal: bool
+) -> bool:
+    return (
+        attention_mask is None
+        and causal
+        and query.shape[-2] == key.shape[-2] > 1
+        and query.dtype != torch.float64  # no mem-efficient kernel
+    )
+
+
+def _recomputed_causal_attention(
+    query: torch.Tensor, key: torch.Tensor, value: torch.Tensor, scaling: float
+) -> torch.Tensor:
+    """Returns ``[B, S, H, D]``."""
+    query, key, value = to_autocast_dtype(query, key, value)
+    with torch.autocast(query.device.type, enabled=False):
+        return _RecomputedCausalAttention.apply(query, key, value, scaling)
+
+
 def _flex_widths(head_dim: int, v_head_dim: int) -> bool:
     return min(head_dim, v_head_dim) >= FLEX_MIN_HEAD_DIM and head_dim <= FLASH_MAX_HEAD_DIM
 
@@ -419,8 +521,8 @@ def flex_sliding_attention(
     is_causal: bool | None = None,
     **kwargs,
 ) -> tuple[torch.Tensor, None]:
-    """Mem-efficient-only causal global calls within the budget on matmul attention, masked causal calls on
-    FlexAttention, wide-head ones past the budget on mem-efficient attention per document, the rest on ``sdpa``."""
+    """Mem-efficient-only causal global calls within the budget on matmul attention and past it on a recomputed
+    backward (unmasked) or per document (packed), masked causal calls on FlexAttention, the rest on ``sdpa``."""
     boolean_mask = attention_mask is None or attention_mask.dtype == torch.bool
     eligible = (
         query.is_cuda
@@ -438,12 +540,12 @@ def flex_sliding_attention(
         and (query.shape[-1] > FLASH_MAX_HEAD_DIM or not torch.backends.cuda.flash_sdp_enabled())
     )
     scale = query.shape[-1] ** -0.5 if scaling is None else scaling
-    if (
-        mem_efficient_only
-        and query.shape[:-1].numel() * key.shape[-2] * _SAVED_BYTES_PER_SCORE <= MATMUL_GLOBAL_BUDGET_BYTES
-    ):
-        causal = module.is_causal if is_causal is None else is_causal
-        return _matmul_global_attention(query, key, value, attention_mask, scale, causal), None
+    causal = module.is_causal if is_causal is None else is_causal
+    if mem_efficient_only:
+        if query.shape[:-1].numel() * key.shape[-2] * _SAVED_BYTES_PER_SCORE <= MATMUL_GLOBAL_BUDGET_BYTES:
+            return _matmul_global_attention(query, key, value, attention_mask, scale, causal), None
+        if _recomputed_serves(query, key, attention_mask, causal):
+            return _recomputed_causal_attention(query, key, value, scale), None
     if eligible and _flex_serves(module, query, key, value, attention_mask, sliding_window, scaling):
         block_masks = row_block_masks(attention_mask)
         if block_masks is not None:

@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 """The flex-sliding attention (sliding layers on FlexAttention, global layers on matmul attention within a memory
-budget) attends exactly as the SDPA model does on packed rows longer than the window.
+budget, past it on mem-efficient attention) attends exactly as the SDPA model does on packed rows longer than the window.
 """
 
 import os
@@ -267,6 +267,56 @@ def test_global_logits_stay_fp32_at_gemma4_scale():
         )
     for name, got, floor in zip(("output", "query grad", "key grad", "value grad"), matmul, sdpa, strict=True):
         assert got <= 1.5 * floor, f"{name}: matmul error {got:.2e} against mem-efficient SDPA's {floor:.2e}"
+
+
+def test_unmasked_global_layers_past_the_budget_keep_the_sdpa_output():
+    """Past the budget an unmasked causal call keeps mem-efficient SDPA's forward, bit for bit, and recomputes its
+    backward over query chunks: each gradient must be as close to fp64 as mem-efficient SDPA's. Two rows, a length off
+    the chunk edge, several chunks, and both the unit and the default scale."""
+    patch_sdpa_for_wide_heads()
+    batch, seq, heads, kv_heads, dim = 2, 1000, 16, 2, 512
+    group = heads // kv_heads
+    for scaling in (1.0, None):
+        generator = torch.Generator(device="cuda").manual_seed(0)
+
+        def rms_normed(*shape):
+            x = torch.randn(*shape, device="cuda", generator=generator)
+            return (x * x.pow(2).mean(-1, keepdim=True).rsqrt()).bfloat16().requires_grad_()
+
+        q, k, v = (rms_normed(batch, n, seq, dim) for n in (heads, kv_heads, kv_heads))
+        grad = torch.randn(batch, seq, heads, dim, device="cuda", generator=generator).bfloat16()
+        q64, k64, v64 = (t.detach().double().requires_grad_() for t in (q, k, v))
+        scale = dim**-0.5 if scaling is None else scaling
+        causal = torch.ones(seq, seq, dtype=torch.bool, device="cuda").tril()
+        scores = (q64 @ k64.repeat_interleave(group, 1).transpose(-1, -2)) * scale
+        expected = torch.softmax(scores.masked_fill(~causal, float("-inf")), -1) @ v64.repeat_interleave(group, 1)
+        expected.transpose(1, 2).backward(grad.double())
+        module = causal_attention(heads, kv_heads, dim, scaling=scaling)
+
+        def attend(function):
+            out, _ = function(module, q, k, v, None, scaling=scaling)
+            out.backward(grad)
+            grads = [t.grad for t in (q, k, v)]
+            for t in (q, k, v):
+                t.grad = None
+            return out, grads
+
+        calls = []
+        recomputed_path = _counting(sdpa_flex_sliding._RecomputedCausalAttention.apply, calls)
+        with (
+            patch.object(sdpa_flex_sliding, "MATMUL_GLOBAL_BUDGET_BYTES", 0),
+            patch.object(sdpa_flex_sliding, "_RECOMPUTE_SCORE_BYTES", batch * heads * seq * 4 * 256),
+            patch.object(sdpa_flex_sliding._RecomputedCausalAttention, "apply", recomputed_path),
+        ):
+            out, grads = attend(sdpa_flex_sliding.flex_sliding_attention)
+        assert calls == [1], "the call must take the recomputed path"
+        sdpa_out, sdpa_grads = attend(sdpa_flex_sliding.ALL_ATTENTION_FUNCTIONS["sdpa"])
+        assert torch.equal(out, sdpa_out), f"scaling={scaling}: the forward must be SDPA's, bit for bit"
+        for name, got, floor, want in zip(
+            ("query grad", "key grad", "value grad"), grads, sdpa_grads, (q64.grad, k64.grad, v64.grad), strict=True
+        ):
+            err, sdpa_err = fro_rel_err(got, want), fro_rel_err(floor, want)
+            assert err <= 1.5 * sdpa_err, f"scaling={scaling} {name}: {err:.2e} against mem-efficient's {sdpa_err:.2e}"
 
 
 def test_global_matmul_saves_the_budgeted_bytes():
@@ -702,6 +752,11 @@ def run(ctx) -> dict:
     record_check(checks, "global_layers_leave_matmul_past_the_budget", test_global_layers_leave_matmul_past_the_budget)
     record_check(checks, "global_logits_stay_fp32_at_gemma4_scale", test_global_logits_stay_fp32_at_gemma4_scale)
     record_check(checks, "global_matmul_saves_the_budgeted_bytes", test_global_matmul_saves_the_budgeted_bytes)
+    record_check(
+        checks,
+        "unmasked_global_layers_past_the_budget_keep_the_sdpa_output",
+        test_unmasked_global_layers_past_the_budget_keep_the_sdpa_output,
+    )
     record_check(
         checks, "global_layers_without_a_mask_attend_as_sdpa", test_global_layers_without_a_mask_attend_as_sdpa
     )
