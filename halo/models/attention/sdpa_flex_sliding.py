@@ -566,7 +566,8 @@ def register_flex_sliding_attention() -> str:
         logger.info(
             f"Registered attention '{SDPA_FLEX_SLIDING}': masked causal layers (sliding windows, packed "
             "documents) on compiled block-sparse FlexAttention, mem-efficient-only global layers on matmul "
-            "attention or, on packed rows past its budget, per-document mem-efficient attention, the rest on SDPA."
+            "attention or, past its budget, per-document mem-efficient attention on packed rows and a recomputed "
+            "mem-efficient backward on unmasked ones, the rest on SDPA."
         )
     return SDPA_FLEX_SLIDING
 
