@@ -77,7 +77,8 @@ def test_the_taken_over_roles_are_declared_where_upstreams_variant_is_wrong():
     by_type = {spec.model_types[0]: spec for spec in DELEGATING_SPECS}
     assert by_type["gpt_oss"].upstream_off == ("rms_norm",)
     assert by_type["gpt_oss"].rms_norm == ("GptOssRMSNorm",) and by_type["gpt_oss"].rms_norm_casting_mode == "gemma"
-    assert by_type["gemma4_text"].upstream_off == ("geglu", "rms_norm")
+    assert by_type["gemma4_text"].upstream_off == ("geglu", "rms_norm", "rope")
+    assert by_type["gemma4_text"].single_tensor_rope
     assert by_type["gemma4_text"].rms_norm == ("Gemma4RMSNorm",)
     assert by_type["gemma4_text"].rms_norm_kernel == "native"
     assert by_type["gemma4_text"].glu_mlp == ("Gemma4TextMLP",)
@@ -116,7 +117,12 @@ def test_a_delegating_applier_offers_upstreams_knobs_with_the_toolkit_loss_conve
     # reads.
     assert parameters["cross_entropy"].default is True
     assert parameters["fused_linear_cross_entropy"].default is False
-    for name in set(upstream) - {"cross_entropy", "fused_linear_cross_entropy", "model"}:
+    if spec.single_tensor_rope:
+        assert parameters["rope"].default is True, "the toolkit's own rotary must be on by default"
+    toolkit_owned = {"cross_entropy", "fused_linear_cross_entropy", "model"}
+    if spec.single_tensor_rope:
+        toolkit_owned.add("rope")
+    for name in set(upstream) - toolkit_owned:
         assert parameters[name].default == upstream[name].default, f"{name} default drifted from upstream's"
 
 
@@ -395,3 +401,44 @@ def test_ep_keeps_the_shared_expert_glu_a_delegating_spec_names():
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))
+
+
+def test_gemma4_rotary_is_the_toolkit_kernel_with_upstreams_withheld():
+    """Upstream's Gemma 4 ``rope`` patches nothing, so the module's rotary stays eager unless the toolkit binds its
+    kernel; upstream must receive ``rope=False``. Subprocess: the patch rebinds a module global."""
+    script = """
+import torch
+import transformers.models.gemma4.modeling_gemma4 as modeling
+from liger_kernel.transformers.auto_model import MODEL_TYPE_TO_APPLY_LIGER_FN
+from transformers.models.auto.configuration_auto import CONFIG_MAPPING
+
+from halo.kernels.rotary import apply_rotate_half_rotary
+from halo.model_loading.liger import dispatch
+from halo.model_loading.liger.dispatch import apply_liger_kernel
+
+eager = modeling.apply_rotary_pos_emb
+seen = []
+upstream = MODEL_TYPE_TO_APPLY_LIGER_FN["gemma4_text"]
+
+def spy(**kwargs):
+    seen.append(kwargs.get("rope"))
+    return upstream(**kwargs)
+
+dispatch._TOOLKIT_LIGER_APPLIERS["gemma4_text"].upstream = spy
+applied = apply_liger_kernel(CONFIG_MAPPING["gemma4_text"]())
+failures = []
+if applied.get("rope") is not True:
+    failures.append(f"rope resolved off: {applied}")
+if seen != [False]:
+    failures.append(f"upstream received rope={seen}")
+if modeling.apply_rotary_pos_emb is not apply_rotate_half_rotary:
+    failures.append("modeling_gemma4.apply_rotary_pos_emb is not the toolkit kernel")
+generator = torch.Generator().manual_seed(0)
+x = torch.randn(2, 5, 3, 8, generator=generator, dtype=torch.bfloat16)
+cos, sin = (torch.randn(2, 5, 8, generator=generator, dtype=torch.bfloat16) for _ in range(2))
+if not torch.equal(apply_rotate_half_rotary(x, cos, sin, unsqueeze_dim=2), eager(x, cos, sin, unsqueeze_dim=2)):
+    failures.append("the CPU path differs from transformers' eager rotary")
+print("FAILURES:" + "|".join(failures))
+"""
+    failures = probe_findings(script, "FAILURES:")
+    assert not failures, "\n".join(failures)

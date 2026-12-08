@@ -8,7 +8,12 @@ from dataclasses import dataclass
 from typing import Literal, get_args
 
 # Upstream flags a delegating spec may withhold, each mapped to the spec field that must then be non-empty.
-_WITHHOLDABLE_UPSTREAM_ROLES = {"rms_norm": "rms_norm", "swiglu": "glu_mlp", "geglu": "glu_mlp"}
+_WITHHOLDABLE_UPSTREAM_ROLES = {
+    "rms_norm": "rms_norm",
+    "swiglu": "glu_mlp",
+    "geglu": "glu_mlp",
+    "rope": "single_tensor_rope",
+}
 
 _RMS_NORM_CASTING_MODES = ("llama", "gemma")
 
@@ -50,6 +55,9 @@ class LigerFamilySpec:
     # Whether Liger's generic rotary computes this family's `apply_rotary_pos_emb`. False for every
     # partial, interleaved, mrope, YARN or per-layer-type rotary.
     rope: bool = False
+    # The family's `apply_rotary_pos_emb(x, cos, sin, unsqueeze_dim)` is exactly `x * cos + rotate_half(x) * sin` on
+    # one tensor, which the toolkit's bitwise kernel serves under the `rope` flag (default on).
+    single_tensor_rope: bool = False
     # True mirrors Liger's own loss default (FLCE on, CE off), for a vocab whose logits plane binds memory.
     flce_default: bool = False
     # The class names that identify a `trust_remote_code` modeling module once transformers loads it,
@@ -96,6 +104,10 @@ class LigerFamilySpec:
                 f"LigerFamilySpec for {self.model_types} pairs the native RMSNorm with offset "
                 f"{self.rms_norm_offset}; the native kernel implements offset 0 only"
             )
+        if self.rope and self.single_tensor_rope:
+            raise ValueError(
+                f"LigerFamilySpec for {self.model_types} declares both Liger's rotary and the single-tensor one"
+            )
         if self.upstream_off and not self.delegates_to_upstream:
             raise ValueError(f"LigerFamilySpec for {self.model_types} withholds upstream flags but does not delegate")
         for flag in self.upstream_off:
@@ -107,7 +119,8 @@ class LigerFamilySpec:
                 )
         # A role upstream also claims is caught at patch time, on the class upstream replaced.
         if self.delegates_to_upstream and not (
-            self.modeling_module and (self.rms_norm or self.gated_rms_norm or self.glu_mlp or self.causal_lm)
+            self.modeling_module
+            and (self.rms_norm or self.gated_rms_norm or self.glu_mlp or self.causal_lm or self.single_tensor_rope)
         ):
             raise ValueError(
                 f"LigerFamilySpec for {self.model_types} delegates to upstream Liger but adds no role "
@@ -258,8 +271,9 @@ LIGER_FAMILY_SPECS: tuple[LigerFamilySpec, ...] = (
         upstream_off=("rms_norm",),
     ),
     # Gemma 4: the norms (fp32 normalize and weight multiply, some weightless) take torch's fused kernel.
-    # Upstream owns the rotary (off) and the head. `geglu` is taken over for `Gemma4TextMLP`, the dense
-    # MLP beside every layer's experts: upstream's swap never checks the activation.
+    # Upstream owns the head; its rotary is a no-op on Gemma 4's single-tensor signature, so the toolkit's kernel
+    # serves it. `geglu` is taken over for `Gemma4TextMLP`, the dense MLP beside every layer's experts: upstream's
+    # swap never checks the activation.
     LigerFamilySpec(
         model_types=("gemma4_text",),
         modeling_module="transformers.models.gemma4.modeling_gemma4",
@@ -267,8 +281,9 @@ LIGER_FAMILY_SPECS: tuple[LigerFamilySpec, ...] = (
         rms_norm_casting_mode="gemma",
         rms_norm_kernel="native",
         glu_mlp=("Gemma4TextMLP",),
+        single_tensor_rope=True,
         delegates_to_upstream=True,
-        upstream_off=("geglu", "rms_norm"),
+        upstream_off=("geglu", "rms_norm", "rope"),
     ),
     # Muse Glimmer. Upstream's applier swaps the `1 + w` sandwich norms, the rotary, the SwiGLU and the tower's
     # LayerNorm, and no GPU row has compared those swaps with the eager forward, so this spec, which replaces it,
