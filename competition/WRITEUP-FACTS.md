@@ -70,7 +70,7 @@ Mean of three minus W600, sets 7-9: seen +.094 [+.057,+.133], 250x400 +.236 [+.1
 | Base rescored twice more (Dec 4, sandbox made anew), seed 0 once more | all 600 rows equal each time by sha256 of [id, prompt, answer text, verdict] | commit 0710466e; log 1204T083200-dean |
 | Teammate cold rerun of run.command, fresh clone, one H100 80GB, halo:hopper-1.3.0, exit 0 | base 0.1467; seeds 0.6767 / 0.6483 / 0.6783 (mean 0.6678); held families 52 of 450 (ours 54); 39.4 min wall | commit ddf8340c; COORD 17:04Z Dec 7 (relayed from the teammate's issue, no log on our side) |
 | Same teammate, seed 0 only, earlier | .6767 (406/600) vs ours .675 (405/600), held .140 | COORD 22:37Z Dec 6 (relayed; not stated as verified) |
-| Teammate's note | same GPU type byte-identical across his runs; another type moves a few rows | COORD 17:04Z Dec 7 |
+| Teammate's note | same GPU type byte-identical across their runs; another type moves a few rows | COORD 17:04Z Dec 7 |
 
 ## vLLM path (not used for any reported number)
 
