@@ -48,7 +48,8 @@ def _rotary_fwd_kernel(
         trig = _broadcast_row_offset(row, size1, size2, cs0, cs1, cs2) + cols * cs3
         x = tl.load(x_ptr + row * HEAD_DIM + cols, mask=mask).to(tl.float32)
         x_partner = tl.load(x_ptr + row * HEAD_DIM + partner, mask=mask).to(tl.float32)
-        rotated = tl.where(first_half, -x_partner, x_partner)
+        # Triton's unary minus is ``0 - x``, which leaves +0 at +0; a multiply by -1 flips the sign bit as eager's neg.
+        rotated = x_partner * tl.where(first_half, -1.0, 1.0)
         cos = tl.load(cos_ptr + trig, mask=mask).to(tl.float32)
         sin = tl.load(sin_ptr + trig, mask=mask).to(tl.float32)
         # Eager rounds both products to the input dtype before the sum.
@@ -87,7 +88,7 @@ def _rotary_bwd_kernel(
         sin_partner = tl.load(sin_ptr + trig_row + partner * cs3, mask=mask).to(tl.float32)
         through_cos = (grad * cos).to(dtype).to(tl.float32)
         through_sin = (grad_partner * sin_partner).to(dtype).to(tl.float32)
-        through_sin = tl.where(first_half, through_sin, -through_sin)
+        through_sin = through_sin * tl.where(first_half, 1.0, -1.0)
         dx = (through_cos + through_sin).to(dtype).to(tl.float32)
         # Autograd also adds the other slice's zero padding, which turns a -0 sum into +0.
         dx = tl.where(dx == 0.0, 0.0, dx)

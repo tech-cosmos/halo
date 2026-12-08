@@ -53,6 +53,9 @@ def test_text_layout_is_bitwise(dtype: torch.dtype, head_dim: int, seq: int):
     generator = torch.Generator(device="cuda").manual_seed(head_dim + seq)
     x = torch.randn(2, seq, 3, head_dim, generator=generator, device="cuda", dtype=torch.float32).to(dtype) * 4
     x[..., ::9] = -0.0
+    # Pairs of -0 and its +0 partner, where a minus that computes ``0 - x`` loses the sign eager's neg keeps.
+    x[..., 1 : head_dim // 2 : 7] = -0.0
+    x[..., head_dim // 2 + 1 :: 7] = 0.0
     cos, sin = _trig((2, seq, head_dim), dtype, generator)
     _assert_bitwise(f"text[{dtype}-D{head_dim}-S{seq}]", x, cos, sin, unsqueeze_dim=2)
 
