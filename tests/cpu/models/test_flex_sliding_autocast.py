@@ -58,7 +58,11 @@ def test_inputs_keep_their_dtype_outside_autocast():
 
 @pytest.mark.parametrize(
     ("blackwell", "hopper", "options"),
-    [(True, False, "_SM100_SLIDING_KERNEL_OPTIONS"), (False, True, "_SM90_SLIDING_KERNEL_OPTIONS"), (False, False, None)],
+    [
+        (True, False, "_SM100_SLIDING_KERNEL_OPTIONS"),
+        (False, True, "_SM90_SLIDING_KERNEL_OPTIONS"),
+        (False, False, None),
+    ],
 )
 def test_cast_inputs_take_the_tuned_tiles(blackwell, hopper, options):
     """Tiles follow the inputs the kernel receives: cast inputs at head dim 256 take their architecture's tuned
