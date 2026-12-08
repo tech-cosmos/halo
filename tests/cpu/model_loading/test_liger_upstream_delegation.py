@@ -399,10 +399,6 @@ def test_ep_keeps_the_shared_expert_glu_a_delegating_spec_names():
     assert dispatch.liger_ep_disables_fused_glu(True, gpt_oss) is True
 
 
-if __name__ == "__main__":
-    raise SystemExit(pytest.main([__file__, "-v"]))
-
-
 def test_gemma4_rotary_is_the_toolkit_kernel_with_upstreams_withheld():
     """Upstream's Gemma 4 ``rope`` patches nothing, so the module's rotary stays eager unless the toolkit binds its
     kernel; upstream must receive ``rope=False``. Subprocess: the patch rebinds a module global."""
@@ -442,3 +438,8 @@ print("FAILURES:" + "|".join(failures))
 """
     failures = probe_findings(script, "FAILURES:")
     assert not failures, "\n".join(failures)
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-v"]))
+

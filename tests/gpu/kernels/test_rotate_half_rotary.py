@@ -71,7 +71,8 @@ def test_split_vision_parts_are_bitwise():
     generator = torch.Generator(device="cuda").manual_seed(2)
     x = torch.randn(1, 64, 2, 72, generator=generator, device="cuda").to(torch.bfloat16)
     cos, sin = _trig((1, 64, 72), torch.bfloat16, generator)
-    for part, (x_part, cos_part, sin_part) in enumerate(zip(x.split(36, -1), cos.split(36, -1), sin.split(36, -1))):
+    parts = zip(x.split(36, -1), cos.split(36, -1), sin.split(36, -1), strict=True)
+    for part, (x_part, cos_part, sin_part) in enumerate(parts):
         _assert_bitwise(f"vision_part{part}[bf16]", x_part, cos_part, sin_part, unsqueeze_dim=2)
 
 
