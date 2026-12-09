@@ -282,7 +282,9 @@ def main():
     one.add_argument("task", type=Path)
     one.add_argument("answer", type=Path)
     one.add_argument(
-        "--unsafe-no-sandbox", action="store_true", help="run without bubblewrap: network and host files stay reachable"
+        "--unsafe-no-sandbox",
+        action="store_true",
+        help="run without bubblewrap: network and host files stay reachable",
     )
     args = parser.parse_args()
     if args.command == "toolchain":
