@@ -30,7 +30,7 @@ from generator import (  # noqa: E402
     eval_set,
     reserved_keys,
 )
-from textgen import Chat, ChatGenerator  # noqa: E402
+from textgen import Chat, ChatGenerator, Completion  # noqa: E402
 
 MODEL = "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16"
 REVISION = "a9904d24bcc1d289a1950fa9d2b978c47cf903b9"
@@ -104,6 +104,15 @@ def score_row(item, completion, gold):
     }
 
 
+def saved_completions(items, path):
+    """The answers a scored-rows file holds for `items`, in their order; raises unless it holds exactly these items."""
+    rows = {row["id"]: row for row in map(json.loads, path.read_text().splitlines())}
+    if sorted(rows) != sorted(item["id"] for item in items):
+        raise ValueError(f"{path} scored other items than this set: rescore rows of the same set and size only")
+    saved = [rows[item["id"]] for item in items]
+    return [Completion(row["text"], row["finish"], row["tokens"]) for row in saved]
+
+
 def _rate(rows, predicate):
     return round(sum(map(predicate, rows)) / len(rows), 3) if rows else None
 
@@ -175,6 +184,7 @@ def main():
     parser.add_argument("--out", type=Path, required=True, help="JSON lines of scored answers")
     parser.add_argument("--gold-only", action="store_true", help="check the gold and stop, with no model")
     parser.add_argument("--against", type=Path, help="scored rows of another model on the same items: paired change")
+    parser.add_argument("--rescore", type=Path, help="scored rows of these items: check their answers again, no model")
     args = parser.parse_args()
 
     print("toolchain", json.dumps(verify_toolchain()), flush=True)  # noqa: T201
@@ -195,13 +205,17 @@ def main():
     revision = REVISION if args.model == MODEL else None
     template = CHAT_TEMPLATE if args.model == MODEL else None
     started = time.perf_counter()
-    generator = ChatGenerator(args.model, args.adapter, revision=revision, chat_template=template)
-    loaded = time.perf_counter()
-    chats = [Chat([{"role": "user", "content": prompt_text(item, example)}]) for item in items]
-    completions = [
-        c[0] for c in generator.generate(chats, max_new_tokens=args.max_new_tokens, batch_size=args.batch_size)
-    ]
-    generated = time.perf_counter()
+    if args.rescore:
+        completions = saved_completions(items, args.rescore)
+        loaded = generated = time.perf_counter()
+    else:
+        generator = ChatGenerator(args.model, args.adapter, revision=revision, chat_template=template)
+        loaded = time.perf_counter()
+        chats = [Chat([{"role": "user", "content": prompt_text(item, example)}]) for item in items]
+        completions = [
+            c[0] for c in generator.generate(chats, max_new_tokens=args.max_new_tokens, batch_size=args.batch_size)
+        ]
+        generated = time.perf_counter()
     with ThreadPoolExecutor(workers) as pool:
         rows = list(pool.map(score_row, items, completions, golds))
     scored = time.perf_counter()
@@ -209,17 +223,18 @@ def main():
     args.out.write_text("".join(json.dumps(row) + "\n" for row in rows))
     summary = summarize(rows)
     tokens = sum(row["tokens"] for row in rows)
-    summary["speed"] = {
-        "load_s": round(loaded - started, 1),
-        "generate_s_per_item": round((generated - loaded) / len(rows), 2),
-        "generate_tok_per_s": round(tokens / (generated - loaded), 1),
-        "check_cpu_s_per_item": round((scored - generated) / len(rows) * workers, 2),
-        "peak_gib": round(torch.cuda.max_memory_allocated() / 2**30, 1),
-    }
+    summary["speed"] = {"check_cpu_s_per_item": round((scored - generated) / len(rows) * workers, 2)}
+    if not args.rescore:
+        summary["speed"] |= {
+            "load_s": round(loaded - started, 1),
+            "generate_s_per_item": round((generated - loaded) / len(rows), 2),
+            "generate_tok_per_s": round(tokens / (generated - loaded), 1),
+            "peak_gib": round(torch.cuda.max_memory_allocated() / 2**30, 1),
+        }
     summary["run"] = {
         "model": f"{args.model}@{revision}", "adapter": args.adapter, "split": args.split, "set": args.set,
         "per_family": args.per_family, "held_out": list(HELD_OUT_FAMILIES), "max_new_tokens": args.max_new_tokens,
-        "example": example["id"],
+        "example": example["id"], "rescored": str(args.rescore) if args.rescore else None,
     }  # fmt: skip
     print("SUMMARY", json.dumps(summary), flush=True)  # noqa: T201
     if args.against:

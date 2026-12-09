@@ -3,6 +3,7 @@
 Runs in the Halo image (torch, gcc and binutils).
 """
 
+import json
 import sys
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from base import (  # noqa: E402
     gold_record,
     paired,
     prompt_text,
+    saved_completions,
     score_row,
     summarize,
     worked_example,
@@ -113,3 +115,16 @@ def test_paired_change_counts_each_item_once_and_refuses_other_items():
     assert 0 < change["seen"]["lo"] <= 0.5 <= change["seen"]["hi"] <= 1
     with pytest.raises(ValueError, match="different items"):
         paired(before, after[1:])
+
+
+def test_rescore_reads_saved_answers_in_item_order_and_refuses_another_set(tmp_path):
+    items = eval_set(3, 1, "dev")
+    rows = [
+        {"id": item["id"], "text": f"answer {item['id']}", "finish": "stop", "tokens": i}
+        for i, item in enumerate(items)
+    ]
+    path = tmp_path / "rows.jsonl"
+    path.write_text("".join(json.dumps(row) + "\n" for row in reversed(rows)))
+    assert saved_completions(items, path) == [Completion(row["text"], "stop", row["tokens"]) for row in rows]
+    with pytest.raises(ValueError, match="other items"):
+        saved_completions(items[1:], path)
