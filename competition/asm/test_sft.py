@@ -3,6 +3,8 @@
 Runs in the Halo image (torch, gcc and binutils).
 """
 
+import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -13,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from base import EXAMPLE_TRAIN_SEED, extract_assembly, gold_record, prompt_text, worked_example  # noqa: E402
 from checker import check, compile_reference  # noqa: E402
 from generator import reserved_keys, train_items  # noqa: E402
-from sft import train_rows  # noqa: E402
+from sft import hex_immediates, train_rows  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -45,3 +47,32 @@ def test_o1_rows_keep_the_prompt_and_answer_with_passing_o1_gold(example):
         answer = extract_assembly(row["messages"][1]["content"])
         assert answer == compile_reference(item, "-O1")[0]
         assert check(item, answer, gold_record(item)["expected"])["passed"], item["id"]
+
+
+def _text_section(assembly, tmp_path):
+    (tmp_path / "a.s").write_text(assembly)
+    subprocess.run(["gcc", "-c", "-x", "assembler", "a.s", "-o", "a.o"], cwd=tmp_path, check=True)
+    subprocess.run(["objcopy", "-O", "binary", "-j", ".text", "a.o", "a.bin"], cwd=tmp_path, check=True)
+    return (tmp_path / "a.bin").read_bytes()
+
+
+def test_hex_immediates_keep_the_machine_code_and_show_the_c_constants(tmp_path):
+    items = [item for item in train_items(0, 60) if item["family"] == "bits"]
+    shown = 0
+    for item in items:
+        gold = compile_reference(item, "-O1")[0]
+        written = hex_immediates(gold)
+        assert _text_section(written, tmp_path) == _text_section(gold, tmp_path), item["id"]
+        assert check(item, written, gold_record(item)["expected"])["passed"], item["id"]
+        assert not any(f"${n}" in written for n in range(10, 100)), item["id"]  # no decimal immediate left
+        shown += any(f"${c}" in written for c in re.findall(r"0x[0-9a-f]+", item["source"]))
+    assert shown  # some C constant now appears verbatim in an answer
+
+
+def test_hex_bits_rewrites_bits_answers_only(example):
+    plain, hexed = train_rows(0, 21, example, opt="-O1"), train_rows(0, 21, example, opt="-O1", hex_bits=True)
+    items = train_items(0, 21, reserved_keys() | {example["key"], example["stdin_key"]})
+    for item, a, b in zip(items, plain, hexed, strict=True):
+        answer = a["messages"][1]["content"]
+        assert b["messages"][1]["content"] == (hex_immediates(answer) if item["family"] == "bits" else answer)
+    assert any(a != b for a, b in zip(plain, hexed, strict=True))

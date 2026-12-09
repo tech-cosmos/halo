@@ -23,7 +23,7 @@ case $VARIANT in
     V3) STEPS=600 READ_STEP=600 LR_SCALE=0.5 REPLAY=0 ;;   # half the learning rate
     V4) STEPS=750 READ_STEP=750 LR_SCALE=0.5 REPLAY=2400 ;;  # V2 and V3 together
     V2H) STEPS=750 READ_STEP=750 LR_SCALE=1 REPLAY=2400 DRAW=--hold-templates ;;  # V2, a fifth of templates held out
-    V2O1) STEPS=750 READ_STEP=750 LR_SCALE=1 REPLAY=2400 DRAW="--gold-opt O1" ;;  # V2, gold at gcc -O1 (post hoc)
+    V2O1) STEPS=750 READ_STEP=750 LR_SCALE=1 REPLAY=2400 DRAW="--gold-opt O1 --hex-bits" ;;  # V2, gold at -O1, bits hex (post hoc)
     *) echo "$USAGE" >&2; exit 2 ;;
 esac
 : "${OUT_DIR:?set OUT_DIR to a large writable directory}" "${HF_HOME:?set HF_HOME to the model cache directory}"
