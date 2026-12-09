@@ -80,6 +80,12 @@ def test_train_shares_no_reference_or_stdin_with_dev_and_final_sets():
         assert reserved.isdisjoint((item["key"], item["stdin_key"])), item["id"]
 
 
+def test_train_items_repeat_no_reference():
+    items = train_items(0, 400)
+    assert len({item["key"] for item in items}) == len(items)
+    assert items[-1]["seed"] > len(items) - 1  # repeats were drawn and skipped
+
+
 def test_key_ignores_whitespace_only():
     assert item_key("long target(long a)\n{\n    return a;\n}\n") == item_key("long target(long a) { return a; }")
     assert item_key("long target(long a) { return a; }") != item_key("long target(long a) { return -a; }")

@@ -841,11 +841,15 @@ def reserved_keys(per_family=SET_PER_FAMILY):
 
 
 def train_items(seed, count, exclude_keys=frozenset()):
-    """Return `count` train items for training seed `seed`, skipping any whose reference or stdin key is excluded."""
-    items, index = [], seed * EVAL_SEED_STRIDE
+    """Return `count` distinct train items for training seed `seed`.
+
+    An item is skipped when its reference or stdin key is excluded or its reference repeats an earlier item's.
+    """
+    items, seen, index = [], set(exclude_keys), seed * EVAL_SEED_STRIDE
     while len(items) < count:
         item = build_item("train", index)
         index += 1
-        if exclude_keys.isdisjoint((item["key"], item["stdin_key"])):
+        if seen.isdisjoint((item["key"], item["stdin_key"])):
+            seen.add(item["key"])
             items.append(item)
     return items
