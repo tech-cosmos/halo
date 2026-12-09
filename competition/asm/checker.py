@@ -15,6 +15,7 @@ import resource
 import secrets
 import shutil
 import signal
+import struct
 import subprocess
 import sys
 import tempfile
@@ -42,6 +43,9 @@ GOLD_FLAGS = (
     "-fno-tree-loop-distribute-patterns",
 )
 _SAVED = ("rbx", "rbp", "r12", "r13", "r14", "r15")
+_AUDIT_ARCH_X86_64 = 0xC000003E
+_X32_SYSCALL_BIT = 0x40000000
+_PROCESS_SYSCALLS = (56, 57, 58, 435)  # clone, fork, vfork, clone3 on x86-64
 
 
 class TaskError(ValueError):
@@ -61,11 +65,27 @@ def _limit(cpu_seconds, memory_bytes, file_bytes):
 _TOOL_LIMITS = _limit(TOOL_TIMEOUT, 4 << 30, 64 << 20)
 
 
-def _run(cmd, *, stdin=b"", timeout=TOOL_TIMEOUT, limits=None, env=None, cwd=None):
+def _no_fork_filter():
+    """Return a seccomp BPF program that fails every process-creating syscall with EPERM and kills a foreign arch.
+
+    RLIMIT_NPROC cannot bound the answer: the kernel exempts uid 0, which the checker and bwrap's mapping keep.
+    """
+    load, jeq, jge, ret = 0x20, 0x15, 0x35, 0x06  # BPF_LD|W|ABS, BPF_JMP|JEQ|K, BPF_JMP|JGE|K, BPF_RET|K
+    tests = [(jge, _X32_SYSCALL_BIT), *((jeq, nr) for nr in _PROCESS_SYSCALLS)]
+    program = [(load, 0, 0, 4), (jeq, 1, 0, _AUDIT_ARCH_X86_64), (ret, 0, 0, 0x80000000), (load, 0, 0, 0)]
+    program += [(op, len(tests) - i, 0, k) for i, (op, k) in enumerate(tests)]
+    program += [(ret, 0, 0, 0x7FFF0000), (ret, 0, 0, 0x00050000 | 1)]  # allow; errno EPERM
+    return b"".join(struct.pack("<HBBI", *insn) for insn in program)
+
+
+_NO_FORK_FILTER = _no_fork_filter()
+
+
+def _run(cmd, *, stdin=b"", timeout=TOOL_TIMEOUT, limits=None, env=None, cwd=None, pass_fds=()):
     """Run in a new session under rlimits; kill the whole group on timeout. Returns (code, stdout, stderr)."""
     proc = subprocess.Popen(
         cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        preexec_fn=limits or _TOOL_LIMITS, start_new_session=True, env=env, cwd=cwd,
+        preexec_fn=limits or _TOOL_LIMITS, start_new_session=True, env=env, cwd=cwd, pass_fds=pass_fds,
     )  # fmt: skip
     try:
         out, err = proc.communicate(stdin, timeout=timeout)
@@ -99,12 +119,19 @@ def _bwrap(isolate):
 
 
 def _run_sandboxed(binary, stdin, isolate):
-    """Run a static binary with no network, no filesystem but itself, no environment, CPU and memory caps."""
+    """Run a static binary with no network, no filesystem but itself, no environment, no forks, CPU and memory caps."""
     prefix = _bwrap(isolate)
-    cmd = [*prefix, "--ro-bind", str(binary), "/answer", "/answer"] if prefix else [str(binary)]
-    return _run(
-        cmd, stdin=stdin, timeout=RUN_TIMEOUT, limits=_limit(RUN_TIMEOUT, 512 << 20, 0), env={}, cwd=binary.parent
-    )
+    if not prefix:
+        return _run([str(binary)], stdin=stdin, timeout=RUN_TIMEOUT, limits=_limit(RUN_TIMEOUT, 512 << 20, 0), env={})
+    seccomp = os.memfd_create("no-fork")
+    try:
+        os.write(seccomp, _NO_FORK_FILTER)
+        os.lseek(seccomp, 0, os.SEEK_SET)
+        cmd = [*prefix, "--seccomp", str(seccomp), "--ro-bind", str(binary), "/answer", "/answer"]
+        return _run(cmd, stdin=stdin, timeout=RUN_TIMEOUT, limits=_limit(RUN_TIMEOUT, 512 << 20, 0), env={},
+                    pass_fds=(seccomp,))  # fmt: skip
+    finally:
+        os.close(seccomp)
 
 
 def _assemble_sandboxed(source, isolate):
@@ -156,6 +183,14 @@ def _instructions(obj):
     return [line.split()[0] for line in lines if line.split() and not PADDING.search(line)]
 
 
+def _code_bytes(obj):
+    """Return the total size of an object's executable sections: the size metric, which data in code cannot shrink."""
+    _, out, _ = _run(["objdump", "-h", str(obj)])
+    lines = out.decode().splitlines()
+    sizes = (re.match(r"^\s*\d+\s+\S+\s+([0-9a-f]+)\s", line) for line in lines)
+    return sum(int(m.group(1), 16) for m, flags in zip(sizes, [*lines[1:], ""], strict=True) if m and "CODE" in flags)
+
+
 def _symbols(obj):
     """Return (undefined, defined globals) of an object."""
     _, out, _ = _run(["nm", "--format=posix", str(obj)])
@@ -189,8 +224,8 @@ def _abi_wrapper(function, target):
     )
 
 
-def _verdict(passed, stage, reason, instructions=None):
-    return {"passed": passed, "stage": stage, "reason": reason, "instructions": instructions}
+def _verdict(passed, stage, reason, size=(None, None)):
+    return {"passed": passed, "stage": stage, "reason": reason, "instructions": size[0], "code_bytes": size[1]}
 
 
 def check(task, answer, expected=None, isolate=True):
@@ -198,7 +233,8 @@ def check(task, answer, expected=None, isolate=True):
 
     `stage` names where it stopped: screen, assemble, link, run, abi, compare or ok. `expected`
     is `expected_output(task)`, passed in to reuse it across answers. `instructions` counts the answer's
-    executed-section instructions, alignment padding left out. Raises RuntimeError when bubblewrap cannot
+    executable-section instructions, alignment padding left out; `code_bytes` is those sections' size, the
+    metric to reward, since data placed in code or code hidden in immediates lowers only the count. Raises RuntimeError when bubblewrap cannot
     isolate the assembler and the run, unless `isolate` is False.
     """
     if expected is None:
@@ -218,33 +254,34 @@ def check(task, answer, expected=None, isolate=True):
         _write_sources(task, root)
         obj = root / "asm" / "answer.o"
         mnemonics = _instructions(obj)
+        size = (len(mnemonics), _code_bytes(obj))
         undefined, defined = _symbols(obj)
         if undefined:
-            return _verdict(False, "screen", f"calls outside the answer: {sorted(undefined)}", len(mnemonics))
+            return _verdict(False, "screen", f"calls outside the answer: {sorted(undefined)}", size)
         if defined != {function}:
             return _verdict(
-                False, "screen", f"global symbols {sorted(defined)}, expected [{function!r}]", len(mnemonics)
+                False, "screen", f"global symbols {sorted(defined)}, expected [{function!r}]", size
             )
         if forbidden := FORBIDDEN_MNEMONICS.intersection(mnemonics):
-            return _verdict(False, "screen", f"forbidden instructions {sorted(forbidden)}", len(mnemonics))
+            return _verdict(False, "screen", f"forbidden instructions {sorted(forbidden)}", size)
         target = f"halo_answer_{secrets.token_hex(4)}"
         code, _, err = _run(["objcopy", f"--redefine-sym={function}={target}", str(obj)])
         if code != 0:
-            return _verdict(False, "link", err.decode(errors="replace"), len(mnemonics))
+            return _verdict(False, "link", err.decode(errors="replace"), size)
         (root / "wrapper.s").write_text(_abi_wrapper(function, target))
         ok, err = _link(root, root / "answer", root / "wrapper.s", obj)
         if not ok:
-            return _verdict(False, "link", err.strip()[-2000:], len(mnemonics))
+            return _verdict(False, "link", err.strip()[-2000:], size)
         code, out, err = _run_sandboxed(root / "answer", task["stdin"].encode(), isolate)
     if code is None:
-        return _verdict(False, "run", f"timeout after {RUN_TIMEOUT} s", len(mnemonics))
+        return _verdict(False, "run", f"timeout after {RUN_TIMEOUT} s", size)
     if code == ABI_EXIT:
-        return _verdict(False, "abi", "callee-saved register or stack pointer not restored", len(mnemonics))
+        return _verdict(False, "abi", "callee-saved register or stack pointer not restored", size)
     if code != 0:
-        return _verdict(False, "run", f"exit status {code}", len(mnemonics))
+        return _verdict(False, "run", f"exit status {code}", size)
     if out != expected:
-        return _verdict(False, "compare", _first_difference(out, expected), len(mnemonics))
-    return _verdict(True, "ok", "", len(mnemonics))
+        return _verdict(False, "compare", _first_difference(out, expected), size)
+    return _verdict(True, "ok", "", size)
 
 
 def _first_difference(out, expected):
