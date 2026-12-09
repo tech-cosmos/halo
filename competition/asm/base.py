@@ -207,7 +207,10 @@ def main():
     print(f"gold: {len(items)} items pass at gcc -O2 in {time.perf_counter() - started:.1f} s", flush=True)  # noqa: T201
     examples = worked_examples(args.shots)
     for example in examples:
-        print(f"--- worked example {example['id']} ({example['family']}), in every prompt:\n{example['gold']}", flush=True)  # noqa: T201
+        print(  # noqa: T201
+            f"--- worked example {example['id']} ({example['family']}), in every prompt:\n{example['gold']}",
+            flush=True,
+        )
     for item, gold in list(zip(items, golds, strict=True))[: args.examples]:
         print(f"--- gold {item['id']} ({item['family']}, {gold['o2']} instructions at -O2, {gold['o0']} at -O0)")  # noqa: T201
         print(item["prompt"], "\n", gold["gold"], sep="", flush=True)  # noqa: T201
