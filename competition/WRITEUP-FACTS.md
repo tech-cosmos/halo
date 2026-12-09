@@ -16,7 +16,7 @@ side, every check the kit runs; a ratio "outside noise" is the kit's own judgmen
 | Measured head | `51d94d6bb33107c90492ec447d29b05b81c188e4`, tree `ec70b7f564e5f54a3bd9453c722630134ad43e38` |
 | Branch | `alt/opt-gemma-steptime` = base + 13 step-time commits; this file sits on top and changes no code |
 | Diff vs base | 26 files, +952/-74. No file of the tokenization entry (E1: `halo/data/**` and its tests) |
-| Hardware | Blackwell numbers: Modal 2x NVIDIA B200 (183 GB), image `halo:blackwell-1.3.0`. Hopper: HF Jobs 2x H200 |
+| Hardware | Filed result: 2x NVIDIA H200 NVL (139.8 GiB each), JARVIS Slurm job 1321848, image `halo:hopper-1.3.0` under Apptainer. Blackwell numbers: Modal 2x NVIDIA B200 (183 GB), image `halo:blackwell-1.3.0`. Other Hopper numbers: HF Jobs 2x H200 |
 
 ## What changed and why it is faster
 
@@ -110,6 +110,26 @@ Other rows, items 1-3 (d820fc2b) vs 85b2d556, 2x H200 or 1x H200, in-job x3, all
 | FSDP tiny parameters out of `fully_shard` (tok) | about 2% projected | Sensitive, whole-matrix change for a small gain |
 | Fused rms_norm; q_norm+RoPE fusion (tok s190) | a standalone rms_norm is no faster than aten | No gain |
 
+## Filed result
+
+`compare.py run gemma4-26b-a4b-sft-ep2 --base 85b2d556` on head 51d94d6b (not modified, kit not modified), 2x NVIDIA
+H200 NVL, JARVIS job 1321848 (`steptime/fullrow-hf` df0edc68 `jarvis_fullrow.sh`), 3 interleaved repeats a side,
+wall 4,166 s. Block printed, 7/7 checks on every repeat. Dean s387 reran `compare.py report` with the kit of
+85b2d556 on the uploaded results and got the same block. Results: HF dataset `tech-cosmos-halo/halo-steptime-runs`,
+`fullrow/fullrow-jarvis-h200-51d94d6bb331-1209T0421Z/` (private).
+
+| Point | Base tok/s/GPU | Head tok/s/GPU | Speedup |
+|---|---|---|---|
+| 1k x1 | 2,883.3 | 3,108.9 | 1.078 |
+| 1k x5 (max) | 6,743.9 | 7,188.3 | 1.066 |
+| 2k x1 | 5,130.5 | 5,681.9 | 1.107 |
+| 2k x2 (max) | 7,056.8 | 7,822.7 | 1.109 |
+| 4k x1 (= max) | 6,819.4 | 7,488.2 | 1.098 |
+| 8k, 16k, 32k | does not fit on base and head | | |
+
+Gain 1.0915 (+9.15%), geometric mean over the 5 points both sides fit, all 5 outside noise. Peak memory equal within
+0.1 GiB. Step-1 gradient norm equal to the base's at 2k and 4k; at 1k inside the base's own range.
+
 ## Disclosures
 
 - Item 5 is not bit-identical in the backward. Its forward is SDPA's own kernel; gradients are closer to fp64 than
@@ -117,8 +137,10 @@ Other rows, items 1-3 (d820fc2b) vs 85b2d556, 2x H200 or 1x H200, in-job x3, all
 - Items 2 and 6 act on Hopper only. On B200/B300 the base already does both, so they change nothing there.
 - 16k and 32k do not fit 2x B200 on either side (the row's own note: 225 GiB at 16k on B300). On 2x B200 they come
   out as "does not fit on the base and head" under "Not measured".
-- The full-row result block is not measured yet (runner below). Max batch on B200 is resolved by the kit on the base:
-  1k 8, 2k 4, 4k 2, 8k 1 so far.
+- The filed block is from 2x H200 NVL. There the base fits no batch at 8k, 16k or 32k, so those six points are "does
+  not fit on the base and head" and item 5 never runs in the filed measurement (it engages at 8k x1, 4k x2 and up).
+  The filed gain comes from items 1-4 and 6; items 2 and 6 are Hopper-only.
+- Max batch resolved by the kit on the base: H200 NVL 1k 5, 2k 2, 4k 1; B200 1k 8, 2k 4, 4k 2, 8k 1.
 - Sensitive paths (`.github/sensitive-paths`): `halo/trainers/distributed_trainer.py`,
   `halo/trainers/parallelism/grad_clipping.py`, `halo/trainers/parallelism/grad_sync.py`. The user approved them for
   this branch (Pope 18:15Z Dec 8). Also under `halo/models/**`, not listed there: `sdpa_flex_sliding.py`.
@@ -140,7 +162,7 @@ On Modal 2x B200: `competition/steptime-fullrow/modal_fullrow.py` and its RUNBOO
 ## Outline for SUBMISSION.md
 
 1. What it is: six changes to Halo's SFT step on Gemma 4 26B-A4B with EP2
-2. Result: the kit's result block from the full-row run (not yet measured)
+2. Result: the kit's result block from the full-row run (section "Filed result")
 3. The changes, one paragraph each (the table above)
 4. Bit-identity: five identical, item 5's gradients
 5. Where it applies: GPU generation, model family, parallelism mode (items 1 and 3 for other EP rows)
