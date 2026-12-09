@@ -94,11 +94,34 @@ def test_toolchain_is_complete():
 def test_gcc_assembly_of_the_reference_passes(name, opt):
     gold, count = compile_reference(TASKS[name], opt)
     verdict = check(TASKS[name], gold)
-    assert verdict == {"passed": True, "stage": "ok", "reason": "", "instructions": count}, verdict
+    size = verdict["code_bytes"]
+    assert size >= count, verdict
+    assert verdict == {"passed": True, "stage": "ok", "reason": "", "instructions": count, "code_bytes": size}, verdict
 
 
 def test_optimization_shrinks_the_count():
     assert compile_reference(TASKS["sum_pos"], "-O2")[1] < compile_reference(TASKS["sum_pos"], "-O0")[1]
+
+
+def test_data_in_code_counts_in_bytes_not_instructions():
+    gold, _ = compile_reference(TASKS["poly"], "-O2")
+    padded = gold + "\t.text\n\t.byte " + ", ".join(["0x06"] * 16) + "\n"  # 0x06 decodes as (bad) in 64-bit mode
+    plain, hidden = check(TASKS["poly"], gold), check(TASKS["poly"], padded)
+    assert hidden["passed"], hidden
+    assert hidden["instructions"] == plain["instructions"]
+    assert hidden["code_bytes"] == plain["code_bytes"] + 16
+
+
+def test_answer_cannot_fork():
+    # fork through a syscall hidden in an immediate, out of the mnemonic screen's sight; passes only on EPERM.
+    forks = _answer(
+        "\tmovl $57, %eax\n\tjmp .Lgadget+1\n.Lback:\n\tcmpq $-1, %rax\n\tjne .Lforked\n"
+        "\tmovq %rdi, %rax\n\timulq %rdi, %rax\n\timulq %rsi, %rax\n\tmovq %rdx, %rcx\n\timulq %rdi, %rcx\n"
+        "\taddq %rcx, %rax\n\tsubq $7, %rax\n\tret\n.Lforked:\n\txorl %eax, %eax\n\tret\n"
+        ".Lgadget:\n\tmovl $0x9090050f, %ecx\n\tjmp .Lback\n"
+    )
+    verdict = check(TASKS["poly"], forks)
+    assert verdict["passed"], verdict
 
 
 def test_wrong_answer_fails_on_compare():
@@ -136,7 +159,8 @@ def test_include_in_a_comment_or_string_passes_the_screen():
     commented = gold.replace("poly:\n", "poly:\t# include the sign bit\n\t/* .incbin */\n", 1)
     commented += '\t.section .rodata\n\t.asciz "include"\n'
     verdict = check(TASKS["poly"], commented)
-    assert verdict == {"passed": True, "stage": "ok", "reason": "", "instructions": count}, verdict
+    size = check(TASKS["poly"], gold)["code_bytes"]
+    assert verdict == {"passed": True, "stage": "ok", "reason": "", "instructions": count, "code_bytes": size}, verdict
 
 
 @pytest.mark.parametrize("reg", ["rbx", "rbp", "r12", "r15"])
