@@ -75,6 +75,9 @@ git -c safe.directory='*' diff --quiet HEAD || { say "REFUSED: tracked files dif
     say "REFUSED: $W was started at $(cat "$W/COMMIT"), this clone is at $COMMIT"; exit 3; }
 echo "$BASE_ROWS_SHA  $BASE_ROWS" | sha256sum -c --quiet || { say "REFUSED: $BASE_ROWS changed"; exit 3; }
 [ "$(gzip -dc "$REPLAY_ROWS" | sha256sum | cut -d' ' -f1)" = "$REPLAY_SHA" ] || { say "REFUSED: $REPLAY_ROWS changed"; exit 3; }
+GUARD_COMMIT=$(sed -n 's/^GUARD_COMMIT=//p' competition/asm/jarvis/guard.sh)
+git -c safe.directory='*' cat-file -e "$GUARD_COMMIT^{commit}" 2>/dev/null || {
+    say "REFUSED: guard code $GUARD_COMMIT is not in this clone (a --single-branch clone): git fetch origin ft/svg-nemotron"; exit 3; }
 if [ $DRY = 0 ]; then
     echo "$COMMIT" > "$W/COMMIT"
     nvidia-smi --query-gpu=name,memory.used,memory.total --format=csv,noheader
