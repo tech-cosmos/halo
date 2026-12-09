@@ -16,7 +16,7 @@ side, every check the kit runs; a ratio "outside noise" is the kit's own judgmen
 | Measured head | `51d94d6bb33107c90492ec447d29b05b81c188e4`, tree `ec70b7f564e5f54a3bd9453c722630134ad43e38` |
 | Branch | `alt/opt-gemma-steptime` = base + 13 step-time commits; this file sits on top and changes no code |
 | Diff vs base | 26 files, +952/-74. No file of the tokenization entry (E1: `halo/data/**` and its tests) |
-| Hardware | Filed result: 2x NVIDIA H200 NVL (139.8 GiB each), JARVIS Slurm job 1321848, image `halo:hopper-1.3.0` under Apptainer. Blackwell numbers: Modal 2x NVIDIA B200 (183 GB), image `halo:blackwell-1.3.0`. Other Hopper numbers: HF Jobs 2x H200 |
+| Hardware | Filed result: Modal 2x NVIDIA B200 (183 GB), image `halo:blackwell-1.3.0` (user decision, Pope 17:50Z Dec 9). Second-hardware result, not filed: 2x NVIDIA H200 NVL (139.8 GiB each), JARVIS Slurm job 1321848, image `halo:hopper-1.3.0` under Apptainer. Other Hopper numbers: HF Jobs 2x H200 |
 
 ## What changed and why it is faster
 
@@ -112,6 +112,30 @@ Other rows, items 1-3 (d820fc2b) vs 85b2d556, 2x H200 or 1x H200, in-job x3, all
 
 ## Filed result
 
+`compare.py run gemma4-26b-a4b-sft-ep2 --base 85b2d556` on Modal 2x NVIDIA B200 (branch
+`steptime/fullrow-result` 41cfed2d, `fullrow-51d94d6bb331-1208T2337Z.tar.gz` and 3 run logs). The measured head is
+5d48fb3a, the Modal runner's local commit of tree ec70b7f5 (= 51d94d6b's tree) on 85b2d556; `modified` false, kit
+not modified. 3 interleaved repeats a side, seed 42, 25 steps; 76 launches took 4,432 s (about 58 s each, so
+`run.minutes` 1), wall 4,930 s. Dean s418 rebuilt 5d48fb3a from the tree with `git commit-tree` and reran
+`compare.py report` with the kit of 85b2d556 on the files: output byte-identical to the run's report, 7/7 checks on
+every repeat.
+
+| Point | Base tok/s/GPU | Head tok/s/GPU | Speedup |
+|---|---|---|---|
+| 1k x1 | 4,441.1 | 4,743.4 | 1.068 |
+| 1k x8 (max) | 13,789.4 | 14,922.9 | 1.082 |
+| 2k x1 | 8,195.8 | 8,852.4 | 1.080 |
+| 2k x4 (max) | 15,340.1 | 16,659.9 | 1.086 |
+| 4k x1 | 11,613.0 | 12,588.4 | 1.084 |
+| 4k x2 (max) | 12,253.8 | 16,388.9 | 1.337 |
+| 8k x1 (= max) | 9,869.0 | 15,254.1 | 1.546 |
+| 16k, 32k | does not fit on base and head | | |
+
+Gain 1.172 (+17.2%), geometric mean over the 7 points both sides fit, all 7 outside noise. Result block: baseline
+10,112.3, value 11,852.1 tok/s/GPU. Peak memory equal at 1k and 2k; 1.1 GiB lower on the head at 4k x2 and 8k x1.
+
+## Second-hardware result: 2x H200 NVL (not filed)
+
 `compare.py run gemma4-26b-a4b-sft-ep2 --base 85b2d556` on head 51d94d6b (not modified, kit not modified), 2x NVIDIA
 H200 NVL, JARVIS job 1321848 (`steptime/fullrow-hf` df0edc68 `jarvis_fullrow.sh`), 3 interleaved repeats a side,
 wall 4,166 s. Block printed, 7/7 checks on every repeat. Dean s387 reran `compare.py report` with the kit of
@@ -137,9 +161,10 @@ Gain 1.0915 (+9.15%), geometric mean over the 5 points both sides fit, all 5 out
 - Items 2 and 6 act on Hopper only. On B200/B300 the base already does both, so they change nothing there.
 - 16k and 32k do not fit 2x B200 on either side (the row's own note: 225 GiB at 16k on B300). On 2x B200 they come
   out as "does not fit on the base and head" under "Not measured".
-- The filed block is from 2x H200 NVL. There the base fits no batch at 8k, 16k or 32k, so those six points are "does
-  not fit on the base and head" and item 5 never runs in the filed measurement (it engages at 8k x1, 4k x2 and up).
-  The filed gain comes from items 1-4 and 6; items 2 and 6 are Hopper-only.
+- The filed block is from 2x B200, where items 2 and 6 change nothing, so the filed gain comes from items 1, 3, 4
+  and 5. Item 5 fires at 4k x2 and 8k x1 only, the two points at 1.337 and 1.546.
+- On the 2x H200 NVL result the base fits no batch at 8k, 16k or 32k, so item 5 never runs there; that gain
+  comes from items 1-4 and 6.
 - Max batch resolved by the kit on the base: H200 NVL 1k 5, 2k 2, 4k 1; B200 1k 8, 2k 4, 4k 2, 8k 1.
 - Sensitive paths (`.github/sensitive-paths`): `halo/trainers/distributed_trainer.py`,
   `halo/trainers/parallelism/grad_clipping.py`, `halo/trainers/parallelism/grad_sync.py`. The user approved them for
@@ -162,7 +187,7 @@ On Modal 2x B200: `competition/steptime-fullrow/modal_fullrow.py` and its RUNBOO
 ## Outline for SUBMISSION.md
 
 1. What it is: six changes to Halo's SFT step on Gemma 4 26B-A4B with EP2
-2. Result: the kit's result block from the full-row run (section "Filed result")
+2. Result: the kit's result block from the 2x B200 full-row run (section "Filed result"); the 2x H200 NVL run as a second-hardware result
 3. The changes, one paragraph each (the table above)
 4. Bit-identity: five identical, item 5's gradients
 5. Where it applies: GPU generation, model family, parallelism mode (items 1 and 3 for other EP rows)
