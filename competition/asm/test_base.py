@@ -1,0 +1,83 @@
+"""Base-scoring tests: answer extraction, the summary's arithmetic, and gold and wrong answers through the checker.
+
+Runs in the Halo image (torch, gcc and binutils).
+"""
+
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).parent))
+
+from base import extract_assembly, gold_record, score_row, summarize  # noqa: E402
+from generator import FAMILIES, eval_set  # noqa: E402
+from textgen import Completion  # noqa: E402
+
+
+@pytest.mark.parametrize(
+    ("text", "block"),
+    [
+        ("Here:\n```asm\nret\n```\nand ```c\nx\n```", "ret\n"),
+        ("```\n\tret\n```", "\tret\n"),
+        ("```x86asm\nmovl $1, %eax\nret\n```", "movl $1, %eax\nret\n"),
+        ("no fence at all", None),
+        ("```asm\nret\n", None),
+    ],
+)
+def test_extract_assembly_takes_the_first_closed_block(text, block):
+    assert extract_assembly(text) == block
+
+
+def _row(family, held_out, passed, stage, instructions=None, o0=40, o2=10, finish="stop", tokens=100):
+    return {
+        "family": family, "held_out": held_out, "passed": passed, "stage": stage, "instructions": instructions,
+        "gcc_o0": o0, "gcc_o2": o2, "finish": finish, "tokens": tokens,
+    }  # fmt: skip
+
+
+def test_summary_counts_pass_per_group_and_sizes_of_passing_answers_only():
+    rows = [
+        _row("arith", False, True, "ok", instructions=20),
+        _row("arith", False, False, "assemble"),
+        _row("loop", False, True, "ok", instructions=30, o2=10),
+        _row("string", True, False, "format", finish="length", tokens=1024),
+        _row("string", True, False, "compare", instructions=5),
+    ]
+    summary = summarize(rows)
+    assert summary["pass"]["all"] == 0.4
+    assert summary["pass"]["seen"] == round(2 / 3, 3)
+    assert summary["pass"]["held"] == 0.0
+    assert summary["pass"]["arith"] == 0.5
+    assert summary["pass"]["struct"] is None
+    assert summary["assemble_error_rate"] == 0.2
+    assert summary["no_block_rate"] == 0.2
+    assert summary["length_cut_rate"] == 0.2
+    assert summary["passing_size_vs_o2"] == 2.5
+    assert summary["passing_size_vs_o0"] == 0.625
+
+
+@pytest.fixture(scope="module")
+def items_and_golds():
+    items = eval_set(3, 1, "dev")
+    return items, [gold_record(item) for item in items]
+
+
+def test_gcc_gold_passes_for_every_family(items_and_golds):
+    items, golds = items_and_golds
+    assert [item["family"] for item in items] == list(FAMILIES)
+    for gold in golds:
+        assert gold["o2"] > 0
+        assert gold["o0"] > 0
+
+
+def test_score_row_passes_gold_and_fails_another_items_gold(items_and_golds):
+    items, golds = items_and_golds
+    own = score_row(items[0], Completion(f"```asm\n{golds[0]['gold']}```", "stop", 50), golds[0])
+    assert own["passed"]
+    assert own["instructions"] == golds[0]["o2"]
+    other = score_row(items[0], Completion(f"```asm\n{golds[1]['gold']}```", "stop", 50), golds[0])
+    assert not other["passed"]
+    assert other["stage"] in {"compare", "run", "abi"}
+    unfenced = score_row(items[0], Completion(golds[0]["gold"], "stop", 50), golds[0])
+    assert (unfenced["passed"], unfenced["stage"]) == (False, "format")

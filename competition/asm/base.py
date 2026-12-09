@@ -1,0 +1,168 @@
+"""Score a model on an assembly dev or eval set: greedy answers, checked against each item's C reference.
+
+One command gives the step-1 base numbers: pass rate per family (seen and held out), the share of answers that do
+not assemble, answer size against gcc -O0 and -O2, seconds and peak GPU memory per item. It first checks every
+item's gcc -O2 gold with the same checker, so a broken task or checker fails the run before any model is scored.
+"""
+
+import argparse
+import json
+import os
+import re
+import statistics
+import sys
+import time
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import torch
+
+sys.path.insert(0, str(Path(__file__).parent))
+
+from checker import check, compile_reference, expected_output, verify_toolchain  # noqa: E402
+from generator import FAMILIES, HELD_OUT_FAMILIES, eval_set  # noqa: E402
+from textgen import Chat, ChatGenerator  # noqa: E402
+
+MODEL = "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16"
+REVISION = "a9904d24bcc1d289a1950fa9d2b978c47cf903b9"
+CHAT_TEMPLATE = (
+    Path(__file__).resolve().parents[2] / "jinja-templates/nemotron-h/nemotron-3.5-lightning-no-thinking.jinja"
+)
+FENCE = re.compile(r"```[^\n`]*\n(.*?)```", re.DOTALL)
+
+
+def extract_assembly(text):
+    """Return the first closed fenced block of `text`, or None when the answer holds none."""
+    match = FENCE.search(text)
+    return match.group(1) if match else None
+
+
+def gold_record(item):
+    """Check the item's harness output against its Python model and its gcc -O2 gold against the checker.
+
+    Raises when either disagrees: the item or the checker is broken, and no model number over it means anything.
+    """
+    expected = expected_output(item)
+    if expected != item["expected"].encode():
+        raise RuntimeError(f"{item['id']}: the C reference prints other lines than the generator's Python model")
+    gold, o2 = compile_reference(item, "-O2")
+    _, o0 = compile_reference(item, "-O0")
+    verdict = check(item, gold, expected)
+    if not verdict["passed"]:
+        raise RuntimeError(f"{item['id']}: gcc -O2 gold fails the checker at {verdict['stage']}: {verdict['reason']}")
+    return {"expected": expected, "gold": gold, "o2": o2, "o0": o0}
+
+
+def score_row(item, completion, gold):
+    """One scored answer: how generation ended, the checker's verdict and the answer's size against gcc."""
+    answer = extract_assembly(completion.text)
+    verdict = (
+        check(item, answer, gold["expected"])
+        if answer is not None
+        else {"passed": False, "stage": "format", "reason": "no closed code block", "instructions": None}
+    )
+    return {
+        "id": item["id"],
+        "family": item["family"],
+        "held_out": item["held_out"],
+        "finish": completion.finish,
+        "tokens": completion.tokens,
+        **verdict,
+        "gcc_o0": gold["o0"],
+        "gcc_o2": gold["o2"],
+        "text": completion.text,
+    }
+
+
+def _rate(rows, predicate):
+    return round(sum(map(predicate, rows)) / len(rows), 3) if rows else None
+
+
+def summarize(rows):
+    """Pass rate per family, seen and held out; stage shares; median size of passing answers against gcc."""
+    passing = [row for row in rows if row["passed"]]
+    groups = {
+        "all": rows,
+        "seen": [row for row in rows if not row["held_out"]],
+        "held": [row for row in rows if row["held_out"]],
+        **{family: [row for row in rows if row["family"] == family] for family in FAMILIES},
+    }
+    return {
+        "items": len(rows),
+        "pass": {name: _rate(group, lambda row: row["passed"]) for name, group in groups.items()},
+        "stages": dict(Counter(row["stage"] for row in rows).most_common()),
+        "assemble_error_rate": _rate(rows, lambda row: row["stage"] == "assemble"),
+        "no_block_rate": _rate(rows, lambda row: row["stage"] == "format"),
+        "length_cut_rate": _rate(rows, lambda row: row["finish"] == "length"),
+        "median_tokens": statistics.median(row["tokens"] for row in rows) if rows else None,
+        "passing_size_vs_o0": _median_ratio(passing, "gcc_o0"),
+        "passing_size_vs_o2": _median_ratio(passing, "gcc_o2"),
+    }
+
+
+def _median_ratio(rows, key):
+    ratios = [row["instructions"] / row[key] for row in rows if row[key]]
+    return round(statistics.median(ratios), 3) if ratios else None
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--model", default=MODEL)
+    parser.add_argument("--adapter", default=None)
+    parser.add_argument("--split", default="dev", choices=("dev", "eval"))
+    parser.add_argument("--set", type=int, default=3, help="dev set 3 decides; eval sets are read once, at the end")
+    parser.add_argument("--per-family", type=int, default=10)
+    parser.add_argument("--max-new-tokens", type=int, default=1024)
+    parser.add_argument("--batch-size", type=int, default=64)
+    parser.add_argument("--examples", type=int, default=3, help="gold answers to print")
+    parser.add_argument("--out", type=Path, required=True, help="JSON lines of scored answers")
+    parser.add_argument("--gold-only", action="store_true", help="check the gold and stop, with no model")
+    args = parser.parse_args()
+
+    print("toolchain", json.dumps(verify_toolchain()), flush=True)  # noqa: T201
+    items = eval_set(args.set, args.per_family, args.split)
+    workers = os.cpu_count() or 1
+    started = time.perf_counter()
+    with ThreadPoolExecutor(workers) as pool:
+        golds = list(pool.map(gold_record, items))
+    print(f"gold: {len(items)} items pass at gcc -O2 in {time.perf_counter() - started:.1f} s", flush=True)  # noqa: T201
+    for item, gold in list(zip(items, golds, strict=True))[: args.examples]:
+        print(f"--- gold {item['id']} ({item['family']}, {gold['o2']} instructions at -O2, {gold['o0']} at -O0)")  # noqa: T201
+        print(item["prompt"], "\n", gold["gold"], sep="", flush=True)  # noqa: T201
+    if args.gold_only:
+        return
+
+    revision = REVISION if args.model == MODEL else None
+    template = CHAT_TEMPLATE if args.model == MODEL else None
+    started = time.perf_counter()
+    generator = ChatGenerator(args.model, args.adapter, revision=revision, chat_template=template)
+    loaded = time.perf_counter()
+    chats = [Chat([{"role": "user", "content": item["prompt"]}]) for item in items]
+    completions = [
+        c[0] for c in generator.generate(chats, max_new_tokens=args.max_new_tokens, batch_size=args.batch_size)
+    ]
+    generated = time.perf_counter()
+    with ThreadPoolExecutor(workers) as pool:
+        rows = list(pool.map(score_row, items, completions, golds))
+    scored = time.perf_counter()
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    summary = summarize(rows)
+    tokens = sum(row["tokens"] for row in rows)
+    summary["speed"] = {
+        "load_s": round(loaded - started, 1),
+        "generate_s_per_item": round((generated - loaded) / len(rows), 2),
+        "generate_tok_per_s": round(tokens / (generated - loaded), 1),
+        "check_cpu_s_per_item": round((scored - generated) / len(rows) * workers, 2),
+        "peak_gib": round(torch.cuda.max_memory_allocated() / 2**30, 1),
+    }
+    summary["run"] = {
+        "model": f"{args.model}@{revision}", "adapter": args.adapter, "split": args.split, "set": args.set,
+        "per_family": args.per_family, "held_out": list(HELD_OUT_FAMILIES), "max_new_tokens": args.max_new_tokens,
+    }  # fmt: skip
+    print("SUMMARY", json.dumps(summary), flush=True)  # noqa: T201
+
+
+if __name__ == "__main__":
+    main()
