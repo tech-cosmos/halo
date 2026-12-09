@@ -23,7 +23,7 @@ schema: 1
 #   optimization    opt-<model>   make Halo train that model faster or with less memory
 #   post-training   ft-<model>    post-train that model with Halo so it gets better at something useful
 # The models: gpt-oss, gemma, mistral, inkling, nemotron, hf, meta.
-track: ""
+track: "ft-nemotron"
 
 # Best-use tracks this project also enters, one per partner platform you used:
 #   modal, baseten, nebius (Token Factory), openrouter, firecrawl, lovable, white-circle
@@ -39,7 +39,7 @@ description: ""
 # The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
 # characters. It has to be a Halo commit, not one of your own. setup.sh fills it in. Everything between it
 # and the submitted commit is your submission.
-base_commit: ""
+base_commit: "85b2d5569cf63d621ebe72243f0675e353854675"
 
 # ------------------------------------------------------------------------------------------------------------
 # 2. How we run it                                                                              (every track)
@@ -54,10 +54,10 @@ base_commit: ""
 # With a reference row, this is its `compare.py measure` command at one point, or the trainer's launch line of
 # an rl or weight-sync row (README, "Measuring an optimization").
 run:
-  command: ""       # ONE command that reproduces your result
+  command: "hf download tech-cosmos-halo/asm-nemotron-runs --include 'V2/seed*/adapter/*' --local-dir /tmp/asm && for s in 7 8 9; do python competition/asm/base.py --split eval --set $s --per-family 10 --examples 0 --out /tmp/asm/eval/base-$s.jsonl; for k in 0 1 2; do python competition/asm/base.py --split eval --set $s --per-family 10 --examples 0 --adapter /tmp/asm/V2/seed$k/adapter --against /tmp/asm/eval/base-$s.jsonl --out /tmp/asm/eval/seed$k-$s.jsonl; done; done"       # ONE command that reproduces your result
   config: ""        # path of the configuration it uses, if any
   gpus: 1           # GPUs it needs, 1 to 8, on one node
-  hardware: ""      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
+  hardware: "H200"      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
   minutes: null     # how long the command takes on that hardware
 
 # ------------------------------------------------------------------------------------------------------------
@@ -68,18 +68,24 @@ run:
 # and the same data. With a reference row, python scripts/benchmarks/reference/compare.py run measures both,
 # and compare.py report prints the block for this section (README, "Measuring an optimization").
 result:
-  metric: ""        # what you measured, for example "tokens per second per GPU" or "task success"
-  unit: ""
-  baseline: null    # headline number WITHOUT your change (base commit, or the base model)
-  value: null       # the same WITH it
-  repeats: null     # how many times you measured each side. At least 3.
-  seed: null
-  conditions: ""    # anything else that fixes the measurement: batch size, context length, sampling settings
+  metric: "pass rate: share of assembly tasks whose answer assembles, links and passes all 12 hidden tests of the C reference in the checker (competition/asm/checker.py)"        # what you measured, for example "tokens per second per GPU" or "task success"
+  unit: "share of tasks"
+  baseline: 0.003    # headline number WITHOUT your change (base commit, or the base model)
+  value: 0.293       # the same WITH it
+  repeats: 3     # how many times you measured each side. At least 3.
+  seed: 0
+  conditions: "competition/asm/base.py at b6886811 (the tip 27bbc075 builds the same set 7-9 items), eval sets 7, 8 and 9, 10 tasks a family (300: 210 in the 7 trained families, 90 in the 3 held-out families string, struct, recursion), read once after the named adapter was fixed; one worked example in every prompt, greedy decoding, at most 2,048 new tokens, no-thinking chat template; base and adapters read on the same H200; baseline = the hub base model at revision a9904d24 (1 of 300); value = the named adapter, V2 seed 0, checkpoint-750 (88 of 300), gain +0.290 (95% interval +0.240 to +0.343, paired bootstrap over the 300 tasks); repeats counts trainings: V2 with --seed 0, 1 and 2 (0.293, 0.290, 0.317; mean 0.300, gain +0.297, 95% interval +0.250 to +0.344), seed names the named adapter; held-out families 0 of 90 (seed 0), mean gain +0.011 (+0.000 to +0.030); rows on HF tech-cosmos-halo/asm-nemotron-runs final79/ at 315ca70f"    # anything else that fixes the measurement: batch size, context length, sampling settings
   # Every point you measured, slowdowns included, and every point your category requires. A submission that
   # leaves one out isn't judged. For SFT step time the required points are sequence lengths 1k, 2k, 4k, 8k,
   # 16k and 32k, each at batch size 1 and at the largest batch that fits. Long-context work also needs 64k
   # and 128k.
-  points: []        # - {label: "seq 4k, batch 1", baseline: 41200, value: 48900}
+  points:           # - {label: "seq 4k, batch 1", baseline: 41200, value: 48900}
+    - {label: "all 10 families, sets 7-9 (300 tasks), mean of 3 seeds (0.293, 0.290, 0.317)", baseline: 0.003, value: 0.300}
+    - {label: "7 trained families, sets 7-9 (210 tasks), named seed 0", baseline: 0.005, value: 0.419}
+    - {label: "7 trained families, sets 7-9 (210 tasks), mean of 3 seeds", baseline: 0.005, value: 0.424}
+    - {label: "3 held-out families, sets 7-9 (90 tasks), named seed 0", baseline: 0.000, value: 0.000}
+    - {label: "3 held-out families, sets 7-9 (90 tasks), mean of 3 seeds", baseline: 0.000, value: 0.011}
+    - {label: "dev set 3 (100 tasks, read during development, used to pick V2), named seed 0; base read on an RTX PRO 6000, adapter on the H200", baseline: 0.010, value: 0.320}
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
@@ -102,15 +108,15 @@ optimization:
 # 5. Post-training tracks                                                                         (ft-* only)
 # ------------------------------------------------------------------------------------------------------------
 finetune:
-  checkpoint: ""        # HuggingFace repo with your checkpoint or adapter. Private while you work;
+  checkpoint: "tech-cosmos-halo/asm-nemotron-runs"        # HuggingFace repo with your checkpoint or adapter. Private while you work;
                         # make it public for your final submission.
-  recipe: ""            # path of the Halo config you trained with
-  command: ""           # the training command you ran. Its seed goes in result.seed.
+  recipe: "examples/sft/nemotron_h/nemotron-3.5-lightning-asm-lora.yaml"            # path of the Halo config you trained with
+  command: "OUT_DIR=<dir> HF_HOME=<cache> bash competition/asm/jarvis/run_seed.sh 0 V2"           # the training command you ran. Its seed goes in result.seed.
   dataset: ""           # where your FULL training dataset is, on HuggingFace
-  dataset_code: ""      # path of the code that generated it
-  generated_with: []    # models that generated the data, each as "<service>: <model>"
-  eval_command: ""      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
-  eval_data: ""         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
+  dataset_code: "competition/asm/sft.py"      # path of the code that generated it
+  generated_with: ["Halo image, one GPU: nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16"]    # models that generated the data, each as "<service>: <model>"
+  eval_command: "python competition/asm/base.py --split eval --set <N> --per-family 10 --examples 0 [--adapter <adapter directory>]"      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
+  eval_data: "generated, not stored: competition/asm/generator.py eval_set(N, 10), 100 tasks per --set N; reported sets 7, 8, 9; rows of the reported reads on HF tech-cosmos-halo/asm-nemotron-runs final79/ at 315ca70f"         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
   post: ""              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
                         # about what you fine-tuned with Halo, with a link to your writeup
 
@@ -156,10 +162,10 @@ writeup: ""         # address of your writeup on your HuggingFace Space or on Lo
                     # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
                     # a "Platforms used" section.
 artifacts: []       # paths with logs, traces or profiles
-agents: []          # coding agents used: - {name: "Claude Code", model: "..."}
+agents: [{name: "Claude Code", model: "claude-opus-5-5"}, {name: "Claude Code", model: "claude-fable-5-2"}]          # coding agents used: - {name: "Claude Code", model: "..."}
 notes: ""           # free form: anything else the judges should know
 limitations: ""     # free form: where it does not help, what it costs, what you did not test
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
 # Every value under `extra` is a quoted string.
-extra: {}           # for example {model: "openai/gpt-oss-20b", reference_row: "gpt-oss-20b-sft-ep8"}
+extra: {model: "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16"}           # for example {model: "openai/gpt-oss-20b", reference_row: "gpt-oss-20b-sft-ep8"}
