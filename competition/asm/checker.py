@@ -121,15 +121,15 @@ def _bwrap(isolate):
 def _run_sandboxed(binary, stdin, isolate):
     """Run a static binary with no network, no filesystem but itself, no environment, no forks, CPU and memory caps."""
     prefix = _bwrap(isolate)
+    limits = _limit(RUN_TIMEOUT, 512 << 20, 0)
     if not prefix:
-        return _run([str(binary)], stdin=stdin, timeout=RUN_TIMEOUT, limits=_limit(RUN_TIMEOUT, 512 << 20, 0), env={})
+        return _run([str(binary)], stdin=stdin, timeout=RUN_TIMEOUT, limits=limits, env={})
     seccomp = os.memfd_create("no-fork")
     try:
         os.write(seccomp, _NO_FORK_FILTER)
         os.lseek(seccomp, 0, os.SEEK_SET)
         cmd = [*prefix, "--seccomp", str(seccomp), "--ro-bind", str(binary), "/answer", "/answer"]
-        return _run(cmd, stdin=stdin, timeout=RUN_TIMEOUT, limits=_limit(RUN_TIMEOUT, 512 << 20, 0), env={},
-                    pass_fds=(seccomp,))  # fmt: skip
+        return _run(cmd, stdin=stdin, timeout=RUN_TIMEOUT, limits=limits, env={}, pass_fds=(seccomp,))
     finally:
         os.close(seccomp)
 
