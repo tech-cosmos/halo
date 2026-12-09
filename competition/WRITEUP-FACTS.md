@@ -39,7 +39,7 @@ All dates are Dec 9, 2026 (UTC).
 | Replay sources and licences | `chat`: 1,271 requests from databricks/databricks-dolly-15k train @ bdd27f4d, CC BY-SA 3.0. `format`: 1,165 from allenai/tulu-3-sft-personas-instruction-following train @ fe0c7d35, ODC-BY | README |
 | Replay dedup | A row is dropped if its prompt or reply shares a 10-word run with the guard sources (GSM8K test, MMLU test, IFEval 541, BFCL v3; 16,742 texts): 17 + 1 dropped, 0 of 2,436 overlap. Each job rechecks its 2,400 (0/2,400 on every run) | README; sft s387, s396, s409, s413 |
 | Replay disclosure | The format family is IFEval-style constraint prompts, the same task type as the instructions guard. It was added after a guard read of the same 446 IFEval items, so the recipe choice is not blind to the guard | README; Dean s386 (COORD Requests 05:35Z, disclosure 1) |
-| Training data on HF | No HF dataset repo found. Each run folder of the model repo holds `train.jsonl`, `replay.jsonl` and `config-variant.yaml` (e.g. V2/seed0 @ 901958fa) | README "Output"; Dean s386-s394 saw "asm-nemotron-runs 404 (model + dataset)" before the first upload |
+| Training data on HF | Dataset `tech-cosmos-halo/asm-nemotron-sft` @ ea2217b8 (private): `train.jsonl` + `replay.jsonl` of V2 seeds 0-2 and V2H seed 0, byte copies of `asm-nemotron-runs` @ 315ca70f, `SHA256SUMS`, card with `license: other` and a TODO. Each run folder of the model repo also holds `config-variant.yaml` | sft s425 (Pope 18:00Z); Dean s426 matched all 8 files' LFS sha256 or git blob id with the runs repo |
 | Hardware: Daytona halo-gpu, one NVIDIA RTX PRO 6000 (97 GB) | step-1 base (cap 1,024); 1-shot base probe on dev 3 (the base rows every dev-3 read pairs with); V0 seed 0 train, read and guard | sft s387 ("IT IS AN H200 NOW ... not the RTX PRO 6000 of every earlier sandbox"); README timing table |
 | Hardware: Daytona halo-gpu, one H200 (141 GB, 24 CPUs), up 07:11Z-16:15Z | V2 seeds 0-2 (train, dev-3 read, V2 s0 guard); base 3-shot; final 7-9 read; V2H with holdout10; V2O1 with fresh13, its guard and confirm14 | sft s387; Pope 08:45Z; Dean STATE s423/s424 |
 | Hardware: JARVIS (a Slurm cluster) | No ASM number. V1-V4 were submitted (jobs 1321874-77) but never ran: the H200s were busy and the H100 nodes hit mmap ENOMEM at load. They were dropped when V2 won | Pope 05:45Z, 07:05Z, 09:25Z |
@@ -199,7 +199,9 @@ Pinned headline rules and their outcome:
   for the writeup is "the gain is confined to trained templates with new constants (54% of eval items share one, disclosed);
   none on held families or arith". Transfer is decided by the V2H ablation instead (section 5).
 - Outcome against the 10:10Z wording: the measured s0 7-9 unseen CI is [.019,.151], so lo > 0. No Pope or Dean line records a
-  verdict under the 10:10Z rule, because 10:25Z superseded it (see Open questions).
+  verdict under the 10:10Z rule, because 10:25Z superseded it.
+- Pope 17:35Z Dec 9: the writeup uses the 10:25Z framing. The transfer claim rests only on the pre-registered V2H result
+  (section 5); the 7-9 unseen-template split (+.075 [.019,.151]) is descriptive and family-confounded (arith/bits/branch only).
 
 ## 5. V2H template-holdout transfer (pre-registered, Pope 10:25Z item 3)
 
@@ -289,10 +291,8 @@ Dean: 10,000; Dean s423 "CIs differ only by draws"). The verdict is the same in 
 
 Resolved in s425: the 7-9 rows are on HF (final79 @ 315ca70f). V2/seed0 @ 901958fa is HF's own commit "V2/seed0 at d0600283". The sft Cardinal ran on Claude Code with Claude Opus (`conclave status`: "sft (claude / opus)").
 
-1. No HF dataset repo exists for the training data. finetune.dataset needs one (or the run-folder path) and a licence. The
-   licence of the generated rows and of the adapter was NOT FOUND.
-2. The Pope 10:10Z rule's verdict on 7-9 was never recorded. The s0 unseen CI [.019,.151] meets its wording, but 10:25Z made
-   the split descriptive. Which framing the writeup uses needs a Pope line.
+1. The licence of the generated rows, the replay rows and the adapter is the user's to set (dataset card: `license: other`, TODO).
+2. Resolved (Pope 17:35Z): the 10:25Z framing; see section 4.
 3. The RTX vs H200 agreement on the ASM base is not measured (only guard base sides differ by card).
 4. V0 seed 0 (dd89fca7 ckpt-600) adapter and rows are not on HF (hq ~/svg-artifacts/asm-sft-seed0-dd89fca7 only).
 5. The image on the H200 sandbox is taken from today's Dockerfile.halo-gpu (blackwell-1.3.0); the Dec 9 07:11Z create log was not
