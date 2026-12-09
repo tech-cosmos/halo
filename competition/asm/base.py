@@ -1,4 +1,4 @@
-"""Score a model on an assembly dev or eval set: greedy answers, checked against each item's C reference.
+"""Score a model on an assembly dev or eval set: greedy or k sampled answers, checked against the C reference.
 
 One command gives base and trained numbers alike: pass rate per family (seen and held out), the share of answers
 that do not assemble, answer size against gcc -O0 and -O2, seconds and peak GPU memory per item. Every prompt carries
@@ -127,18 +127,21 @@ def _rate(rows, predicate):
     return round(sum(map(predicate, rows)) / len(rows), 3) if rows else None
 
 
-def summarize(rows):
-    """Pass rate per family, seen and held out; stage shares; median size of passing answers against gcc."""
-    passing = [row for row in rows if row["passed"]]
-    groups = {
+def _groups(rows):
+    return {
         "all": rows,
         "seen": [row for row in rows if not row["held_out"]],
         "held": [row for row in rows if row["held_out"]],
         **{family: [row for row in rows if row["family"] == family] for family in FAMILIES},
     }
+
+
+def summarize(rows):
+    """Pass rate per family, seen and held out; stage shares; median size of passing answers against gcc."""
+    passing = [row for row in rows if row["passed"]]
     return {
         "items": len(rows),
-        "pass": {name: _rate(group, lambda row: row["passed"]) for name, group in groups.items()},
+        "pass": {name: _rate(group, lambda row: row["passed"]) for name, group in _groups(rows).items()},
         "stages": dict(Counter(row["stage"] for row in rows).most_common()),
         "assemble_error_rate": _rate(rows, lambda row: row["stage"] == "assemble"),
         "no_block_rate": _rate(rows, lambda row: row["stage"] == "format"),
@@ -152,6 +155,20 @@ def summarize(rows):
 def _median_ratio(rows, key):
     ratios = [row["instructions"] / row[key] for row in rows if row[key]]
     return round(statistics.median(ratios), 3) if ratios else None
+
+
+def pass_at_k(rows):
+    """Share of items with at least one passing answer among their sampled rows, per group as in `summarize`.
+
+    Raises unless every item holds the same number of rows, since pass@k over uneven k means nothing.
+    """
+    items = {}
+    for row in rows:
+        items.setdefault(row["id"], []).append(row)
+    if len({len(samples) for samples in items.values()}) > 1:
+        raise ValueError("items hold different numbers of samples: pass@k needs the same k for every item")
+    best = [{**samples[0], "passed": any(row["passed"] for row in samples)} for samples in items.values()]
+    return {name: _rate(group, lambda row: row["passed"]) for name, group in _groups(best).items()}
 
 
 def paired(before, after, resamples=2000, seed=0):
@@ -196,7 +213,13 @@ def main():
     parser.add_argument("--gold-only", action="store_true", help="check the gold and stop, with no model")
     parser.add_argument("--against", type=Path, help="scored rows of another model on the same items: paired change")
     parser.add_argument("--rescore", type=Path, help="scored rows of these items: check their answers again, no model")
+    parser.add_argument("--samples", type=int, default=1, help="answers per item; above 1 also reports pass@k")
+    parser.add_argument("--temperature", type=float, default=0.0, help="0 decodes greedily; --samples > 1 needs > 0")
+    parser.add_argument("--top-p", type=float, default=1.0)
+    parser.add_argument("--sample-seed", type=int, default=0)
     args = parser.parse_args()
+    if args.samples > 1 and (args.against or args.rescore):
+        parser.error("--against and --rescore pair one answer per item: use them with --samples 1 only")
 
     print("toolchain", json.dumps(verify_toolchain()), flush=True)  # noqa: T201
     items = eval_set(args.set, args.per_family, args.split)
@@ -227,12 +250,24 @@ def main():
         generator = ChatGenerator(args.model, args.adapter, revision=revision, chat_template=template)
         loaded = time.perf_counter()
         chats = [Chat([{"role": "user", "content": prompt_text(item, *examples)}]) for item in items]
-        completions = [
-            c[0] for c in generator.generate(chats, max_new_tokens=args.max_new_tokens, batch_size=args.batch_size)
-        ]
+        per_item = generator.generate(
+            chats,
+            max_new_tokens=args.max_new_tokens,
+            batch_size=args.batch_size,
+            temperature=args.temperature,
+            top_p=args.top_p,
+            num_samples=args.samples,
+            seed=args.sample_seed,
+        )
+        completions = [c for samples in per_item for c in samples]
         generated = time.perf_counter()
+    k = args.samples
+    answered = [item for item in items for _ in range(k)]
+    answered_golds = [gold for gold in golds for _ in range(k)]
     with ThreadPoolExecutor(workers) as pool:
-        rows = list(pool.map(score_row, items, completions, golds))
+        rows = list(pool.map(score_row, answered, completions, answered_golds))
+    if k > 1:
+        rows = [{**row, "sample": n % k} for n, row in enumerate(rows)]
     scored = time.perf_counter()
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text("".join(json.dumps(row) + "\n" for row in rows))
@@ -250,7 +285,10 @@ def main():
         "model": f"{args.model}@{revision}", "adapter": args.adapter, "split": args.split, "set": args.set,
         "per_family": args.per_family, "held_out": list(HELD_OUT_FAMILIES), "max_new_tokens": args.max_new_tokens,
         "example": examples[0]["id"], "shots": args.shots, "rescored": str(args.rescore) if args.rescore else None,
+        "samples": k, "temperature": args.temperature, "top_p": args.top_p, "sample_seed": args.sample_seed,
     }  # fmt: skip
+    if k > 1:
+        summary[f"pass_at_{k}"] = pass_at_k(rows)
     print("SUMMARY", json.dumps(summary), flush=True)  # noqa: T201
     if args.against:
         before = [json.loads(line) for line in args.against.read_text().splitlines()]

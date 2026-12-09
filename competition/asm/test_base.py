@@ -15,6 +15,7 @@ from base import (  # noqa: E402
     extract_assembly,
     gold_record,
     paired,
+    pass_at_k,
     prompt_text,
     saved_completions,
     score_row,
@@ -136,6 +137,23 @@ def test_paired_change_counts_each_item_once_and_refuses_other_items():
     assert 0 < change["seen"]["lo"] <= 0.5 <= change["seen"]["hi"] <= 1
     with pytest.raises(ValueError, match="different items"):
         paired(before, after[1:])
+
+
+def test_pass_at_k_counts_an_item_once_if_any_sample_passes_and_refuses_uneven_k():
+    rows = [
+        {**_row("arith", False, passed, "ok", instructions=20), "id": item, "sample": n}
+        for item, outcomes in (("a", (False, True, False)), ("b", (False, False, False)))
+        for n, passed in enumerate(outcomes)
+    ] + [
+        {**_row("string", True, passed, "ok", instructions=20), "id": "c", "sample": n}
+        for n, passed in enumerate((True, True, False))
+    ]
+    best = pass_at_k(rows)
+    assert (best["all"], best["seen"], best["held"]) == (round(2 / 3, 3), 0.5, 1.0)
+    assert (best["arith"], best["string"], best["loop"]) == (0.5, 1.0, None)
+    assert summarize(rows)["pass"]["all"] == round(3 / 9, 3)
+    with pytest.raises(ValueError, match="same k"):
+        pass_at_k(rows[1:])
 
 
 def test_rescore_reads_saved_answers_in_item_order_and_refuses_another_set(tmp_path):
