@@ -12,6 +12,7 @@ of a clean clone. The commit you run it at is the one it records and uploads.
 | V3 | learning rate 2.5e-5 | 600 | checkpoint-600 |
 | V4 | V2 and V3 together | 750 | checkpoint-750 |
 | V2H | V2 with a fifth of the templates held out of the draw (ablation, below) | 750 | checkpoint-750 |
+| V2O1 | V2 with gcc -O1 gold answers (post-hoc ablation, below) | 750 | checkpoint-750 |
 
 Seed 0's halo-gpu checkpoints did not survive the sandbox (two were kept, 550 and 600), so V1 retrains seed 0 and
 keeps every checkpoint. Its train draw is V0's (`6adba733…` for seed 0), so it also repeats V0 on the JARVIS GPU.
@@ -27,7 +28,15 @@ reference or stdin key with either seed-0 draw, a dev or final set or the worked
 V2H and V2 seed 0 on it, each adapter paired against the base rows. Map has one held template, so its held half
 repeats one template.
 
-## Instruction replay (V2, V4, V2H)
+## Gold at -O1 (V2O1)
+
+V2O1 draws V2's 9,600 items with `sft.py --gold-opt O1`: each answer is the item's gcc -O1 output, while the prompt,
+worked example (-O2) included, stays V2's. Its replay and schedule are V2's. It is read after the named adapter was
+fixed, on `base.py --split fresh --set 13 --families arith,bits`: arith and bits items of set 13 and up, none sharing
+a reference or stdin key with the seed-0 draw, a dev or final set or the worked example. Read the base, V2 seed 0 and
+V2O1 on it; V2O1 pairs against V2 seed 0.
+
+## Instruction replay (V2, V4, V2O1, V2H)
 
 `replay.jsonl.gz` holds 2,436 rows: the base model's own greedy replies (revision `a9904d24`, the no-thinking
 template `f1b747df…` that training and the eval use, at most 1,024 new tokens, replies cut at the cap dropped) to two

@@ -11,7 +11,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent))
 
 from base import EXAMPLE_TRAIN_SEED, extract_assembly, gold_record, prompt_text, worked_example  # noqa: E402
-from checker import check  # noqa: E402
+from checker import check, compile_reference  # noqa: E402
 from generator import reserved_keys, train_items  # noqa: E402
 from sft import train_rows  # noqa: E402
 
@@ -34,3 +34,14 @@ def test_rows_are_the_eval_prompt_answered_by_passing_gold(example):
 def test_the_worked_examples_seed_is_refused(example):
     with pytest.raises(ValueError, match="worked example"):
         train_rows(EXAMPLE_TRAIN_SEED, 1, example)
+
+
+def test_o1_rows_keep_the_prompt_and_answer_with_passing_o1_gold(example):
+    o2, o1 = train_rows(0, 14, example), train_rows(0, 14, example, opt="-O1")
+    items = train_items(0, 14, reserved_keys() | {example["key"], example["stdin_key"]})
+    assert [row["messages"][0] for row in o1] == [row["messages"][0] for row in o2]
+    assert any(a["messages"][1] != b["messages"][1] for a, b in zip(o1, o2, strict=True))
+    for row, item in zip(o1, items, strict=True):
+        answer = extract_assembly(row["messages"][1]["content"])
+        assert answer == compile_reference(item, "-O1")[0]
+        assert check(item, answer, gold_record(item)["expected"])["passed"], item["id"]

@@ -20,6 +20,7 @@ from generator import (  # noqa: E402
     DEV_SETS,
     FAMILIES,
     FINAL_SETS,
+    FIRST_POST_HOC_SET,
     HELD_OUT_FAMILIES,
     HOLDOUT_FAMILIES,
     INSTRUCTIONS,
@@ -27,6 +28,7 @@ from generator import (  # noqa: E402
     TESTS_PER_ITEM,
     build_item,
     eval_set,
+    family_set,
     is_held_template,
     item_key,
     reserved_keys,
@@ -126,6 +128,20 @@ def test_template_holdout_set_splits_held_and_trained_templates_apart_from_train
     assert set(keys).isdisjoint(exclude | {key for item in train for key in (item["key"], item["stdin_key"])})
     with pytest.raises(ValueError, match="above the final sets"):
         template_holdout_set(max(FINAL_SETS), 1, train)
+
+
+def test_family_set_draws_only_its_families_apart_from_excluded_keys():
+    exclude = frozenset(key for item in train_items(0, 400) for key in (item["key"], item["stdin_key"]))
+    items = family_set(FIRST_POST_HOC_SET, 5, ("arith", "bits"), exclude)
+    assert [item["family"] for item in items] == ["arith", "bits"] * 5
+    keys = [key for item in items for key in (item["key"], item["stdin_key"])]
+    assert len(set(keys)) == len(keys)
+    assert set(keys).isdisjoint(exclude)
+    assert family_set(FIRST_POST_HOC_SET, 2, ("arith", "bits"), exclude) == items[:4]  # a smaller set is a prefix
+    with pytest.raises(ValueError, match="post-hoc sets start"):
+        family_set(FIRST_POST_HOC_SET - 1, 1, ("arith",))
+    with pytest.raises(ValueError, match="families must be among"):
+        family_set(FIRST_POST_HOC_SET, 1, ("arith", "float"))
 
 
 @pytest.mark.parametrize("family", FAMILIES)

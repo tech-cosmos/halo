@@ -22,6 +22,7 @@ FINAL_SETS = (7, 8, 9)  # read once, at final scoring
 SET_PER_FAMILY = 25
 HOLDOUT_TEMPLATE_MODULUS = 5  # the template-holdout ablation keeps templates whose key is 0 modulo this out of train
 HOLDOUT_FAMILIES = ("map", "search", "reduce", "loop")  # families whose eval items all share a train template
+FIRST_POST_HOC_SET = 13  # sets 10 to 12 belong to the template holdout; a post-hoc ablation reads sets from here on
 TESTS_PER_ITEM = 12
 NAME = "target"
 LONG_MIN, LONG_MAX = -(2**63), 2**63 - 1
@@ -895,4 +896,25 @@ def template_holdout_set(set_seed, per_family, train, exclude_keys=frozenset()):
         seen.update((item["key"], item["stdin_key"]))
         left[family, held] -= 1
         items.append({**item, "held_template": held})
+    return items
+
+
+def family_set(set_seed, per_family, families, exclude_keys=frozenset()):
+    """Return `per_family` eval items of each of `families` from set `set_seed`, families interleaved.
+
+    No item shares a reference or stdin key with `exclude_keys` or an earlier item. Sets below FIRST_POST_HOC_SET are
+    refused: their indices hold dev, final or template-holdout items.
+    """
+    if set_seed < FIRST_POST_HOC_SET:
+        raise ValueError(f"post-hoc sets start at {FIRST_POST_HOC_SET}, got {set_seed}")
+    unknown = set(families) - set(FAMILIES)
+    if unknown:
+        raise ValueError(f"families must be among {FAMILIES}, got {sorted(unknown)}")
+    seen, items, index = set(exclude_keys), [], set_seed * EVAL_SEED_STRIDE
+    while len(items) < per_family * len(families):
+        item = build_item("eval", index, families[len(items) % len(families)])
+        index += 1
+        if seen.isdisjoint((item["key"], item["stdin_key"])):
+            seen.update((item["key"], item["stdin_key"]))
+            items.append(item)
     return items

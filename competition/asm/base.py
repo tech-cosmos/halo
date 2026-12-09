@@ -29,6 +29,7 @@ from generator import (  # noqa: E402
     SEEN_FAMILIES,
     build_item,
     eval_set,
+    family_set,
     reserved_keys,
     template_holdout_set,
     train_items,
@@ -43,7 +44,8 @@ CHAT_TEMPLATE = (
 FENCE = re.compile(r"```[^\n`]*\n(.*?)```", re.DOTALL)
 EXAMPLE_TRAIN_SEED = 99  # train seed of the prompt's worked example; no training run draws it
 EXAMPLE_FAMILY = "reduce"
-HOLDOUT_TRAIN_SEED, HOLDOUT_TRAIN_ROWS = 0, 9600  # the template-holdout ablation's draw: sft.py --hold-templates
+NAMED_TRAIN_SEED, NAMED_TRAIN_ROWS = 0, 9600  # the named run's draw (V2 seed 0); its ablations draw the same items
+POST_HOC_FAMILIES = ("arith", "bits")  # the -O1 gold ablation's read
 
 
 def extract_assembly(text):
@@ -94,10 +96,19 @@ def holdout_items(set_seed, per_family):
     """
     example = worked_example()
     reserved = reserved_keys() | {example["key"], example["stdin_key"]}
-    full = train_items(HOLDOUT_TRAIN_SEED, HOLDOUT_TRAIN_ROWS, reserved)
-    held = train_items(HOLDOUT_TRAIN_SEED, HOLDOUT_TRAIN_ROWS, reserved, hold_templates=True)
+    full = train_items(NAMED_TRAIN_SEED, NAMED_TRAIN_ROWS, reserved)
+    held = train_items(NAMED_TRAIN_SEED, NAMED_TRAIN_ROWS, reserved, hold_templates=True)
     trained = {key for item in full for key in (item["key"], item["stdin_key"])}
     return template_holdout_set(set_seed, per_family, held, reserved | trained)
+
+
+def fresh_items(set_seed, per_family, families):
+    """Post-hoc eval set `set_seed` of `families`: no key of the named draw, a dev or final set or the example."""
+    example = worked_example()
+    reserved = reserved_keys() | {example["key"], example["stdin_key"]}
+    named = train_items(NAMED_TRAIN_SEED, NAMED_TRAIN_ROWS, reserved)
+    trained = {key for item in named for key in (item["key"], item["stdin_key"])}
+    return family_set(set_seed, per_family, families, reserved | trained)
 
 
 def prompt_text(item, *examples):
@@ -233,7 +244,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--model", default=MODEL)
     parser.add_argument("--adapter", default=None)
-    parser.add_argument("--split", default="dev", choices=("dev", "eval", "holdout"), help="holdout: template sets")
+    parser.add_argument(
+        "--split",
+        default="dev",
+        choices=("dev", "eval", "holdout", "fresh"),
+        help="holdout: template sets; fresh: post-hoc sets of --families",
+    )
+    parser.add_argument("--families", default=",".join(POST_HOC_FAMILIES), help="--split fresh: comma-separated")
     parser.add_argument("--set", type=int, default=3, help="dev set 3 decides; eval sets are read once, at the end")
     parser.add_argument("--per-family", type=int, default=10)
     parser.add_argument("--max-new-tokens", type=int, default=2048)
@@ -255,6 +272,8 @@ def main():
     print("toolchain", json.dumps(verify_toolchain()), flush=True)  # noqa: T201
     if args.split == "holdout":
         items = holdout_items(args.set, args.per_family)
+    elif args.split == "fresh":
+        items = fresh_items(args.set, args.per_family, tuple(args.families.split(",")))
     else:
         items = eval_set(args.set, args.per_family, args.split)
     workers = os.cpu_count() or 1

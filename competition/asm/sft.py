@@ -1,4 +1,4 @@
-"""Write an assembly SFT run: distinct train items of one seed, each answered by its gcc -O2 gold, and its config.
+"""Write an assembly SFT run: distinct train items of one seed with gcc gold answers (default -O2), and its config.
 
 The rows carry base.py's eval prompt, worked example included, so training and scoring see the same user turn. No row
 shares a reference or stdin key with a dev or final item or the worked example. One pass over the rows; the config is
@@ -30,16 +30,17 @@ def answer(gold):
     return f"```asm\n{gold}```"
 
 
-def train_rows(seed, count, example, hold_templates=False):
+def train_rows(seed, count, example, hold_templates=False, opt="-O2"):
     """Return `count` chat rows of distinct train items of `seed`, kept apart from dev and final sets and `example`.
 
     `hold_templates` draws the template-holdout ablation: no item of a held template (generator.is_held_template).
+    `opt` is the gcc level of the answers only; the items and the prompt, worked example included, stay the same.
     """
     if seed == EXAMPLE_TRAIN_SEED:
         raise ValueError(f"train seed {seed} holds the prompt's worked example; train on another seed")
     items = train_items(seed, count, reserved_keys() | {example["key"], example["stdin_key"]}, hold_templates)
     with ThreadPoolExecutor(os.cpu_count() or 1) as pool:
-        golds = list(pool.map(lambda item: compile_reference(item, "-O2")[0], items))
+        golds = list(pool.map(lambda item: compile_reference(item, opt)[0], items))
     return [
         {
             "messages": [
@@ -57,6 +58,7 @@ def main():
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--rows", type=int, default=9600, help="distinct train items, one optimizer step per 16")
     parser.add_argument("--hold-templates", action="store_true", help="draw no item of a held template")
+    parser.add_argument("--gold-opt", default="O2", choices=("O1", "O2"), help="gcc level of the gold answers")
     args = parser.parse_args()
 
     config = yaml.safe_load(CONFIG.read_text())
@@ -65,7 +67,7 @@ def main():
         raise ValueError(f"--rows {args.rows} is not a multiple of the {rows_per_step} rows of one optimizer step")
     args.out.mkdir(parents=True, exist_ok=True)
     data = args.out / "train.jsonl"
-    rows = train_rows(args.seed, args.rows, worked_example(), args.hold_templates)
+    rows = train_rows(args.seed, args.rows, worked_example(), args.hold_templates, f"-{args.gold_opt}")
     text = "".join(json.dumps(row) + "\n" for row in rows)
     data.write_text(text)
     config.update(
@@ -78,6 +80,7 @@ def main():
     (args.out / "config.yaml").write_text(yaml.safe_dump(config, sort_keys=False))
     digest = hashlib.sha256(text.encode()).hexdigest()
     held = ", templates held" if args.hold_templates else ""
+    held += f", gold -{args.gold_opt}" if args.gold_opt != "O2" else ""
     steps = config["max_steps"]
     print(f"train.jsonl: {args.rows} rows, seed {args.seed}{held}, sha256 {digest}; {steps} steps")  # noqa: T201
 
