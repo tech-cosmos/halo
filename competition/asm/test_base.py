@@ -10,7 +10,15 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-from base import extract_assembly, gold_record, prompt_text, score_row, summarize, worked_example  # noqa: E402
+from base import (  # noqa: E402
+    extract_assembly,
+    gold_record,
+    paired,
+    prompt_text,
+    score_row,
+    summarize,
+    worked_example,
+)
 from generator import FAMILIES, HELD_OUT_FAMILIES, eval_set, reserved_keys  # noqa: E402
 from textgen import Completion  # noqa: E402
 
@@ -94,3 +102,14 @@ def test_worked_example_is_a_seen_train_item_kept_apart_from_dev_and_final_sets(
     assert text.endswith(items[0]["prompt"])
     assert text.count(example["source"]) == 1
     assert example["gold"] in text
+
+
+def test_paired_change_counts_each_item_once_and_refuses_other_items():
+    before = [{"id": i, "held_out": i >= 6, "passed": False} for i in range(10)]
+    after = [{**row, "passed": row["id"] in {0, 1, 2, 6}} for row in reversed(before)]
+    change = paired(before, after)
+    assert (change["all"]["n"], change["all"]["mean"]) == (10, 0.4)
+    assert (change["seen"]["mean"], change["held"]["mean"]) == (0.5, 0.25)
+    assert 0 < change["seen"]["lo"] <= 0.5 <= change["seen"]["hi"] <= 1
+    with pytest.raises(ValueError, match="different items"):
+        paired(before, after[1:])

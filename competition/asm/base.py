@@ -8,6 +8,7 @@ one worked example; every item's gcc -O2 gold is checked first, so a broken task
 import argparse
 import json
 import os
+import random
 import re
 import statistics
 import sys
@@ -134,6 +135,33 @@ def _median_ratio(rows, key):
     return round(statistics.median(ratios), 3) if ratios else None
 
 
+def paired(before, after, resamples=2000, seed=0):
+    """Pass change per item (after - before) over the items both hold, for all, seen and held out items alike.
+
+    Each group gives its count, mean and 95% bootstrap interval over resampled items; raises when the sides'
+    item ids differ, since a paired number over different items means nothing.
+    """
+    old = {row["id"]: row for row in before}
+    if old.keys() != {row["id"] for row in after}:
+        raise ValueError("the two sides scored different items: pair rows of the same set and size only")
+    rng = random.Random(seed)
+    result = {}
+    for name, keep in (
+        ("all", lambda row: True),
+        ("seen", lambda row: not row["held_out"]),
+        ("held", lambda row: row["held_out"]),
+    ):
+        diffs = [int(row["passed"]) - int(old[row["id"]]["passed"]) for row in after if keep(row)]
+        means = sorted(statistics.fmean(rng.choices(diffs, k=len(diffs))) for _ in range(resamples))
+        result[name] = {
+            "n": len(diffs),
+            "mean": round(statistics.fmean(diffs), 3),
+            "lo": round(means[resamples // 40], 3),
+            "hi": round(means[-resamples // 40 - 1], 3),
+        }
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--model", default=MODEL)
@@ -146,6 +174,7 @@ def main():
     parser.add_argument("--examples", type=int, default=3, help="gold answers to print")
     parser.add_argument("--out", type=Path, required=True, help="JSON lines of scored answers")
     parser.add_argument("--gold-only", action="store_true", help="check the gold and stop, with no model")
+    parser.add_argument("--against", type=Path, help="scored rows of another model on the same items: paired change")
     args = parser.parse_args()
 
     print("toolchain", json.dumps(verify_toolchain()), flush=True)  # noqa: T201
@@ -193,6 +222,9 @@ def main():
         "example": example["id"],
     }  # fmt: skip
     print("SUMMARY", json.dumps(summary), flush=True)  # noqa: T201
+    if args.against:
+        before = [json.loads(line) for line in args.against.read_text().splitlines()]
+        print("PAIRED", json.dumps({"against": str(args.against), **paired(before, rows)}), flush=True)  # noqa: T201
 
 
 if __name__ == "__main__":
