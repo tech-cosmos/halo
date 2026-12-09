@@ -112,7 +112,7 @@ finetune:
                         # make it public for your final submission.
   recipe: "examples/sft/nemotron_h/nemotron-3.5-lightning-asm-lora.yaml"            # path of the Halo config you trained with
   command: "OUT_DIR=<dir> HF_HOME=<cache> bash competition/asm/jarvis/run_seed.sh 0 V2"           # the training command you ran. Its seed goes in result.seed.
-  dataset: ""           # where your FULL training dataset is, on HuggingFace
+  dataset: "tech-cosmos-halo/asm-nemotron-sft"           # where your FULL training dataset is, on HuggingFace
   dataset_code: "competition/asm/sft.py"      # path of the code that generated it
   generated_with: ["Halo image, one GPU: nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16"]    # models that generated the data, each as "<service>: <model>"
   eval_command: "python competition/asm/base.py --split eval --set <N> --per-family 10 --examples 0 [--adapter <adapter directory>]"      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
