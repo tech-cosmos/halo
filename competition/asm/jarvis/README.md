@@ -11,11 +11,23 @@ of a clean clone. The commit you run it at is the one it records and uploads.
 | V2 | + 2,400 instruction-replay rows (a fifth of the mix), every ASM row still seen once | 750 | checkpoint-750 |
 | V3 | learning rate 2.5e-5 | 600 | checkpoint-600 |
 | V4 | V2 and V3 together | 750 | checkpoint-750 |
+| V2H | V2 with a fifth of the templates held out of the draw (ablation, below) | 750 | checkpoint-750 |
 
 Seed 0's halo-gpu checkpoints did not survive the sandbox (two were kept, 550 and 600), so V1 retrains seed 0 and
 keeps every checkpoint. Its train draw is V0's (`6adba733…` for seed 0), so it also repeats V0 on the JARVIS GPU.
 
-## Instruction replay (V2, V4)
+## Template holdout (V2H)
+
+A template is an item's C source with integer constants masked and whitespace collapsed (`generator.template_key`).
+V2H draws its 9,600 ASM rows with `sft.py --hold-templates`: no item whose template key is 0 modulo 5. Its replay and
+schedule are V2's. The ablation's eval set is `base.py --split holdout --set 10 --per-family 25`: 200 items of map,
+search, reduce and loop, 25 a family whose template V2H never trained and 25 whose template it did, none sharing a
+reference or stdin key with either seed-0 draw, a dev or final set or the worked example. Rows carry
+`held_template`; the summary and the paired change report `held_template` and `trained_template`. Read the base,
+V2H and V2 seed 0 on it, each adapter paired against the base rows. Map has one held template, so its held half
+repeats one template.
+
+## Instruction replay (V2, V4, V2H)
 
 `replay.jsonl.gz` holds 2,436 rows: the base model's own greedy replies (revision `a9904d24`, the no-thinking
 template `f1b747df…` that training and the eval use, at most 1,024 new tokens, replies cut at the cap dropped) to two

@@ -30,6 +30,8 @@ from generator import (  # noqa: E402
     build_item,
     eval_set,
     reserved_keys,
+    template_holdout_set,
+    train_items,
 )
 from textgen import Chat, ChatGenerator, Completion  # noqa: E402
 
@@ -41,6 +43,7 @@ CHAT_TEMPLATE = (
 FENCE = re.compile(r"```[^\n`]*\n(.*?)```", re.DOTALL)
 EXAMPLE_TRAIN_SEED = 99  # train seed of the prompt's worked example; no training run draws it
 EXAMPLE_FAMILY = "reduce"
+HOLDOUT_TRAIN_SEED, HOLDOUT_TRAIN_ROWS = 0, 9600  # the template-holdout ablation's draw: sft.py --hold-templates
 
 
 def extract_assembly(text):
@@ -84,6 +87,19 @@ def worked_examples(shots):
     return [worked_example(family) for family in families[:shots]]
 
 
+def holdout_items(set_seed, per_family):
+    """Template-holdout eval set `set_seed`: trained templates are the ablation draw's, held ones it never trained.
+
+    No item repeats a key of that draw, of the full draw of its seed, of a dev or final set or of the worked example.
+    """
+    example = worked_example()
+    reserved = reserved_keys() | {example["key"], example["stdin_key"]}
+    full = train_items(HOLDOUT_TRAIN_SEED, HOLDOUT_TRAIN_ROWS, reserved)
+    held = train_items(HOLDOUT_TRAIN_SEED, HOLDOUT_TRAIN_ROWS, reserved, hold_templates=True)
+    trained = {key for item in full for key in (item["key"], item["stdin_key"])}
+    return template_holdout_set(set_seed, per_family, held, reserved | trained)
+
+
 def prompt_text(item, *examples):
     """The user turn for `item`: each worked example's C function and gold answer, then the item's own prompt."""
     head = "Example of a C function and a correct answer"
@@ -105,6 +121,7 @@ def score_row(item, completion, gold):
         "id": item["id"],
         "family": item["family"],
         "held_out": item["held_out"],
+        **({"held_template": item["held_template"]} if "held_template" in item else {}),
         "finish": completion.finish,
         "tokens": completion.tokens,
         **verdict,
@@ -127,11 +144,21 @@ def _rate(rows, predicate):
     return round(sum(map(predicate, rows)) / len(rows), 3) if rows else None
 
 
+def _template_groups(rows):
+    if not any("held_template" in row for row in rows):
+        return {}
+    return {
+        "held_template": [row for row in rows if row["held_template"]],
+        "trained_template": [row for row in rows if not row["held_template"]],
+    }
+
+
 def _groups(rows):
     return {
         "all": rows,
         "seen": [row for row in rows if not row["held_out"]],
         "held": [row for row in rows if row["held_out"]],
+        **_template_groups(rows),
         **{family: [row for row in rows if row["family"] == family] for family in FAMILIES},
     }
 
@@ -172,22 +199,26 @@ def pass_at_k(rows):
 
 
 def paired(before, after, resamples=2000, seed=0):
-    """Pass change per item (after - before) over the items both hold, for all, seen and held out items alike.
+    """Pass change per item (after - before) over the items both hold, for all, seen, held out and template groups.
 
-    Each group gives its count, mean and 95% bootstrap interval over resampled items; raises when the sides'
-    item ids differ, since a paired number over different items means nothing.
+    Each group that holds a row gives its count, mean and 95% bootstrap interval over resampled items; raises when the
+    sides' item ids differ, since a paired number over different items means nothing.
     """
     old = {row["id"]: row for row in before}
     if old.keys() != {row["id"] for row in after}:
         raise ValueError("the two sides scored different items: pair rows of the same set and size only")
     rng = random.Random(seed)
     result = {}
-    for name, keep in (
-        ("all", lambda row: True),
-        ("seen", lambda row: not row["held_out"]),
-        ("held", lambda row: row["held_out"]),
-    ):
-        diffs = [int(row["passed"]) - int(old[row["id"]]["passed"]) for row in after if keep(row)]
+    groups = {
+        "all": after,
+        "seen": [row for row in after if not row["held_out"]],
+        "held": [row for row in after if row["held_out"]],
+        **_template_groups(after),
+    }
+    for name, rows in groups.items():
+        if not rows:
+            continue
+        diffs = [int(row["passed"]) - int(old[row["id"]]["passed"]) for row in rows]
         means = sorted(statistics.fmean(rng.choices(diffs, k=len(diffs))) for _ in range(resamples))
         result[name] = {
             "n": len(diffs),
@@ -202,7 +233,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--model", default=MODEL)
     parser.add_argument("--adapter", default=None)
-    parser.add_argument("--split", default="dev", choices=("dev", "eval"))
+    parser.add_argument("--split", default="dev", choices=("dev", "eval", "holdout"), help="holdout: template sets")
     parser.add_argument("--set", type=int, default=3, help="dev set 3 decides; eval sets are read once, at the end")
     parser.add_argument("--per-family", type=int, default=10)
     parser.add_argument("--max-new-tokens", type=int, default=2048)
@@ -222,7 +253,10 @@ def main():
         parser.error("--against and --rescore pair one answer per item: use them with --samples 1 only")
 
     print("toolchain", json.dumps(verify_toolchain()), flush=True)  # noqa: T201
-    items = eval_set(args.set, args.per_family, args.split)
+    if args.split == "holdout":
+        items = holdout_items(args.set, args.per_family)
+    else:
+        items = eval_set(args.set, args.per_family, args.split)
     workers = os.cpu_count() or 1
     started = time.perf_counter()
     with ThreadPoolExecutor(workers) as pool:

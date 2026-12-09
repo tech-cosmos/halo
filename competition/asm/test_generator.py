@@ -9,6 +9,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -20,13 +21,17 @@ from generator import (  # noqa: E402
     FAMILIES,
     FINAL_SETS,
     HELD_OUT_FAMILIES,
+    HOLDOUT_FAMILIES,
     INSTRUCTIONS,
     SEEN_FAMILIES,
     TESTS_PER_ITEM,
     build_item,
     eval_set,
+    is_held_template,
     item_key,
     reserved_keys,
+    template_holdout_set,
+    template_key,
     train_items,
 )
 
@@ -89,6 +94,38 @@ def test_train_items_repeat_no_reference():
 def test_key_ignores_whitespace_only():
     assert item_key("long target(long a)\n{\n    return a;\n}\n") == item_key("long target(long a) { return a; }")
     assert item_key("long target(long a) { return a; }") != item_key("long target(long a) { return -a; }")
+
+
+def test_template_key_masks_constants_and_whitespace_only():
+    assert template_key("long target(long a)\n{\n    return a * 3 + 0x1f;\n}\n") == template_key(
+        "long target(long a) { return a * -12 + 7u; }"
+    )
+    times, xor = "long target(long a) { return a * 3; }", "long target(long a) { return a ^ 3; }"
+    assert template_key(times) != template_key(xor)
+
+
+def test_held_template_draw_is_the_full_draw_without_held_templates():
+    full = train_items(1, 200)
+    held = train_items(1, 50, hold_templates=True)
+    assert any(map(is_held_template, full))  # the filter has work to do at this size
+    assert held == [item for item in full if not is_held_template(item)][:50]
+
+
+def test_template_holdout_set_splits_held_and_trained_templates_apart_from_train():
+    train = train_items(0, 400, hold_templates=True)
+    exclude = frozenset(item["key"] for item in eval_set(11, 3))
+    items = template_holdout_set(11, 3, train, exclude)
+    assert Counter((item["family"], item["held_template"]) for item in items) == {
+        (family, held): 3 for family in HOLDOUT_FAMILIES for held in (True, False)
+    }
+    trained = {template_key(item["source"]) for item in train}
+    for item in items:
+        assert item["held_template"] == is_held_template(item) == (template_key(item["source"]) not in trained)
+    keys = [key for item in items for key in (item["key"], item["stdin_key"])]
+    assert len(set(keys)) == len(keys)
+    assert set(keys).isdisjoint(exclude | {key for item in train for key in (item["key"], item["stdin_key"])})
+    with pytest.raises(ValueError, match="above the final sets"):
+        template_holdout_set(max(FINAL_SETS), 1, train)
 
 
 @pytest.mark.parametrize("family", FAMILIES)

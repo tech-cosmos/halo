@@ -20,6 +20,8 @@ EVAL_SEED_STRIDE = 100_000  # sets N and N + 1 share no index while items per se
 DEV_SETS = (3,)  # dev items decide everything before final scoring, base numbers included
 FINAL_SETS = (7, 8, 9)  # read once, at final scoring
 SET_PER_FAMILY = 25
+HOLDOUT_TEMPLATE_MODULUS = 5  # the template-holdout ablation keeps templates whose key is 0 modulo this out of train
+HOLDOUT_FAMILIES = ("map", "search", "reduce", "loop")  # families whose eval items all share a train template
 TESTS_PER_ITEM = 12
 NAME = "target"
 LONG_MIN, LONG_MAX = -(2**63), 2**63 - 1
@@ -840,16 +842,57 @@ def reserved_keys(per_family=SET_PER_FAMILY):
     return frozenset(key for item in items for key in (item["key"], item["stdin_key"]))
 
 
-def train_items(seed, count, exclude_keys=frozenset()):
+def template_key(c_source):
+    """Digest of a C reference with integer constants masked and whitespace collapsed: one key per family template."""
+    masked = re.sub(r"\b0x[0-9a-fA-F]+u?\b|\b\d+u?\b", "N", c_source)
+    masked = re.sub(r"-N\b", "N", re.sub(r"\(-N\)", "N", masked))
+    return hashlib.sha256(re.sub(r"\s+", " ", masked).strip().encode()).hexdigest()[:16]
+
+
+def is_held_template(item):
+    """Whether the template-holdout ablation keeps `item`'s template out of its train draw."""
+    return int(template_key(item["source"]), 16) % HOLDOUT_TEMPLATE_MODULUS == 0
+
+
+def train_items(seed, count, exclude_keys=frozenset(), hold_templates=False):
     """Return `count` distinct train items for training seed `seed`.
 
-    An item is skipped when its reference or stdin key is excluded or its reference repeats an earlier item's.
+    An item is skipped when its reference or stdin key is excluded, its reference repeats an earlier item's, or, with
+    `hold_templates`, its template is held out (`is_held_template`).
     """
     items, seen, index = [], set(exclude_keys), seed * EVAL_SEED_STRIDE
     while len(items) < count:
         item = build_item("train", index)
         index += 1
-        if seen.isdisjoint((item["key"], item["stdin_key"])):
+        if seen.isdisjoint((item["key"], item["stdin_key"])) and not (hold_templates and is_held_template(item)):
             seen.add(item["key"])
             items.append(item)
+    return items
+
+
+def template_holdout_set(set_seed, per_family, train, exclude_keys=frozenset()):
+    """Return eval items of HOLDOUT_FAMILIES from set `set_seed`: `per_family` held-template and `per_family` trained.
+
+    A trained item's template is one of `train`'s; a held one's is held out (`is_held_template`), so a draw with
+    `hold_templates` never trained it. Items carry `held_template`; none shares a reference or stdin key with `train`,
+    `exclude_keys` or an earlier item. Sets up to the last of FINAL_SETS are refused: their indices hold scored items.
+    """
+    if set_seed <= max(FINAL_SETS):
+        raise ValueError(f"template-holdout sets start above the final sets {FINAL_SETS}, got {set_seed}")
+    trained = {template_key(item["source"]) for item in train}
+    seen = set(exclude_keys) | {key for item in train for key in (item["key"], item["stdin_key"])}
+    left = {(family, held): per_family for family in HOLDOUT_FAMILIES for held in (True, False)}
+    items, index = [], set_seed * EVAL_SEED_STRIDE
+    while any(left.values()):
+        family = HOLDOUT_FAMILIES[index % len(HOLDOUT_FAMILIES)]
+        item = build_item("eval", index, family)
+        index += 1
+        held = is_held_template(item)
+        if not left[family, held] or not seen.isdisjoint((item["key"], item["stdin_key"])):
+            continue
+        if not held and template_key(item["source"]) not in trained:
+            continue
+        seen.update((item["key"], item["stdin_key"]))
+        left[family, held] -= 1
+        items.append({**item, "held_template": held})
     return items

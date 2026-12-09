@@ -7,7 +7,7 @@
 # Usage: OUT_DIR=... HF_HOME=... [HF_TOKEN=...] bash competition/asm/jarvis/run_seed.sh SEED VARIANT [--dry-run]
 set -euo pipefail
 
-USAGE="usage: run_seed.sh SEED V0|V1|V2|V3|V4 [--dry-run]"
+USAGE="usage: run_seed.sh SEED V0|V1|V2|V3|V4|V2H [--dry-run]"
 SEED=${1:?$USAGE}
 VARIANT=${2:?$USAGE}
 DRY=0
@@ -15,12 +15,14 @@ DRY=0
 [[ $SEED =~ ^[0-9]+$ ]] || { echo "SEED must be a non-negative integer, got '$SEED'" >&2; exit 2; }
 # variant: optimizer steps, the checkpoint read, learning-rate factor, replay rows (a quarter of the ASM rows = a fifth
 # of the mix, so the ASM rows are seen once as in V0). V0 is the seed-0 recipe; the others change one or two things.
+HOLD=  # sft.py --hold-templates: the draw keeps held templates out (generator.is_held_template)
 case $VARIANT in
     V0) STEPS=600 READ_STEP=600 LR_SCALE=1 REPLAY=0 ;;
     V1) STEPS=600 READ_STEP=300 LR_SCALE=1 REPLAY=0 ;;     # V0's run, read halfway through its schedule
     V2) STEPS=750 READ_STEP=750 LR_SCALE=1 REPLAY=2400 ;;  # + base Lightning's own replies to general instructions
     V3) STEPS=600 READ_STEP=600 LR_SCALE=0.5 REPLAY=0 ;;   # half the learning rate
     V4) STEPS=750 READ_STEP=750 LR_SCALE=0.5 REPLAY=2400 ;;  # V2 and V3 together
+    V2H) STEPS=750 READ_STEP=750 LR_SCALE=1 REPLAY=2400 HOLD=--hold-templates ;;  # V2, a fifth of templates held out
     *) echo "$USAGE" >&2; exit 2 ;;
 esac
 : "${OUT_DIR:?set OUT_DIR to a large writable directory}" "${HF_HOME:?set HF_HOME to the model cache directory}"
@@ -95,13 +97,13 @@ stop_after preflight
 
 # --- 2. data: this seed's train items (disjoint from dev, final and the worked example) with gcc -O2 gold ---
 if [ ! -f "$W/DRAW.sha256" ]; then
-    step data "$DATA_TIMEOUT" python competition/asm/sft.py --out "$W" --seed "$SEED" --rows "$ROWS"
+    step data "$DATA_TIMEOUT" python competition/asm/sft.py --out "$W" --seed "$SEED" --rows "$ROWS" $HOLD
     [ $DRY = 1 ] || (cd "$W" && sha256sum train.jsonl config.yaml > DRAW.sha256)
 fi
 if [ $DRY = 0 ]; then
     (cd "$W" && sha256sum -c --quiet DRAW.sha256) || { say "REFUSED: train.jsonl or config.yaml changed after the draw"; exit 3; }
     cat "$W/DRAW.sha256"
-    if [ "$SEED" = 0 ] && ! grep -q "^$SEED0_TRAIN_SHA  train.jsonl" "$W/DRAW.sha256"; then
+    if [ "$SEED" = 0 ] && [ -z "$HOLD" ] && ! grep -q "^$SEED0_TRAIN_SHA  train.jsonl" "$W/DRAW.sha256"; then
         say "REFUSED: seed 0 must reproduce train.jsonl $SEED0_TRAIN_SHA"; exit 3
     fi
 fi

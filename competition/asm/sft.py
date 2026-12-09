@@ -30,11 +30,14 @@ def answer(gold):
     return f"```asm\n{gold}```"
 
 
-def train_rows(seed, count, example):
-    """Return `count` chat rows of distinct train items of `seed`, kept apart from dev and final sets and `example`."""
+def train_rows(seed, count, example, hold_templates=False):
+    """Return `count` chat rows of distinct train items of `seed`, kept apart from dev and final sets and `example`.
+
+    `hold_templates` draws the template-holdout ablation: no item of a held template (generator.is_held_template).
+    """
     if seed == EXAMPLE_TRAIN_SEED:
         raise ValueError(f"train seed {seed} holds the prompt's worked example; train on another seed")
-    items = train_items(seed, count, reserved_keys() | {example["key"], example["stdin_key"]})
+    items = train_items(seed, count, reserved_keys() | {example["key"], example["stdin_key"]}, hold_templates)
     with ThreadPoolExecutor(os.cpu_count() or 1) as pool:
         golds = list(pool.map(lambda item: compile_reference(item, "-O2")[0], items))
     return [
@@ -53,6 +56,7 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--rows", type=int, default=9600, help="distinct train items, one optimizer step per 16")
+    parser.add_argument("--hold-templates", action="store_true", help="draw no item of a held template")
     args = parser.parse_args()
 
     config = yaml.safe_load(CONFIG.read_text())
@@ -61,7 +65,8 @@ def main():
         raise ValueError(f"--rows {args.rows} is not a multiple of the {rows_per_step} rows of one optimizer step")
     args.out.mkdir(parents=True, exist_ok=True)
     data = args.out / "train.jsonl"
-    text = "".join(json.dumps(row) + "\n" for row in train_rows(args.seed, args.rows, worked_example()))
+    rows = train_rows(args.seed, args.rows, worked_example(), args.hold_templates)
+    text = "".join(json.dumps(row) + "\n" for row in rows)
     data.write_text(text)
     config.update(
         dataset=[str(data)],
@@ -72,7 +77,9 @@ def main():
     )
     (args.out / "config.yaml").write_text(yaml.safe_dump(config, sort_keys=False))
     digest = hashlib.sha256(text.encode()).hexdigest()
-    print(f"train.jsonl: {args.rows} rows, seed {args.seed}, sha256 {digest}; {config['max_steps']} steps")  # noqa: T201
+    held = ", templates held" if args.hold_templates else ""
+    steps = config["max_steps"]
+    print(f"train.jsonl: {args.rows} rows, seed {args.seed}{held}, sha256 {digest}; {steps} steps")  # noqa: T201
 
 
 if __name__ == "__main__":

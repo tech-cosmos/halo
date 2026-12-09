@@ -139,6 +139,21 @@ def test_paired_change_counts_each_item_once_and_refuses_other_items():
         paired(before, after[1:])
 
 
+def test_paired_and_summary_split_held_and_trained_templates_and_skip_empty_groups():
+    row = {"family": "map", "held_out": False, "passed": False}
+    before = [{**row, "id": i, "held_template": i < 4} for i in range(10)]
+    after = [{**row, "passed": row["id"] in {0, 5, 6, 7}} for row in before]
+    change = paired(before, after)
+    assert (change["held_template"]["n"], change["held_template"]["mean"]) == (4, 0.25)
+    assert (change["trained_template"]["n"], change["trained_template"]["mean"]) == (6, 0.5)
+    assert "held" not in change
+    sizes = {"stage": "ok", "finish": "stop", "tokens": 1, "instructions": 1, "gcc_o0": 2, "gcc_o2": 1}
+    rows = [{**row, **sizes} for row in after]
+    assert (summarize(rows)["pass"]["held_template"], summarize(rows)["pass"]["trained_template"]) == (0.25, 0.5)
+    plain = [{key: value for key, value in row.items() if key != "held_template"} for row in rows]
+    assert "held_template" not in summarize(plain)["pass"] and "held_template" not in paired(plain, plain)
+
+
 def test_pass_at_k_counts_an_item_once_if_any_sample_passes_and_refuses_uneven_k():
     rows = [
         {**_row("arith", False, passed, "ok", instructions=20), "id": item, "sample": n}
