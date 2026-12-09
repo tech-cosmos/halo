@@ -17,6 +17,9 @@ HELD_OUT_FAMILIES = ("string", "struct", "recursion")
 FAMILIES = SEEN_FAMILIES + HELD_OUT_FAMILIES  # the eval roster: its order fixes every eval seed
 SPLITS = ("train", "dev", "eval")
 EVAL_SEED_STRIDE = 100_000  # sets N and N + 1 share no index while items per set stay below it
+DEV_SETS = (3,)  # dev items decide everything before final scoring, base numbers included
+FINAL_SETS = (7, 8, 9)  # read once, at final scoring
+SET_PER_FAMILY = 25
 TESTS_PER_ITEM = 12
 NAME = "target"
 LONG_MIN, LONG_MAX = -(2**63), 2**63 - 1
@@ -482,21 +485,28 @@ def _string(rng):
             sample,
         )
     if variant == 2:
-        k = rng.randint(1, 25)
+        k, upper = rng.randint(1, 25), rng.randrange(3)  # upper case: lowered, kept, or rotated by k too
+        upper_step = ("*s = *s - 'A' + 'a';", "continue;", f"*s = 'A' + (*s - 'A' + {k}) % 26;")[upper]
         body = (
             f"{loop}\n        if (*s >= 'a' && *s <= 'z')\n            *s = 'a' + (*s - 'a' + {k}) % 26;\n"
-            f"        else if (*s >= 'A' && *s <= 'Z')\n            *s = *s - 'A' + 'a';\n"
+            f"        else if (*s >= 'A' && *s <= 'Z')\n            {upper_step}\n"
         )
 
-        def model(s):
-            out = "".join(
-                chr(97 + (ord(ch) - 97 + k) % 26) if ch.islower() else ch.lower() if ch.isupper() else ch for ch in s
-            )
-            return None, [out]
+        def shift(ch):
+            if ch.islower():
+                return chr(97 + (ord(ch) - 97 + k) % 26)
+            if ch.isupper():
+                return (ch.lower(), ch, chr(65 + (ord(ch) - 65 + k) % 26))[upper]
+            return ch
 
-        return Func("void", (Param("char *", "s", "mstr"),), body, model, sample)
+        return Func("void", (Param("char *", "s", "mstr"),), body, lambda s: (None, ["".join(map(shift, s))]), sample)
+    chars = "".join(sorted(rng.sample(_ALPHABET[:26] + " .!", rng.randint(1, 6))))
+    same = rng.random() < 0.5  # a run of one repeated character from the set, or of any characters from it
+    member = " || ".join(f"*s == '{ch}'" for ch in chars)
+    grow = f"({member}) && *s == prev" if same else f"{member}"
     body = (
-        "    int best = 0, run = 0;\n    char prev = 0;\n" + loop + " {\n        run = *s == prev ? run + 1 : 1;\n"
+        "    int best = 0, run = 0;\n    char prev = 0;\n" + loop + " {\n"
+        f"        run = {grow} ? run + 1 : ({member}) ? 1 : 0;\n"
         "        prev = *s;\n        if (run > best)\n            best = run;\n    }\n    return best;\n"
     )
 
@@ -504,7 +514,7 @@ def _string(rng):
         best = run = 0
         prev = ""
         for ch in s:
-            run = run + 1 if ch == prev else 1
+            run = run + 1 if ch in chars and (ch == prev or not same) else 1 if ch in chars else 0
             prev, best = ch, max(best, run)
         return best, []
 
@@ -803,11 +813,29 @@ def item_key(c_source):
 
 
 def eval_set(set_seed, per_family, split="eval"):
-    """Return `per_family` items of every family for eval or dev set `set_seed`, families interleaved."""
+    """Return `per_family` items of every family for eval or dev set `set_seed`, families interleaved.
+
+    An item whose reference repeats an earlier one of the set, or for an eval set any item of DEV_SETS, is skipped,
+    so a smaller set is a prefix of a larger.
+    """
     if split == "train":
         raise ValueError("eval_set draws eval or dev items; train items come from train_items")
-    base = set_seed * EVAL_SEED_STRIDE
-    return [build_item(split, base + k, FAMILIES[k % len(FAMILIES)]) for k in range(per_family * len(FAMILIES))]
+    seen = set() if split == "dev" else {item["key"] for s in DEV_SETS for item in eval_set(s, SET_PER_FAMILY, "dev")}
+    items, index = [], set_seed * EVAL_SEED_STRIDE
+    while len(items) < per_family * len(FAMILIES):
+        item = build_item(split, index, FAMILIES[len(items) % len(FAMILIES)])
+        index += 1
+        if item["key"] not in seen:
+            seen.add(item["key"])
+            items.append(item)
+    return items
+
+
+def reserved_keys(per_family=SET_PER_FAMILY):
+    """Return the reference and stdin keys of every dev and final set item: the keys a train draw must skip."""
+    items = [item for s in DEV_SETS for item in eval_set(s, per_family, "dev")]
+    items += [item for s in FINAL_SETS for item in eval_set(s, per_family)]
+    return frozenset(key for item in items for key in (item["key"], item["stdin_key"]))
 
 
 def train_items(seed, count, exclude_keys=frozenset()):

@@ -16,7 +16,9 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent))
 
 from generator import (  # noqa: E402
+    DEV_SETS,
     FAMILIES,
+    FINAL_SETS,
     HELD_OUT_FAMILIES,
     INSTRUCTIONS,
     SEEN_FAMILIES,
@@ -24,6 +26,7 @@ from generator import (  # noqa: E402
     build_item,
     eval_set,
     item_key,
+    reserved_keys,
     train_items,
 )
 
@@ -57,6 +60,24 @@ def test_train_items_skip_excluded_keys(key):
     again = train_items(1, 3, exclude_keys={first[0][key]})
     assert first[0][key] not in {item[key] for item in again}
     assert again[0] == first[1]
+
+
+def test_sets_repeat_no_reference_and_final_sets_skip_dev():
+    dev = eval_set(DEV_SETS[0], 25, "dev")
+    assert dev[:30] == eval_set(DEV_SETS[0], 3, "dev")
+    dev_keys = {item["key"] for item in dev}
+    assert len(dev_keys) == len(dev)
+    for final in FINAL_SETS:
+        keys = [item["key"] for item in eval_set(final, 25)]
+        assert len(set(keys)) == len(keys) and dev_keys.isdisjoint(keys)
+
+
+def test_train_shares_no_reference_or_stdin_with_dev_and_final_sets():
+    reserved = reserved_keys()
+    unfiltered = train_items(0, 400)
+    assert any(item["key"] in reserved for item in unfiltered)  # the filter has work to do at this size
+    for item in train_items(0, 400, reserved):
+        assert reserved.isdisjoint((item["key"], item["stdin_key"])), item["id"]
 
 
 def test_key_ignores_whitespace_only():
