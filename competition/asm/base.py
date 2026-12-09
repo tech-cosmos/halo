@@ -1,8 +1,8 @@
 """Score a model on an assembly dev or eval set: greedy answers, checked against each item's C reference.
 
-One command gives the step-1 base numbers: pass rate per family (seen and held out), the share of answers that do
-not assemble, answer size against gcc -O0 and -O2, seconds and peak GPU memory per item. It first checks every
-item's gcc -O2 gold with the same checker, so a broken task or checker fails the run before any model is scored.
+One command gives base and trained numbers alike: pass rate per family (seen and held out), the share of answers
+that do not assemble, answer size against gcc -O0 and -O2, seconds and peak GPU memory per item. Every prompt carries
+one worked example; every item's gcc -O2 gold is checked first, so a broken task or checker fails before scoring.
 """
 
 import argparse
@@ -21,7 +21,14 @@ import torch
 sys.path.insert(0, str(Path(__file__).parent))
 
 from checker import check, compile_reference, expected_output, verify_toolchain  # noqa: E402
-from generator import FAMILIES, HELD_OUT_FAMILIES, eval_set  # noqa: E402
+from generator import (  # noqa: E402
+    EVAL_SEED_STRIDE,
+    FAMILIES,
+    HELD_OUT_FAMILIES,
+    build_item,
+    eval_set,
+    reserved_keys,
+)
 from textgen import Chat, ChatGenerator  # noqa: E402
 
 MODEL = "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16"
@@ -30,6 +37,8 @@ CHAT_TEMPLATE = (
     Path(__file__).resolve().parents[2] / "jinja-templates/nemotron-h/nemotron-3.5-lightning-no-thinking.jinja"
 )
 FENCE = re.compile(r"```[^\n`]*\n(.*?)```", re.DOTALL)
+EXAMPLE_TRAIN_SEED = 99  # train seed of the prompt's worked example; no training run draws it
+EXAMPLE_FAMILY = "reduce"
 
 
 def extract_assembly(text):
@@ -52,6 +61,25 @@ def gold_record(item):
     if not verdict["passed"]:
         raise RuntimeError(f"{item['id']}: gcc -O2 gold fails the checker at {verdict['stage']}: {verdict['reason']}")
     return {"expected": expected, "gold": gold, "o2": o2, "o0": o0}
+
+
+def worked_example():
+    """Return the prompt's worked example: the first train item of EXAMPLE_TRAIN_SEED and its checked gcc -O2 gold.
+
+    Raises when the item shares a reference or stdin key with a dev or final item.
+    """
+    item = build_item("train", EXAMPLE_TRAIN_SEED * EVAL_SEED_STRIDE, EXAMPLE_FAMILY)
+    if not reserved_keys().isdisjoint((item["key"], item["stdin_key"])):
+        raise RuntimeError(f"worked example {item['id']} repeats a dev or final item: pick another EXAMPLE_TRAIN_SEED")
+    return {**item, "gold": gold_record(item)["gold"]}
+
+
+def prompt_text(item, example):
+    """The user turn for `item`: the worked example's C function and gold answer, then the item's own prompt."""
+    return (
+        f"Example of a C function and a correct answer:\n\n```c\n{example['source']}```\n\n"
+        f"```asm\n{example['gold']}```\n\n{item['prompt']}"
+    )
 
 
 def score_row(item, completion, gold):
@@ -113,7 +141,7 @@ def main():
     parser.add_argument("--split", default="dev", choices=("dev", "eval"))
     parser.add_argument("--set", type=int, default=3, help="dev set 3 decides; eval sets are read once, at the end")
     parser.add_argument("--per-family", type=int, default=10)
-    parser.add_argument("--max-new-tokens", type=int, default=1024)
+    parser.add_argument("--max-new-tokens", type=int, default=2048)
     parser.add_argument("--batch-size", type=int, default=64)
     parser.add_argument("--examples", type=int, default=3, help="gold answers to print")
     parser.add_argument("--out", type=Path, required=True, help="JSON lines of scored answers")
@@ -127,6 +155,8 @@ def main():
     with ThreadPoolExecutor(workers) as pool:
         golds = list(pool.map(gold_record, items))
     print(f"gold: {len(items)} items pass at gcc -O2 in {time.perf_counter() - started:.1f} s", flush=True)  # noqa: T201
+    example = worked_example()
+    print(f"--- worked example {example['id']} ({example['family']}), in every prompt:\n{example['gold']}", flush=True)  # noqa: T201
     for item, gold in list(zip(items, golds, strict=True))[: args.examples]:
         print(f"--- gold {item['id']} ({item['family']}, {gold['o2']} instructions at -O2, {gold['o0']} at -O0)")  # noqa: T201
         print(item["prompt"], "\n", gold["gold"], sep="", flush=True)  # noqa: T201
@@ -138,7 +168,7 @@ def main():
     started = time.perf_counter()
     generator = ChatGenerator(args.model, args.adapter, revision=revision, chat_template=template)
     loaded = time.perf_counter()
-    chats = [Chat([{"role": "user", "content": item["prompt"]}]) for item in items]
+    chats = [Chat([{"role": "user", "content": prompt_text(item, example)}]) for item in items]
     completions = [
         c[0] for c in generator.generate(chats, max_new_tokens=args.max_new_tokens, batch_size=args.batch_size)
     ]
@@ -160,6 +190,7 @@ def main():
     summary["run"] = {
         "model": f"{args.model}@{revision}", "adapter": args.adapter, "split": args.split, "set": args.set,
         "per_family": args.per_family, "held_out": list(HELD_OUT_FAMILIES), "max_new_tokens": args.max_new_tokens,
+        "example": example["id"],
     }  # fmt: skip
     print("SUMMARY", json.dumps(summary), flush=True)  # noqa: T201
 

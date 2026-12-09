@@ -90,7 +90,8 @@ def test_item_shape(family):
     item = build_item("eval", 11, family)
     assert item["expected"].count("\n") == TESTS_PER_ITEM == int(item["stdin"].split()[0])
     types = item["header"].removesuffix(item["reference"].split("\n", 1)[0] + ";\n")
-    assert item["prompt"] == f"{INSTRUCTIONS}\n\n```c\n{types}{item['reference']}```"  # no case shown
+    assert item["source"] == f"{types}{item['reference']}"
+    assert item["prompt"] == f"{INSTRUCTIONS}\n\n```c\n{item['source']}```"  # no case shown
     assert types != item["header"]
 
 

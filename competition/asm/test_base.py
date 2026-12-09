@@ -10,8 +10,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-from base import extract_assembly, gold_record, score_row, summarize  # noqa: E402
-from generator import FAMILIES, eval_set  # noqa: E402
+from base import extract_assembly, gold_record, prompt_text, score_row, summarize, worked_example  # noqa: E402
+from generator import FAMILIES, HELD_OUT_FAMILIES, eval_set, reserved_keys  # noqa: E402
 from textgen import Completion  # noqa: E402
 
 
@@ -81,3 +81,16 @@ def test_score_row_passes_gold_and_fails_another_items_gold(items_and_golds):
     assert other["stage"] in {"compare", "run", "abi"}
     unfenced = score_row(items[0], Completion(golds[0]["gold"], "stop", 50), golds[0])
     assert (unfenced["passed"], unfenced["stage"]) == (False, "format")
+
+
+def test_worked_example_is_a_seen_train_item_kept_apart_from_dev_and_final_sets(items_and_golds):
+    example = worked_example()
+    assert example["split"] == "train"
+    assert example["family"] not in HELD_OUT_FAMILIES
+    assert reserved_keys().isdisjoint((example["key"], example["stdin_key"]))
+    assert score_row(example, Completion(f"```asm\n{example['gold']}```", "stop", 50), gold_record(example))["passed"]
+    items, _ = items_and_golds
+    text = prompt_text(items[0], example)
+    assert text.endswith(items[0]["prompt"])
+    assert text.count(example["source"]) == 1
+    assert example["gold"] in text

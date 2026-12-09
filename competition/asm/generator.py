@@ -767,8 +767,8 @@ def _sample_cases(func, rng):
 def build_item(split, seed, family=None):
     """Return the task for (`split`, `seed`) in the checker's schema; `family` pins one, held out of train splits.
 
-    `header`, `reference`, `harness` and `stdin` are what the checker builds and runs; `prompt` shows the
-    header's types and the reference, never a case; `expected` is the Python model's output for the cases.
+    `header`, `reference`, `harness` and `stdin` are what the checker builds and runs; `prompt` shows
+    `source`, the header's types and the reference, never a case; `expected` is the Python model's output for the cases.
     """
     if split not in SPLITS:
         raise ValueError(f"split must be one of {SPLITS}, got {split!r}")
@@ -788,6 +788,7 @@ def build_item(split, seed, family=None):
             continue
     signature = _signature(func)
     reference = f"{signature}\n{{\n{func.body}}}\n"
+    source = func.decls + reference
     stdin = f"{len(cases)}\n" + "".join(f"{case}\n" for case in cases)
     return {
         "id": f"asm-{split}-{seed}",
@@ -801,8 +802,9 @@ def build_item(split, seed, family=None):
         "harness": _HARNESS_HEAD + _harness_case(func) + "    }\n    return 0;\n}\n",
         "stdin": stdin,
         "expected": "".join(f"{line}\n" for line in expected),
-        "prompt": f"{INSTRUCTIONS}\n\n```c\n{func.decls}{reference}```",
-        "key": item_key(func.decls + reference),
+        "source": source,
+        "prompt": f"{INSTRUCTIONS}\n\n```c\n{source}```",
+        "key": item_key(source),
         "stdin_key": hashlib.sha256(stdin.encode()).hexdigest()[:16],
     }
 
