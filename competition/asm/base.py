@@ -26,6 +26,7 @@ from generator import (  # noqa: E402
     EVAL_SEED_STRIDE,
     FAMILIES,
     HELD_OUT_FAMILIES,
+    SEEN_FAMILIES,
     build_item,
     eval_set,
     reserved_keys,
@@ -64,23 +65,32 @@ def gold_record(item):
     return {"expected": expected, "gold": gold, "o2": o2, "o0": o0}
 
 
-def worked_example():
-    """Return the prompt's worked example: the first train item of EXAMPLE_TRAIN_SEED and its checked gcc -O2 gold.
+def worked_example(family=EXAMPLE_FAMILY):
+    """Return a worked example: the first `family` train item of EXAMPLE_TRAIN_SEED and its checked gcc -O2 gold.
 
     Raises when the item shares a reference or stdin key with a dev or final item.
     """
-    item = build_item("train", EXAMPLE_TRAIN_SEED * EVAL_SEED_STRIDE, EXAMPLE_FAMILY)
+    item = build_item("train", EXAMPLE_TRAIN_SEED * EVAL_SEED_STRIDE, family)
     if not reserved_keys().isdisjoint((item["key"], item["stdin_key"])):
         raise RuntimeError(f"worked example {item['id']} repeats a dev or final item: pick another EXAMPLE_TRAIN_SEED")
     return {**item, "gold": gold_record(item)["gold"]}
 
 
-def prompt_text(item, example):
-    """The user turn for `item`: the worked example's C function and gold answer, then the item's own prompt."""
-    return (
-        f"Example of a C function and a correct answer:\n\n```c\n{example['source']}```\n\n"
-        f"```asm\n{example['gold']}```\n\n{item['prompt']}"
-    )
+def worked_examples(shots):
+    """Return `shots` worked examples of distinct seen families, EXAMPLE_FAMILY's first (the one-example prompt's)."""
+    families = (EXAMPLE_FAMILY, *(f for f in SEEN_FAMILIES if f != EXAMPLE_FAMILY))
+    if not 1 <= shots <= len(families):
+        raise ValueError(f"shots must be 1 to {len(families)} (one worked example per seen family), got {shots}")
+    return [worked_example(family) for family in families[:shots]]
+
+
+def prompt_text(item, *examples):
+    """The user turn for `item`: each worked example's C function and gold answer, then the item's own prompt."""
+    head = "Example of a C function and a correct answer"
+    if len(examples) > 1:
+        head = "Examples of C functions and correct answers"
+    shown = "".join(f"```c\n{e['source']}```\n\n```asm\n{e['gold']}```\n\n" for e in examples)
+    return f"{head}:\n\n{shown}{item['prompt']}"
 
 
 def score_row(item, completion, gold):
@@ -181,6 +191,7 @@ def main():
     parser.add_argument("--max-new-tokens", type=int, default=2048)
     parser.add_argument("--batch-size", type=int, default=64)
     parser.add_argument("--examples", type=int, default=3, help="gold answers to print")
+    parser.add_argument("--shots", type=int, default=1, help="worked examples in every prompt (the eval setting: 1)")
     parser.add_argument("--out", type=Path, required=True, help="JSON lines of scored answers")
     parser.add_argument("--gold-only", action="store_true", help="check the gold and stop, with no model")
     parser.add_argument("--against", type=Path, help="scored rows of another model on the same items: paired change")
@@ -194,8 +205,9 @@ def main():
     with ThreadPoolExecutor(workers) as pool:
         golds = list(pool.map(gold_record, items))
     print(f"gold: {len(items)} items pass at gcc -O2 in {time.perf_counter() - started:.1f} s", flush=True)  # noqa: T201
-    example = worked_example()
-    print(f"--- worked example {example['id']} ({example['family']}), in every prompt:\n{example['gold']}", flush=True)  # noqa: T201
+    examples = worked_examples(args.shots)
+    for example in examples:
+        print(f"--- worked example {example['id']} ({example['family']}), in every prompt:\n{example['gold']}", flush=True)  # noqa: T201
     for item, gold in list(zip(items, golds, strict=True))[: args.examples]:
         print(f"--- gold {item['id']} ({item['family']}, {gold['o2']} instructions at -O2, {gold['o0']} at -O0)")  # noqa: T201
         print(item["prompt"], "\n", gold["gold"], sep="", flush=True)  # noqa: T201
@@ -211,7 +223,7 @@ def main():
     else:
         generator = ChatGenerator(args.model, args.adapter, revision=revision, chat_template=template)
         loaded = time.perf_counter()
-        chats = [Chat([{"role": "user", "content": prompt_text(item, example)}]) for item in items]
+        chats = [Chat([{"role": "user", "content": prompt_text(item, *examples)}]) for item in items]
         completions = [
             c[0] for c in generator.generate(chats, max_new_tokens=args.max_new_tokens, batch_size=args.batch_size)
         ]
@@ -234,7 +246,7 @@ def main():
     summary["run"] = {
         "model": f"{args.model}@{revision}", "adapter": args.adapter, "split": args.split, "set": args.set,
         "per_family": args.per_family, "held_out": list(HELD_OUT_FAMILIES), "max_new_tokens": args.max_new_tokens,
-        "example": example["id"], "rescored": str(args.rescore) if args.rescore else None,
+        "example": examples[0]["id"], "shots": args.shots, "rescored": str(args.rescore) if args.rescore else None,
     }  # fmt: skip
     print("SUMMARY", json.dumps(summary), flush=True)  # noqa: T201
     if args.against:

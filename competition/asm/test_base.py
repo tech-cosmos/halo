@@ -20,6 +20,7 @@ from base import (  # noqa: E402
     score_row,
     summarize,
     worked_example,
+    worked_examples,
 )
 from generator import FAMILIES, HELD_OUT_FAMILIES, eval_set, reserved_keys  # noqa: E402
 from textgen import Completion  # noqa: E402
@@ -104,6 +105,26 @@ def test_worked_example_is_a_seen_train_item_kept_apart_from_dev_and_final_sets(
     assert text.endswith(items[0]["prompt"])
     assert text.count(example["source"]) == 1
     assert example["gold"] in text
+
+
+def test_one_shot_prompt_is_the_eval_setting_text_and_more_shots_add_distinct_seen_families(items_and_golds):
+    items, _ = items_and_golds
+    one = worked_example()
+    assert prompt_text(items[0], one) == (
+        f"Example of a C function and a correct answer:\n\n```c\n{one['source']}```\n\n"
+        f"```asm\n{one['gold']}```\n\n{items[0]['prompt']}"
+    )
+    three = worked_examples(3)
+    assert three[0] == one
+    assert len({e["family"] for e in three}) == 3
+    assert not {e["family"] for e in three} & set(HELD_OUT_FAMILIES)
+    assert reserved_keys().isdisjoint(k for e in three for k in (e["key"], e["stdin_key"]))
+    text = prompt_text(items[0], *three)
+    assert text.startswith("Examples of C functions and correct answers:")
+    assert all(text.count(e["source"]) == 1 and e["gold"] in text for e in three)
+    assert text.endswith(items[0]["prompt"])
+    with pytest.raises(ValueError, match="shots must be"):
+        worked_examples(len(FAMILIES))
 
 
 def test_paired_change_counts_each_item_once_and_refuses_other_items():

@@ -35,6 +35,7 @@ REPLAY_ROWS=competition/asm/jarvis/replay.jsonl.gz
 REPLAY_SHA=67a7367da09a499bfcdefdfe1d0a49003aded213aed5f41070a636735cdc83b8  # of the uncompressed rows
 HF_REPO=${HF_REPO:-tech-cosmos-halo/asm-nemotron-runs}
 PUSH=${PUSH:-1}
+GUARD=${GUARD:-1}  # 0: no guard (seeds after the pick; the guard reads the final adapter), the upload still runs
 STOP_AFTER=${STOP_AFTER:-}  # preflight | data | train | read | guard: end the run after that step (smoke tests)
 TEST_TIMEOUT=${TEST_TIMEOUT:-1200}
 DATA_TIMEOUT=${DATA_TIMEOUT:-3600}
@@ -199,10 +200,12 @@ fi
 stop_after read
 
 # --- 5. the original guard on checkpoint-$READ_STEP: base and adapter on this GPU, rule PASS or FAIL ---
-if [ ! -f "$W/guard/guard-summary.json" ]; then
+if [ "$GUARD" = 0 ]; then
+    say "guard skipped (GUARD=0)"
+elif [ ! -f "$W/guard/guard-summary.json" ]; then
     step guard $((GUARD_TIMEOUT + 900)) bash -c "bash competition/asm/jarvis/guard.sh '$READ' '$W/guard' > '$W/guard.log' 2>&1"
 fi
-[ $DRY = 1 ] || grep -h '^RULE' "$W/guard.log"
+[ $DRY = 1 ] || [ "$GUARD" = 0 ] || grep -h '^RULE' "$W/guard.log"
 stop_after guard
 
 # --- 6. upload: adapter + rows + summaries + logs to $HF_REPO under <variant>/seed<N>/ (HF_TOKEN from the env) ---

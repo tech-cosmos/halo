@@ -2,7 +2,8 @@
 
 Runs from competition/svg of commit GUARD_COMMIT (guard.sh extracts it) on that commit's item lists, plus 1,500 more
 MMLU items for the pooled 1,900-item knowledge read. Each (side, area) is a file, so a rerun skips what is done.
-    guard.py run <out> <adapter>     guard.py compare <out>     guard.py overlap <rows.jsonl>
+    guard.py run <out> <adapter> [batch] [area,...]     guard.py compare <out>     guard.py areas <out>
+    guard.py overlap <rows.jsonl>
 """
 
 import contextlib
@@ -46,8 +47,8 @@ def _load(out, side, area):
     return json.loads((out / f"{side}-{area}.json").read_text())["items"]
 
 
-def run(out, adapter, batch_size):
-    todo = [(side, area) for area in ITEM_IDS for side in SIDES if not (out / f"{side}-{area}.json").is_file()]
+def run(out, adapter, batch_size, areas=tuple(ITEM_IDS)):
+    todo = [(side, area) for area in areas for side in SIDES if not (out / f"{side}-{area}.json").is_file()]
     template = hashlib.sha256(CHAT_TEMPLATE.read_bytes()).hexdigest()
     print(f"model {MODEL} revision {REVISION} template {template} adapter {adapter} to do {todo}", flush=True)  # noqa: T201
     if not todo:
@@ -105,6 +106,15 @@ def summarize(out):
     return 0 if passed else 1
 
 
+def scored_areas(out):
+    """Print the paired change of each area both sides have scored, with no rule: the rule needs every area."""
+    for area in ITEM_IDS:
+        if all((out / f"{side}-{area}.json").is_file() for side in SIDES):
+            pair = _paired(*({r["id"]: r["score"] for r in _load(out, side, area)} for side in SIDES))
+            print(f"AREA {area} {json.dumps(pair)}")  # noqa: T201
+    return 0
+
+
 def overlap(rows_path):
     """Exit 1 when a row's prompt or reply shares a 10-word run with any text of the guard's source files."""
     index = GuardOverlap(guard_texts())
@@ -118,6 +128,9 @@ if __name__ == "__main__":
     mode, target = sys.argv[1], sys.argv[2]
     if mode == "run":
         Path(target).mkdir(parents=True, exist_ok=True)
-        run(Path(target), sys.argv[3], int(sys.argv[4]) if len(sys.argv) > 4 else 64)
+        areas = sys.argv[5].split(",") if len(sys.argv) > 5 else list(ITEM_IDS)
+        if unknown := set(areas) - set(ITEM_IDS):
+            raise SystemExit(f"unknown guard areas {sorted(unknown)}: pick from {list(ITEM_IDS)}")
+        run(Path(target), sys.argv[3], int(sys.argv[4]) if len(sys.argv) > 4 else 64, areas)
         sys.exit(0)
-    sys.exit({"compare": summarize, "overlap": overlap}[mode](Path(target)))
+    sys.exit({"compare": summarize, "areas": scored_areas, "overlap": overlap}[mode](Path(target)))

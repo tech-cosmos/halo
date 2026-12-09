@@ -3,7 +3,8 @@
 # image from the repository root: guard.py on the guard code of commit GUARD_COMMIT, base and adapter on this GPU.
 # Writes OUT/{base,adapter}-<area>.json and OUT/guard-summary.json (rule PASS or FAIL, both exit 0); a rerun resumes.
 # `--overlap ROWS OUT` instead checks training rows against every text of the guard's sources (exit 1 on a hit).
-# Usage: HF_HOME=... [GUARD_BASE=dir of base-*.json] [GUARD_BATCH=64] bash competition/asm/jarvis/guard.sh ADAPTER OUT
+# GUARD_AREAS=a,b scores only those areas and prints their paired change (AREA lines), with no rule: a screen.
+# Usage: HF_HOME=... [GUARD_BASE=dir of base-*.json] [GUARD_BATCH=64] [GUARD_AREAS=instructions] bash guard.sh ADAPTER OUT
 set -euo pipefail
 
 GUARD_COMMIT=3603ca15019ae34cceda4e0201774d0018430a00
@@ -37,6 +38,10 @@ fi
 if [ -n "${GUARD_BASE:-}" ]; then
     for f in "$GUARD_BASE"/base-*.json; do [ -f "$OUT/$(basename "$f")" ] || cp "$f" "$OUT/"; done
 fi
-guard "$GUARD_TIMEOUT" run "$OUT" "$TARGET" "${GUARD_BATCH:-64}"
+guard "$GUARD_TIMEOUT" run "$OUT" "$TARGET" "${GUARD_BATCH:-64}" ${GUARD_AREAS:+"$GUARD_AREAS"}
+if [ -n "${GUARD_AREAS:-}" ]; then
+    guard 600 areas "$OUT"
+    exit
+fi
 rm -f "$OUT/guard-summary.json"
 guard 600 compare "$OUT" || [ -f "$OUT/guard-summary.json" ]
