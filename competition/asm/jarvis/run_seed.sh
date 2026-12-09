@@ -159,7 +159,7 @@ PY
         (while true; do nvidia-smi -i "${GPU%%,*}" --query-gpu=memory.used --format=csv,noheader,nounits; sleep 5; done) \
             >> "$W/gpu-mem-mib.log" 2>/dev/null &
         SAMPLER=$!
-        trap 'kill $SAMPLER 2>/dev/null' EXIT
+        trap 'kill $SAMPLER 2>/dev/null || true' EXIT
         echo "=== $(date -u +%FT%TZ) from ${FROM:-start}" >> "$W/train.log"
         started=$(date +%s)
     fi
