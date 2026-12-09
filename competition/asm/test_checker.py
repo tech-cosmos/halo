@@ -2,6 +2,7 @@
 
 import shutil
 
+import checker
 import pytest
 from checker import check, compile_reference, expected_output, verify_toolchain
 
@@ -116,6 +117,8 @@ def test_wrong_answer_fails_on_compare():
         (_answer("\tint $0x80\n\tret\n", "vowels"), "forbidden instructions"),
         (_answer('\t.incbin "/etc/passwd"\n', "vowels"), "reads a file"),
         (_answer('\t.include "task.h"\n', "vowels"), "reads a file"),
+        (_answer('\tnop; .incbin "/etc/passwd"\n\tret\n', "vowels"), "reads a file"),
+        (_answer('\tret\n\t.data\nx:\t.INCBIN "/etc/passwd", 0, 64\n', "vowels"), "reads a file"),
         (_answer("\tret\n\t.globl main\nmain:\n\tret\n", "vowels"), "global symbols"),
         (_answer("\tret\n", "other"), "global symbols"),
     ],
@@ -157,3 +160,20 @@ def test_broken_answer_fails_where_it_breaks(answer, stage):
 
 def test_expected_output_is_the_reference_run():
     assert expected_output(TASKS["fib"]) == b"0\n1\n1\n55\n75025\n"
+
+
+def test_assembler_sees_no_host_file(tmp_path):
+    secret = tmp_path / "secret"
+    secret.write_bytes(b"\x48\xc7\xc0\x2a\x00\x00\x00\xc3")  # movq $42, %rax; ret
+    pasted = f'.macro grab a, b\n\t.\\a\\()\\b "{secret}"\n.endm\n'  # the directive name is only built here
+    verdict = check(TASKS["poly"], pasted + _answer("\tgrab inc, bin\n"))
+    assert (verdict["passed"], verdict["stage"]) == (False, "assemble"), verdict
+    assert str(secret) in verdict["reason"]
+
+
+def test_no_sandbox_fails_loud(monkeypatch):
+    monkeypatch.setattr(checker, "has_bubblewrap", lambda: False)
+    gold, _ = compile_reference(TASKS["poly"], "-O2")
+    with pytest.raises(RuntimeError, match="bubblewrap cannot isolate"):
+        check(TASKS["poly"], gold)
+    assert check(TASKS["poly"], gold, isolate=False)["passed"]

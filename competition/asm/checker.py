@@ -26,7 +26,8 @@ MAX_OUTPUT_BYTES = 1 << 20
 TOOL_TIMEOUT = 30
 RUN_TIMEOUT = 5
 ABI_EXIT = 97  # the wrapper's exit status when the answer broke the System V calling convention
-FORBIDDEN_DIRECTIVES = re.compile(r"^\s*\.(incbin|include)\b", re.IGNORECASE | re.MULTILINE)
+# Anywhere, not only at a line start: GAS also splits statements on ";", and a macro can paste a directive name.
+FORBIDDEN_DIRECTIVES = re.compile(r"\.?\b(incbin|include)\b", re.IGNORECASE)
 FORBIDDEN_MNEMONICS = {"syscall", "sysenter", "int", "int1", "into", "vmcall", "rdpid"}
 PADDING = re.compile(r"\bnop|xchg\s+%ax,%ax|^\(bad\)")
 GOLD_FLAGS = (
@@ -82,15 +83,38 @@ def has_bubblewrap():
     return code == 0
 
 
-def _run_sandboxed(binary, stdin):
+def _bwrap(isolate):
+    """Return the bubblewrap prefix that drops every namespace, or [] when `isolate` is False; raises if it cannot."""
+    if not isolate:
+        return []
+    if not has_bubblewrap():
+        raise RuntimeError(
+            "bubblewrap cannot isolate answers here, so one would run with network and the host filesystem: "
+            "install it with `apt-get install -y bubblewrap`, or pass --unsafe-no-sandbox (isolate=False) on a host "
+            "you trust"
+        )
+    return [shutil.which("bwrap"), "--unshare-all", "--die-with-parent", "--new-session", "--clearenv"]
+
+
+def _run_sandboxed(binary, stdin, isolate):
     """Run a static binary with no network, no filesystem but itself, no environment, CPU and memory caps."""
-    cmd = [str(binary)]
-    if has_bubblewrap():
-        cmd = [shutil.which("bwrap"), "--unshare-all", "--die-with-parent", "--new-session", "--clearenv",
-               "--ro-bind", str(binary), "/answer", "/answer"]  # fmt: skip
+    prefix = _bwrap(isolate)
+    cmd = [*prefix, "--ro-bind", str(binary), "/answer", "/answer"] if prefix else [str(binary)]
     return _run(
         cmd, stdin=stdin, timeout=RUN_TIMEOUT, limits=_limit(RUN_TIMEOUT, 512 << 20, 0), env={}, cwd=binary.parent
     )
+
+
+def _assemble_sandboxed(source, isolate):
+    """Assemble `source` into `answer.o` beside it, seeing only the system's tools and its own directory."""
+    prefix = _bwrap(isolate)
+    if not prefix:
+        return _gcc("-c", "-x", "assembler", str(source), "-o", str(source.with_name("answer.o")))
+    system = [arg for d in ("/usr", "/bin", "/lib", "/lib64") if Path(d).exists() for arg in ("--ro-bind", d, d)]
+    cmd = [*prefix, *system, "--tmpfs", "/tmp", "--bind", str(source.parent), "/work", "--chdir", "/work",
+           "--setenv", "PATH", "/usr/bin:/bin", "gcc", "-c", "-x", "assembler", source.name, "-o", "answer.o"]  # fmt: skip
+    code, _, err = _run(cmd, timeout=TOOL_TIMEOUT)
+    return code == 0, err.decode(errors="replace")
 
 
 def _write_sources(task, root):
@@ -109,7 +133,7 @@ def _link(root, out, *objects):
                 str(root / "harness.c"), *map(str, objects))  # fmt: skip
 
 
-def expected_output(task):
+def expected_output(task, isolate=True):
     """Return the stdout of the harness linked with the C reference; raises TaskError on a broken task."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -117,7 +141,7 @@ def expected_output(task):
         ok, err = _link(root, root / "reference", root / "reference.c")
         if not ok:
             raise TaskError(f"reference of {task['function']} does not build: {err}")
-        code, out, err = _run_sandboxed(root / "reference", task["stdin"].encode())
+        code, out, err = _run_sandboxed(root / "reference", task["stdin"].encode(), isolate)
         if code != 0:
             raise TaskError(f"reference harness of {task['function']} exits {code}: {err.decode(errors='replace')}")
         return out
@@ -167,15 +191,16 @@ def _verdict(passed, stage, reason, instructions=None):
     return {"passed": passed, "stage": stage, "reason": reason, "instructions": instructions}
 
 
-def check(task, answer, expected=None):
+def check(task, answer, expected=None, isolate=True):
     """Return the verdict on `answer` (assembly text) for `task`; never raises on the answer.
 
     `stage` names where it stopped: screen, assemble, link, run, abi, compare or ok. `expected`
     is `expected_output(task)`, passed in to reuse it across answers. `instructions` counts the answer's
-    executed-section instructions, alignment padding left out.
+    executed-section instructions, alignment padding left out. Raises RuntimeError when bubblewrap cannot
+    isolate the assembler and the run, unless `isolate` is False.
     """
     if expected is None:
-        expected = expected_output(task)
+        expected = expected_output(task, isolate)
     function = task["function"]
     if len(answer.encode()) > MAX_ANSWER_BYTES:
         return _verdict(False, "screen", f"answer over {MAX_ANSWER_BYTES} bytes")
@@ -183,13 +208,15 @@ def check(task, answer, expected=None):
         return _verdict(False, "screen", f"directive {match.group(0).strip()} reads a file")
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        _write_sources(task, root)
-        (root / "answer.s").write_text(answer)
-        ok, err = _gcc("-c", "-x", "assembler", str(root / "answer.s"), "-o", str(root / "answer.o"))
+        (root / "asm").mkdir()
+        (root / "asm" / "answer.s").write_text(answer)
+        ok, err = _assemble_sandboxed(root / "asm" / "answer.s", isolate)
         if not ok:
             return _verdict(False, "assemble", err.strip()[-2000:])
-        mnemonics = _instructions(root / "answer.o")
-        undefined, defined = _symbols(root / "answer.o")
+        _write_sources(task, root)
+        obj = root / "asm" / "answer.o"
+        mnemonics = _instructions(obj)
+        undefined, defined = _symbols(obj)
         if undefined:
             return _verdict(False, "screen", f"calls outside the answer: {sorted(undefined)}", len(mnemonics))
         if defined != {function}:
@@ -199,14 +226,14 @@ def check(task, answer, expected=None):
         if forbidden := FORBIDDEN_MNEMONICS.intersection(mnemonics):
             return _verdict(False, "screen", f"forbidden instructions {sorted(forbidden)}", len(mnemonics))
         target = f"halo_answer_{secrets.token_hex(4)}"
-        code, _, err = _run(["objcopy", f"--redefine-sym={function}={target}", str(root / "answer.o")])
+        code, _, err = _run(["objcopy", f"--redefine-sym={function}={target}", str(obj)])
         if code != 0:
             return _verdict(False, "link", err.decode(errors="replace"), len(mnemonics))
         (root / "wrapper.s").write_text(_abi_wrapper(function, target))
-        ok, err = _link(root, root / "answer", root / "wrapper.s", root / "answer.o")
+        ok, err = _link(root, root / "answer", root / "wrapper.s", obj)
         if not ok:
             return _verdict(False, "link", err.strip()[-2000:], len(mnemonics))
-        code, out, err = _run_sandboxed(root / "answer", task["stdin"].encode())
+        code, out, err = _run_sandboxed(root / "answer", task["stdin"].encode(), isolate)
     if code is None:
         return _verdict(False, "run", f"timeout after {RUN_TIMEOUT} s", len(mnemonics))
     if code == ABI_EXIT:
@@ -254,11 +281,14 @@ def main():
     one = sub.add_parser("check", help="check one answer: a task JSON and an assembly file")
     one.add_argument("task", type=Path)
     one.add_argument("answer", type=Path)
+    one.add_argument(
+        "--unsafe-no-sandbox", action="store_true", help="run without bubblewrap: network and host files stay reachable"
+    )
     args = parser.parse_args()
     if args.command == "toolchain":
         print(json.dumps(verify_toolchain(), indent=2))  # noqa: T201
         return
-    verdict = check(json.loads(args.task.read_text()), args.answer.read_text())
+    verdict = check(json.loads(args.task.read_text()), args.answer.read_text(), isolate=not args.unsafe_no_sandbox)
     print(json.dumps(verdict, indent=2))  # noqa: T201
     sys.exit(0 if verdict["passed"] else 1)
 
