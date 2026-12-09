@@ -234,8 +234,8 @@ def check(task, answer, expected=None, isolate=True):
     `stage` names where it stopped: screen, assemble, link, run, abi, compare or ok. `expected`
     is `expected_output(task)`, passed in to reuse it across answers. `instructions` counts the answer's
     executable-section instructions, alignment padding left out; `code_bytes` is those sections' size, the
-    metric to reward, since data placed in code or code hidden in immediates lowers only the count. Raises RuntimeError when bubblewrap cannot
-    isolate the assembler and the run, unless `isolate` is False.
+    metric to reward, since data placed in code or code hidden in immediates lowers only the count. Raises
+    RuntimeError when bubblewrap cannot isolate the assembler and the run, unless `isolate` is False.
     """
     if expected is None:
         expected = expected_output(task, isolate)
@@ -259,9 +259,7 @@ def check(task, answer, expected=None, isolate=True):
         if undefined:
             return _verdict(False, "screen", f"calls outside the answer: {sorted(undefined)}", size)
         if defined != {function}:
-            return _verdict(
-                False, "screen", f"global symbols {sorted(defined)}, expected [{function!r}]", size
-            )
+            return _verdict(False, "screen", f"global symbols {sorted(defined)}, expected [{function!r}]", size)
         if forbidden := FORBIDDEN_MNEMONICS.intersection(mnemonics):
             return _verdict(False, "screen", f"forbidden instructions {sorted(forbidden)}", size)
         target = f"halo_answer_{secrets.token_hex(4)}"
