@@ -36,7 +36,11 @@ def adapter(tmp_path):
 
 def _lora_modules(path):
     model = PeftModel.from_pretrained(_tiny(), path)
-    return {name: m for name, m in model.named_modules() if hasattr(m, "scaling") and "default" in m.scaling}
+    return {
+        name: m
+        for name, m in model.named_modules()
+        if isinstance(getattr(m, "scaling", None), dict) and "default" in m.scaling
+    }
 
 
 @pytest.mark.parametrize("factor", [0.5, 0.75])
