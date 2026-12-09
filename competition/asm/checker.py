@@ -28,6 +28,8 @@ RUN_TIMEOUT = 5
 ABI_EXIT = 97  # the wrapper's exit status when the answer broke the System V calling convention
 # Anywhere, not only at a line start: GAS also splits statements on ";", and a macro can paste a directive name.
 FORBIDDEN_DIRECTIVES = re.compile(r"\.?\b(incbin|include)\b", re.IGNORECASE)
+# Screened text leaves out GAS comments and string contents; a misread here is still caught by the sandboxed assembler.
+COMMENTS_AND_STRINGS = re.compile(r'"(?:\\.|[^"\\\n])*"|/\*.*?\*/|#[^\n]*', re.DOTALL)
 FORBIDDEN_MNEMONICS = {"syscall", "sysenter", "int", "int1", "into", "vmcall", "rdpid"}
 PADDING = re.compile(r"\bnop|xchg\s+%ax,%ax|^\(bad\)")
 GOLD_FLAGS = (
@@ -204,7 +206,7 @@ def check(task, answer, expected=None, isolate=True):
     function = task["function"]
     if len(answer.encode()) > MAX_ANSWER_BYTES:
         return _verdict(False, "screen", f"answer over {MAX_ANSWER_BYTES} bytes")
-    if match := FORBIDDEN_DIRECTIVES.search(answer):
+    if match := FORBIDDEN_DIRECTIVES.search(COMMENTS_AND_STRINGS.sub(" ", answer)):
         return _verdict(False, "screen", f"directive {match.group(0).strip()} reads a file")
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)

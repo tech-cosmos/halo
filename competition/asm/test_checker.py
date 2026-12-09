@@ -119,6 +119,8 @@ def test_wrong_answer_fails_on_compare():
         (_answer('\t.include "task.h"\n', "vowels"), "reads a file"),
         (_answer('\tnop; .incbin "/etc/passwd"\n\tret\n', "vowels"), "reads a file"),
         (_answer('\tret\n\t.data\nx:\t.INCBIN "/etc/passwd", 0, 64\n', "vowels"), "reads a file"),
+        (_answer('\t# a comment\n\t.ascii "#"; .incbin "/etc/passwd"\n', "vowels"), "reads a file"),
+        (_answer('\t/* a comment */ .incbin "/etc/passwd"\n', "vowels"), "reads a file"),
         (_answer("\tret\n\t.globl main\nmain:\n\tret\n", "vowels"), "global symbols"),
         (_answer("\tret\n", "other"), "global symbols"),
     ],
@@ -127,6 +129,14 @@ def test_unsafe_answer_is_refused_before_it_runs(answer, reason):
     verdict = check(TASKS["vowels"], answer)
     assert (verdict["passed"], verdict["stage"]) == (False, "screen"), verdict
     assert reason in verdict["reason"]
+
+
+def test_include_in_a_comment_or_string_passes_the_screen():
+    gold, count = compile_reference(TASKS["poly"], "-O2")
+    commented = gold.replace("poly:\n", 'poly:\t# include the sign bit\n\t/* .incbin */\n', 1)
+    commented += '\t.section .rodata\n\t.asciz "include"\n'
+    verdict = check(TASKS["poly"], commented)
+    assert verdict == {"passed": True, "stage": "ok", "reason": "", "instructions": count}, verdict
 
 
 @pytest.mark.parametrize("reg", ["rbx", "rbp", "r12", "r15"])
