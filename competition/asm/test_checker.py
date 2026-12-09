@@ -133,7 +133,7 @@ def test_unsafe_answer_is_refused_before_it_runs(answer, reason):
 
 def test_include_in_a_comment_or_string_passes_the_screen():
     gold, count = compile_reference(TASKS["poly"], "-O2")
-    commented = gold.replace("poly:\n", 'poly:\t# include the sign bit\n\t/* .incbin */\n', 1)
+    commented = gold.replace("poly:\n", "poly:\t# include the sign bit\n\t/* .incbin */\n", 1)
     commented += '\t.section .rodata\n\t.asciz "include"\n'
     verdict = check(TASKS["poly"], commented)
     assert verdict == {"passed": True, "stage": "ok", "reason": "", "instructions": count}, verdict
