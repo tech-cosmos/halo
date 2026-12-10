@@ -56,6 +56,14 @@ and adapter in one process on the same GPU, ported to Gemma 4 (model and its cha
 reviewed before the run). Rule: FAIL if any area's paired 95% interval, or the pooled knowledge one, lies wholly
 below 0. A FAIL is reported with the read; it does not change the read's verdict.
 
+Amendment, 2026-12-10 11:25Z, before any guard row is scored (Dean s492): the port (`guard.sh`, `guard_gemma.py`)
+changes more than the model and its template. It also loads the model as eval.py does (image-text class,
+`finalize_loaded_model`, adapter checked tensor for tensor against its file), and it adds a reader for Gemma 4's
+`<|tool_call>call:name{...}<tool_call|>` calls, which the pinned scorer cannot parse, rewriting them into the
+`<tool_call>{json}</tool_call>` form it reads. Both sides get the same reader. The tools area is BFCL 300 (120 simple,
+120 multiple, 60 irrelevance), as the pinned code builds it; 260 above was a slip. The rule is unchanged. The guard
+runs base math first and goes on only if the full guard, projected from those seconds, keeps the entry under 7.5 GPU-h.
+
 ## Budget
 
 <= 8 GPU-hours. Expected: download + render 0.4 h, smoke 0.3 h, train ~1.7 h (eval scored 15 samples/s forward

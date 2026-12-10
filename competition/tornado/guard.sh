@@ -8,7 +8,7 @@ set -euo pipefail
 
 SVG_COMMIT=3603ca15019ae34cceda4e0201774d0018430a00
 ASM_COMMIT=7205ca629b076359d69c2ed59b570f8e16dc9cd7
-GUARD_TIMEOUT=${GUARD_TIMEOUT:-28800}
+GUARD_TIMEOUT=${GUARD_TIMEOUT:-14400}
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 cd "$ROOT"
 ADAPTER=$(readlink -f "${1:?usage: guard.sh ADAPTER OUT}")
