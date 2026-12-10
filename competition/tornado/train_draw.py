@@ -1,7 +1,8 @@
 """The tornado entry's training draw: TorNet TRAIN samples only, balanced TOR / WRN / NUL, with a validation slice
 held out by storm episode, rendered as Halo SFT rows in the training form that eval.py reads.
     python competition/tornado/train_draw.py plan <out> [--per-category N] [--val N] [--seed S]   (catalog only)
-    python competition/tornado/train_draw.py rows <out> [--workers W]          (renders <out>/plan.json's samples)
+    python competition/tornado/train_draw.py rows <out> [--workers W]   (renders <out>/plan.json's samples, writes
+                                                                        <out>/config.yaml from sft-lora.yaml)
 """
 
 import argparse
@@ -12,6 +13,7 @@ import random
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
+import yaml
 from eval import PROMPT
 from render import render_sample
 from tornet import REVISION, download, read_catalog, read_shard, shard_paths
@@ -19,6 +21,7 @@ from tornet import REVISION, download, read_catalog, read_shard, shard_paths
 logger = logging.getLogger(__name__)
 
 CATEGORIES = ("TOR", "WRN", "NUL")
+RECIPE = Path(__file__).with_name("sft-lora.yaml")
 VAL_MODULUS = 20  # an episode whose stable hash is 0 modulo this holds validation samples only
 
 
@@ -30,14 +33,18 @@ def is_val_episode(episode_id: int) -> bool:
 def plan(catalog: dict[str, list], per_category: int, val_size: int, seed: int) -> dict:
     """Train and validation filenames, `per_category` and about `val_size / 3` of each category, drawn from the
     train partition with every storm episode that also appears in the test partition left out."""
-    rows = list(zip(catalog["filename"], catalog["partition"], catalog["category"], catalog["episode_id"], strict=True))
+    rows = list(
+        zip(catalog["filename"], catalog["partition"], catalog["category"], catalog["episode_id"], strict=True)
+    )
     test_episodes = {e for _, p, _, e in rows if p == "test"}
     pools: dict[str, dict[str, list[str]]] = {"train": {c: [] for c in CATEGORIES}, "val": {c: [] for c in CATEGORIES}}
     for name, partition, category, episode in rows:
         if partition == "train" and episode not in test_episodes:
             pools["val" if is_val_episode(episode) else "train"][category].append(name)
     sizes = {"train": dict.fromkeys(CATEGORIES, per_category)}
-    sizes["val"] = {c: val_size // len(CATEGORIES) + (k < val_size % len(CATEGORIES)) for k, c in enumerate(CATEGORIES)}
+    sizes["val"] = {
+        c: val_size // len(CATEGORIES) + (k < val_size % len(CATEGORIES)) for k, c in enumerate(CATEGORIES)
+    }
     out: dict = {"mirror_revision": REVISION, "seed": seed, "val_modulus": VAL_MODULUS}
     out["excluded_test_episodes"] = len(test_episodes & {e for _, p, _, e in rows if p == "train"})
     for split, by_category in pools.items():
@@ -58,6 +65,15 @@ def sft_row(image_path: str, label: int) -> dict:
     """The conversation eval.py's training form renders: the picture and PROMPT, then the JSON answer."""
     user = {"role": "user", "content": [{"type": "image", "path": image_path}, {"type": "text", "text": PROMPT}]}
     return {"messages": [user, {"role": "assistant", "content": json.dumps({"tornado": bool(label)})}]}
+
+
+def run_config(recipe: dict, out: Path, rows: int) -> dict:
+    """The recipe with this draw's dataset, output directory and steps: one epoch of `rows`."""
+    rows_per_step = recipe["per_device_train_batch_size"] * recipe["gradient_accumulation_steps"]
+    if rows % rows_per_step:
+        raise ValueError(f"{rows} train rows are not a multiple of the {rows_per_step} rows of one optimizer step")
+    steps = rows // rows_per_step
+    return {**recipe, "dataset": [str(out / "train.jsonl")], "output_dir": str(out / "train"), "max_steps": steps}
 
 
 def _render_to(job: tuple) -> None:
@@ -97,6 +113,9 @@ def write_rows(out: Path, workers: int) -> None:
                 rows.write(json.dumps(sft_row(str(picture(name)), catalog["label"][i])) + "\n")
                 meta = {k: catalog[k][i] for k in ("filename", "category", "label", "episode_id")}
                 index.write(json.dumps(meta) + "\n")
+    config = run_config(yaml.safe_load(RECIPE.read_text()), out, len(drawn["train"]))
+    (out / "config.yaml").write_text(yaml.safe_dump(config, sort_keys=False))
+    logger.info("config.yaml: %d steps of %s", config["max_steps"], config["dataset"][0])
 
 
 def main():

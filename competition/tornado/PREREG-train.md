@@ -18,17 +18,21 @@ eval at fd8262c1, unchanged; this branch adds `train_draw.py`, its test and the 
 
 ## Recipe
 
-- LoRA on the language model (rank 16, alpha 32, dropout 0.05); vision tower and projector frozen. Target modules:
-  as bake's STEP 0 report finds Halo 1.3.0 supports for Gemma 4 MoE, pinned here before the smoke run.
+- Recipe `sft-lora.yaml` (`train_draw.py rows` writes the run's `config.yaml` from it). LoRA rank 16, alpha 32,
+  dropout 0.05, on the attention projections `q_proj, k_proj, v_proj, o_proj` only, per bake's STEP 0 read of Halo
+  1.3.0: expert adapters are not a stock PEFT adapter `eval.py` could load, and the vision tower's clippable linears
+  are left out by the PEFT builder (vision tower, projector, experts and router frozen). Loss on the answer only
+  (`train_on_completions_only`, marker `<|turn>model\n`), sdpa, no packing, max length 1024. No Halo change.
 - One epoch, 32 rows per optimizer step (750 steps), lr 1e-4, cosine, 20 warm-up steps, bf16, seed 0, one GPU.
 - Time rule, fixed now: if the smoke run's rate projects the full epoch over 3.0 h, rows per category drop to the
-  largest multiple of 1,000 that fits 3.0 h (same seed; the draw takes the first rows of each seeded order).
+  largest multiple of 32 that fits 3.0 h (same seed; the draw takes the first rows of each seeded order).
   Nothing else is tuned. The final checkpoint is the one read; no checkpoint is chosen on any score.
 
 ## Smoke (about 50 steps)
 
-Pass: mean loss of steps 41-50 below that of steps 1-10, and the adapter loads in Dan's `Scorer` and scores the 200
-validation rows (summary written; no threshold on it). Fail: stop and report.
+The run's config with `--max_steps=50`. Pass: mean loss of steps 41-50 below that of steps 1-10, and the adapter
+loads in Dan's `Scorer` and scores the 200 validation rows (`val_score.py`, base and adapter; summaries written, no
+threshold on them). Fail: stop and report. The smoke sets only the time rule above; nothing is tuned on it.
 
 ## The read (once)
 

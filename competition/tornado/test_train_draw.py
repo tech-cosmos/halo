@@ -4,8 +4,9 @@ and the row eval.py's training form reads (no model, no download)."""
 import json
 
 import pytest
+import yaml
 from eval import PROMPT
-from train_draw import CATEGORIES, is_val_episode, plan, sft_row
+from train_draw import CATEGORIES, RECIPE, is_val_episode, plan, run_config, sft_row
 
 
 def _catalog():
@@ -59,3 +60,18 @@ def test_row_is_the_training_form_eval_reads(label):
     user, answer = row["messages"]
     assert user["content"] == [{"type": "image", "path": "/x.png"}, {"type": "text", "text": PROMPT}]
     assert answer == {"role": "assistant", "content": json.dumps({"tornado": bool(label)})}
+
+
+def test_config_trains_one_epoch_of_the_draw_on_the_recipe(tmp_path):
+    recipe = yaml.safe_load(RECIPE.read_text())
+    config = run_config(recipe, tmp_path, 24_000)
+    assert (
+        config["max_steps"] * recipe["per_device_train_batch_size"] * recipe["gradient_accumulation_steps"] == 24_000
+    )
+    assert config["dataset"] == [str(tmp_path / "train.jsonl")]
+    assert config["output_dir"] == str(tmp_path / "train")
+    assert {k: v for k, v in config.items() if k not in ("dataset", "output_dir", "max_steps")} == {
+        k: v for k, v in recipe.items() if k not in ("dataset", "output_dir")
+    }
+    with pytest.raises(ValueError, match="not a multiple"):
+        run_config(recipe, tmp_path, 24_001)

@@ -1,0 +1,55 @@
+# SFT: Gemma 4 26B-A4B LoRA on TorNet radar pictures, one GPU. Each row is Dan's rendered picture and eval.py's
+# PROMPT, answered {"tornado": true|false}: the training form eval.py --prompt-form training reads.
+# `train_draw.py rows <out>` writes `dataset`, `output_dir`, `max_steps` and the seeds into <out>/config.yaml, then:
+# PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True python scripts/training/sft.py <out>/config.yaml
+# See agent-docs/models/gemma4.md.
+
+# --- Model ---
+model_name_or_path: google/gemma-4-26B-A4B-it
+model_revision: 4d7ae4984b7db7de8f8457170b3f1a419ee76d52
+moe_balancing: none                   # Gemma 4 has no aux-loss term; only the adapters train
+attn_implementation: sdpa
+
+# --- Dataset: {"messages": [user {image path, PROMPT}, assistant JSON answer]}; the image parts make it a VLM run ---
+dataset:
+- path/to/tornet_train.jsonl
+conversation_field: messages
+assistant_message_template: "<|turn>model\n"
+pad_token: <pad>
+
+# --- LoRA: attention projections of the language model. Expert adapters are not a stock PEFT adapter eval.py could
+# load; the vision tower's clippable linears are left out by the PEFT builder ---
+use_peft: true
+lora_r: 16
+lora_alpha: 32
+lora_dropout: 0.05
+lora_target_modules: [q_proj, k_proj, v_proj, o_proj]
+
+# --- Training: 32 rows a step ---
+per_device_train_batch_size: 8
+gradient_accumulation_steps: 4
+gradient_checkpointing: true
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+learning_rate: 1.0e-04
+lr_scheduler_type: cosine
+warmup_steps: 20
+seed: 0
+data_seed: 0
+
+# --- Sequence length: a row is ~280 image and ~110 text tokens; the VLM collator never truncates ---
+max_length: 1024
+packing: false
+
+# --- Output: one adapter at the last step ---
+output_dir: checkpoints/sft-gemma-4-26b-a4b-tornet-lora
+save_only_model: true
+
+# --- Logging ---
+logging_steps: 1
+logging_first_step: true
+report_to: none
+
+# --- Data ---
+remove_unused_columns: false
+dataloader_num_workers: 4
