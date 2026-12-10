@@ -1,8 +1,9 @@
 """Score a model on TorNet: the probability it puts on `true` after `{"tornado":` for each sample's radar picture.
 
 Run (Halo image, one GPU): python competition/tornado/eval.py --out <dir> [--adapter <LoRA dir>] [--limit N --seed S]
-Scores the official test split (31,467 samples) unless --limit draws a seeded subset. The readout prompt is the
-training row's own render cut before its answer token, so a tuned model is read exactly where it was trained. Writes
+Scores the official test split (31,467 samples) unless --limit draws a seeded subset. The readout prompt is cut
+before the answer token from the SFT row (--prompt-form training, where a tuned model was trained) or from the served
+prompt (generation, a base model's own format). Writes
 <out>/predictions.jsonl, which a rerun extends instead of redoing, and <out>/summary.json (metrics.summarize). Each
 prediction also records `answer_mass`, the probability on `true` and `false` together: a low mass means the model
 wanted to say something else, and its two-way probability says little.
@@ -21,7 +22,7 @@ import torch
 from metrics import summarize
 from peft import PeftModel
 from render import render_sample
-from tornet import read_catalog, read_shard, shard_paths
+from tornet import download, read_catalog, read_shard, shard_paths
 from transformers import AutoModelForImageTextToText, AutoProcessor
 
 from halo.model_loading.finalization import finalize_loaded_model
@@ -29,6 +30,7 @@ from halo.model_loading.finalization import finalize_loaded_model
 logger = logging.getLogger(__name__)
 
 DEVICE = "cuda"
+PROMPT_FORMS = ("training", "generation")
 MODEL = "google/gemma-4-26B-A4B-it"
 REVISION = "4d7ae4984b7db7de8f8457170b3f1a419ee76d52"
 PROMPT = (
@@ -39,29 +41,23 @@ PROMPT = (
 )
 
 
-def conversation(image, tornado: bool | None = None) -> list[dict]:
-    """The chat of one sample: the picture and PROMPT, then the answer when `tornado` is given (a training row)."""
-    chat = [{"role": "user", "content": [{"type": "image", "image": image}, {"type": "text", "text": PROMPT}]}]
-    if tornado is not None:
-        chat.append({"role": "assistant", "content": json.dumps({"tornado": tornado})})
-    return chat
+def readout_prefix(tokenizer, form: str) -> tuple[str, int, int]:
+    """The prompt up to the answer token, and the ids of ` true` and ` false` that follow it. Form `training` is the
+    whole row as Halo's SFT renders it (no generation prompt); `generation` is the template's generation prompt (for
+    Gemma 4, an empty thought channel) followed by the answer, as the model is served.
 
-
-def readout_prefix(tokenizer) -> tuple[str, int, int]:
-    """The rendered training row up to its answer token, and the ids of ` true` and ` false` that follow it.
-
-    Raises when the template renders the two answers differently before that token, or when the cut does not fall on
-    a token boundary, since the prefix would then not be what training saw."""
-    rows = {
-        flag: tokenizer.apply_chat_template(
-            [
-                {"role": "user", "content": [{"type": "image"}, {"type": "text", "text": PROMPT}]},
-                {"role": "assistant", "content": json.dumps({"tornado": flag})},
-            ],
-            tokenize=False,
-        )
-        for flag in (True, False)
-    }
+    Raises when the two answers render differently before that token, or when the cut does not fall on a token
+    boundary, since the prefix would then not be the row the model reads."""
+    user = [{"role": "user", "content": [{"type": "image"}, {"type": "text", "text": PROMPT}]}]
+    answers = {flag: json.dumps({"tornado": flag}) for flag in (True, False)}
+    if form == "training":
+        rows = {
+            flag: tokenizer.apply_chat_template([*user, {"role": "assistant", "content": answer}], tokenize=False)
+            for flag, answer in answers.items()
+        }
+    else:
+        prompt = tokenizer.apply_chat_template(user, tokenize=False, add_generation_prompt=True)
+        rows = {flag: prompt + answer for flag, answer in answers.items()}
     cut = rows[True].rindex(" true}")
     prefix = rows[True][:cut]
     if rows[False][:cut] != prefix:
@@ -93,10 +89,10 @@ def select(catalog: dict[str, list], split: str, limit: int | None, seed: int) -
 class Scorer:
     """The model in bf16 on one GPU, optionally with a LoRA adapter, read at the answer token."""
 
-    def __init__(self, model_id: str, revision: str | None, adapter: str | None):
+    def __init__(self, model_id: str, revision: str | None, adapter: str | None, prompt_form: str):
         self.processor = AutoProcessor.from_pretrained(model_id, revision=revision)
         self.processor.tokenizer.padding_side = "left"
-        self.prefix, self.id_true, self.id_false = readout_prefix(self.processor.tokenizer)
+        self.prefix, self.id_true, self.id_false = readout_prefix(self.processor.tokenizer, prompt_form)
         model = AutoModelForImageTextToText.from_pretrained(
             model_id, revision=revision, dtype=torch.bfloat16, device_map=DEVICE
         )
@@ -127,6 +123,12 @@ def main():
     parser.add_argument("--model", default=MODEL)
     parser.add_argument("--revision", default=None, help=f"default: {REVISION[:8]} for {MODEL}")
     parser.add_argument("--adapter", default=None, help="a LoRA adapter directory on top of --model")
+    parser.add_argument(
+        "--prompt-form",
+        default="training",
+        choices=PROMPT_FORMS,
+        help="training: the SFT row's render; generation: the served prompt (a base model's own format)",
+    )
     parser.add_argument("--split", default="test", choices=("test", "train"))
     parser.add_argument("--limit", type=int, default=None, help="score a seeded draw of this many samples")
     parser.add_argument("--seed", type=int, default=0)
@@ -139,12 +141,13 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
     pred_path = args.out / "predictions.jsonl"
     done = {json.loads(line)["filename"] for line in pred_path.open()} if pred_path.exists() else set()
-    groups = select(read_catalog(), args.split, args.limit, args.seed)
+    root = download(args.split)
+    groups = select(read_catalog(root), args.split, args.limit, args.seed)
     total = sum(len(g) for g in groups.values())
     logger.info("%d samples to score, %d already scored", total, len(done))
 
-    scorer = Scorer(args.model, revision, args.adapter)
-    paths = shard_paths(args.split)
+    scorer = Scorer(args.model, revision, args.adapter, args.prompt_form)
+    paths = shard_paths(root, args.split)
     start, scored = time.time(), 0
     # spawn: a forked child of a process holding a CUDA context can hang
     spawn = multiprocessing.get_context("spawn")
@@ -183,6 +186,7 @@ def main():
     rows = [r for r in rows if r["filename"] in names]
     summary = {
         "model": args.model,
+        "prompt_form": args.prompt_form,
         "revision": revision,
         "adapter": args.adapter,
         "split": args.split,

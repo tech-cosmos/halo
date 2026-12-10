@@ -37,7 +37,7 @@ def test_north_up_east_right():
 
     west, east, far = columns_of(REFL_COLOURS[3]), columns_of(REFL_COLOURS[13]), columns_of(REFL_COLOURS[8])
     assert west[:, 1].mean() < PANEL / 2 < east[:, 1].mean()
-    assert far.size == 0 or far[:, 0].mean() < PANEL / 2
+    assert far.size > 0 and far[:, 0].mean() < PANEL / 2
 
 
 def test_no_echo_and_outside_differ():

@@ -7,10 +7,11 @@ and arrays equal to the NetCDF originals. A sample's label is its last frame's, 
 
 from collections.abc import Iterator
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 import pyarrow.parquet as pq
-from huggingface_hub import HfApi, hf_hub_download
+from huggingface_hub import snapshot_download
 
 REPO = "jakeryderv/tornet"
 REVISION = "a48b6534f7c2275cbb2430738ae788a219abf895"
@@ -47,23 +48,24 @@ class Sample:
     folded: np.ndarray  # (120, 240) bool
 
 
-def _download(path: str) -> str:
-    return hf_hub_download(REPO, path, repo_type="dataset", revision=REVISION)
+def download(split: str) -> Path:
+    """Local root of the pinned mirror holding the catalog and `split`'s shards; cached, so an offline rerun
+    (HF_HUB_OFFLINE=1) finds them."""
+    return Path(
+        snapshot_download(
+            REPO, repo_type="dataset", revision=REVISION, allow_patterns=["catalog.parquet", f"data/{split}/*"]
+        )
+    )
 
 
-def shard_paths(split: str) -> dict[tuple[int, int], str]:
-    """Repo path of every data shard of `split`, keyed by (year, shard index) as the catalog names them."""
-    paths = {}
-    for path in HfApi().list_repo_files(REPO, repo_type="dataset", revision=REVISION):
-        parts = path.split("/")
-        if len(parts) == 4 and parts[:2] == ["data", split] and path.endswith(".parquet"):
-            paths[(int(parts[2]), int(parts[3].split("-")[1]))] = path
-    return paths
+def shard_paths(root: Path, split: str) -> dict[tuple[int, int], Path]:
+    """Every data shard of `split`, keyed by (year, shard index) as the catalog names them."""
+    return {(int(p.parent.name), int(p.name.split("-")[1])): p for p in (root / "data" / split).glob("*/*.parquet")}
 
 
-def read_catalog() -> dict[str, list]:
-    """The mirror's catalog as columns: filename, partition, category, label, episode_id, event_id, shard, ..."""
-    return pq.read_table(_download("catalog.parquet")).to_pydict()
+def read_catalog(root: Path) -> dict[str, list]:
+    """The mirror's catalog as columns: filename, partition, category, label, episode_id, event_id, year, shard, ..."""
+    return pq.read_table(root / "catalog.parquet").to_pydict()
 
 
 def _last_frame_lowest_sweep(column) -> np.ndarray:
@@ -75,10 +77,9 @@ def _last_frame_lowest_sweep(column) -> np.ndarray:
     return values[:, -1, :, :, 0].astype(np.float32)
 
 
-def read_shard(path: str, wanted: set[str] | None = None) -> Iterator[Sample]:
-    """The samples of one data shard (a repo path such as data/test/2013/part-00000-of-00003.parquet), row group by
-    row group; with `wanted`, only those filenames."""
-    pf = pq.ParquetFile(_download(path))
+def read_shard(path: Path, wanted: set[str] | None = None) -> Iterator[Sample]:
+    """The samples of one data shard, row group by row group; with `wanted`, only those filenames."""
+    pf = pq.ParquetFile(path)
     for group in range(pf.metadata.num_row_groups):
         names = pf.read_row_group(group, columns=["filename"]).column("filename").to_pylist()
         if wanted is not None and wanted.isdisjoint(names):
