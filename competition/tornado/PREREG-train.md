@@ -60,8 +60,8 @@ Amendment, 2026-12-10 11:25Z, before any guard row is scored (Dean s492): the po
 changes more than the model and its template. It also loads the model as eval.py does (image-text class,
 `finalize_loaded_model`, adapter checked tensor for tensor against its file), and it adds a reader for Gemma 4's
 `<|tool_call>call:name{...}<tool_call|>` calls, which the pinned scorer cannot parse, rewriting them into the
-`<tool_call>{json}</tool_call>` form it reads. Both sides get the same reader. The tools area is BFCL 300 (120 simple,
-120 multiple, 60 irrelevance), as the pinned code builds it; 260 above was a slip. The rule is unchanged. The guard
+`<tool_call>{json}</tool_call>` form it reads. Both sides get the same reader. The tools area stays BFCL 260 (120 simple, 80
+multiple, 60 irrelevance: the pinned draw skips the items earlier guards read). The rule is unchanged. The guard
 runs base math first and goes on only if the full guard, projected from those seconds, keeps the entry under 7.5 GPU-h.
 
 ## Budget
