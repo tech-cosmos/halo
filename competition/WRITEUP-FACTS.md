@@ -31,6 +31,10 @@ Source keys:
 - Overlap, checked for this sheet against the catalog and the test prediction rows: 0 train or validation episodes among
   the 1,780 test episodes, 0 shared between train and validation, every drawn file from the train partition.
 - plan.json sha256 ac21121f316e1191 (HF train/plan.json; equal on hq and the sandbox, sft s432).
+- The rows as files: private HF dataset tech-cosmos-halo/tornado-gemma-sft @939cef07 (sft s443). The training machine's
+  files were not kept, so they were rendered again at 64693d0f into the same path: plan.json and config.yaml equal the
+  copies in HF train/ byte for byte, 300 pictures rendered twice matched, and the re-download matched every file's sha256.
+  train.jsonl sha256 a0d82f3171d57309, val.jsonl a05a7f7915416da0, PNG-SHA256SUMS 0c2536c295136337.
 - Row: Dan's rendered picture (lossless PNG of the uint8 RGB render) and his PROMPT as the user turn; the assistant turn is
   `{"tornado": true|false}`, the training form `eval.py --prompt-form training` reads. Halo's render of a row equals
   eval.py's training-form prompt byte for byte (rowcheck, HF smoke/rowcheck.log). The loss covers 9 tokens a row: the
@@ -129,7 +133,7 @@ guard-summary.json c594b03c9bce6fa2. Seconds per side (base / adapter): math 544
 
 ## 9. Open for the user
 
-- Publish the adapter (now in private HF tornado-runs train/checkpoint-750) and a dataset repo for the rows; then fill
-  `finetune.checkpoint`, `finetune.dataset` and the repo in `run.command`.
+- Publish the adapter (now in private HF tornado-runs train/checkpoint-750) and the rows (private HF dataset
+  tech-cosmos-halo/tornado-gemma-sft, licence field TODO); then fill `finetune.checkpoint` and the repo in `run.command`.
 - title, description, notes, limitations, builds_on, writeup, post, SUBMISSION.md prose, final_review.
 - `run.command` reads the full test twice (about 70 min on the H100), over the few minutes the rerun budget asks for.

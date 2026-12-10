@@ -114,7 +114,7 @@ finetune:
                         # make it public for your final submission.
   recipe: "competition/tornado/sft-lora.yaml"            # path of the Halo config you trained with
   command: "python competition/tornado/train_draw.py plan <dir> && python competition/tornado/train_draw.py rows <dir> --workers 20 && PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True python scripts/training/sft.py <dir>/config.yaml"           # the training command you ran. Its seed goes in result.seed.
-  dataset: "TODO(user): no HF dataset repo yet; the 24,000 rows are TorNet train-partition samples (jakeryderv/tornet@a48b6534) listed in plan.json (sha256 ac21121f, HF tech-cosmos-halo/tornado-runs train/plan.json) and rendered by train_draw.py"           # where your FULL training dataset is, on HuggingFace
+  dataset: "https://huggingface.co/datasets/tech-cosmos-halo/tornado-gemma-sft at 939cef07 (PRIVATE; TODO(user): make public): train.jsonl 24,000 rows + val.jsonl 200 + 24,200 PNGs, TorNet train-partition samples (jakeryderv/tornet@a48b6534) drawn by plan.json (sha256 ac21121f) and rendered by train_draw.py"           # where your FULL training dataset is, on HuggingFace
   dataset_code: "competition/tornado/train_draw.py"      # path of the code that generated it
   generated_with: []    # models that generated the data, each as "<service>: <model>"
   eval_command: "python competition/tornado/eval.py --prompt-form training --out <dir> [--adapter <adapter directory>]"      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
