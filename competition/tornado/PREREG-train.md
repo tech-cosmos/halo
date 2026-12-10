@@ -43,6 +43,12 @@ Rule: paired `all` AUC difference with its episode-bootstrap 95% interval lower 
 tornado detection over the base"; else "no gain shown". vs_warned, vs_random, PR AUCs and mean answer mass are
 reported beside it, never as the rule.
 
+Amendment, 2026-12-10 10:50Z, before any tuned test row is scored (Pope 10:25Z): the sandbox came up as an H100 80GB, not
+an H200. The read runs on that H100, and the base side is a fresh full `eval.py --prompt-form training` run on the same
+H100, image and batch size (16). The rule above is applied to H100 base vs H100 tuned. The H200 base rows (.626) are
+reported beside it, and a base `--limit 2000 --seed 0` run on the H100, paired with the H200 rows, records the drift
+between the two GPUs. Nothing else changes.
+
 ## Regression guard (as in ASM)
 
 The ASM guard's item lists (guard code 3603ca15: GSM8K 300, MMLU 400 + 1,500 pooled, IFEval 446, BFCL 260), base
