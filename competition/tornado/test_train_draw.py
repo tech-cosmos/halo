@@ -59,7 +59,7 @@ def test_row_is_the_training_form_eval_reads(label):
     row = sft_row("/x.png", label)
     user, answer = row["messages"]
     assert user["content"] == [{"type": "image", "path": "/x.png"}, {"type": "text", "text": PROMPT}]
-    assert answer == {"role": "assistant", "content": json.dumps({"tornado": bool(label)})}
+    assert answer == {"role": "assistant", "content": [{"type": "text", "text": json.dumps({"tornado": bool(label)})}]}
 
 
 def test_config_trains_one_epoch_of_the_draw_on_the_recipe(tmp_path):

@@ -62,9 +62,11 @@ def plan(catalog: dict[str, list], per_category: int, val_size: int, seed: int) 
 
 
 def sft_row(image_path: str, label: int) -> dict:
-    """The conversation eval.py's training form renders: the picture and PROMPT, then the JSON answer."""
+    """The conversation eval.py's training form renders: the picture and PROMPT, then the JSON answer. The answer is a
+    text part, not a string, so the JSON reader finds one type in the content column; Halo renders both alike."""
     user = {"role": "user", "content": [{"type": "image", "path": image_path}, {"type": "text", "text": PROMPT}]}
-    return {"messages": [user, {"role": "assistant", "content": json.dumps({"tornado": bool(label)})}]}
+    answer = [{"type": "text", "text": json.dumps({"tornado": bool(label)})}]
+    return {"messages": [user, {"role": "assistant", "content": answer}]}
 
 
 def run_config(recipe: dict, out: Path, rows: int) -> dict:
