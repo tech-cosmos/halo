@@ -11,16 +11,27 @@ import torch.nn.functional as F
 from transformers.activations import ACT2FN
 from transformers.models.gemma4.configuration_gemma4 import Gemma4TextConfig
 from transformers.models.gemma4.modeling_gemma4 import Gemma4TextExperts
+from transformers.models.inkling2.configuration_inkling2 import Inkling2TextConfig
+from transformers.models.inkling2.modeling_inkling2 import Inkling2SparseMoeBlock
+from transformers.models.inkling2_loop.configuration_inkling2_loop import Inkling2LoopTextConfig
+from transformers.models.inkling2_loop.modeling_inkling2_loop import Inkling2LoopSparseMoeBlock
 from transformers.models.mistral4.configuration_mistral4 import Mistral4Config
 from transformers.models.mistral4.modeling_mistral4 import Mistral4Experts
 
 from halo.distributed.expert_parallel.families.gemma4 import EPGemma4MoELayer
 from halo.distributed.expert_parallel.families.gpt_oss import EPGptOssMoELayer
+from halo.distributed.expert_parallel.families.inkling2 import EPInkling2LoopMoELayer, EPInkling2MoELayer
 from halo.distributed.expert_parallel.families.roster import ep_layer_classes
 from halo.distributed.expert_parallel.moe_layer.layer import EPMoELayerBase
 from halo.distributed.expert_parallel.moe_layer.shared_experts_layer import EPSharedExpertsMoELayerBase
 from halo.kernels import fused_glu
-from halo.kernels.fused_glu import GluCombine, is_gelu_tanh_activation, is_silu_activation, resolve_fused_glu_mul
+from halo.kernels.fused_glu import (
+    GluCombine,
+    is_gelu_tanh_activation,
+    is_silu_activation,
+    resolve_fused_glu_mul,
+    resolve_softcapped_glu_mul,
+)
 from tests.common.parallelism import single_process_ep_config
 
 E, K, H, M = 4, 2, 8, 16
@@ -186,3 +197,74 @@ def test_gptoss_glu_combine_name_follows_the_switch(monkeypatch):
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))
+
+
+# Off the Mini's own caps (4, 25), so a cap read from the wrong softcap or a default shows.
+INKLING2_GATE_CAP, INKLING2_UP_CAP = 0.5, 0.3
+INKLING2_LAYERS = (
+    (EPInkling2MoELayer, Inkling2SparseMoeBlock, Inkling2TextConfig),
+    (EPInkling2LoopMoELayer, Inkling2LoopSparseMoeBlock, Inkling2LoopTextConfig),
+)
+
+
+def _inkling2_layer(layer_class, block_class, config_class):
+    block = block_class(
+        config_class(
+            hidden_size=H,
+            moe_intermediate_size=M,
+            n_routed_experts=E,
+            num_experts_per_tok=K,
+            mlp_gate_softcap=INKLING2_GATE_CAP,
+            mlp_up_softcap=INKLING2_UP_CAP,
+            num_hidden_layers=1,
+            num_attention_heads=2,
+            num_key_value_heads=1,
+            vocab_size=32,
+        )
+    )
+    for parameter in block.parameters():
+        nn.init.normal_(parameter, std=0.2)
+    return layer_class(block, single_process_ep_config(E)).cpu(), block.experts.act_fn
+
+
+@pytest.mark.parametrize("classes", INKLING2_LAYERS, ids=lambda classes: classes[0].__name__)
+def test_inkling2_layers_latch_the_softcapped_kernel_at_their_own_caps(classes):
+    layer, _ = _inkling2_layer(*classes)
+    assert layer._fused_glu_mul == GluCombine.softcapped_swiglu(INKLING2_GATE_CAP, INKLING2_UP_CAP)
+    assert layer._glu_combine_name() == "softcapped_swiglu"
+
+
+@pytest.mark.parametrize("classes", INKLING2_LAYERS, ids=lambda classes: classes[0].__name__)
+@pytest.mark.parametrize("dtype", (torch.float32, torch.bfloat16))
+def test_inkling2_latched_combine_is_the_upstream_activation_bit_for_bit(classes, dtype):
+    """The CPU path is the eager form; ``tests/gpu/kernels/test_fused_glu.py`` pins the Triton kernel to upstream."""
+    layer, act_fn = _inkling2_layer(*classes)
+    gate_up = (torch.randn(33, 2 * M, generator=torch.Generator().manual_seed(0)) * 4).to(dtype)
+    expected = act_fn(*gate_up.chunk(2, dim=-1))
+    assert torch.equal(layer._glu_combine_packed(gate_up), expected)
+    assert torch.equal(layer._glu_combine(*gate_up.chunk(2, dim=-1)), expected)
+
+
+@pytest.mark.parametrize("classes", INKLING2_LAYERS, ids=lambda classes: classes[0].__name__)
+def test_inkling2_keeps_the_upstream_forward_under_the_switch(classes, monkeypatch):
+    monkeypatch.setattr(fused_glu, "_FUSED_GLU_ENABLED", False)
+    layer, act_fn = _inkling2_layer(*classes)
+    assert layer._fused_glu_mul == act_fn.forward
+    assert layer._glu_combine_name() == "eager"
+
+
+def test_softcapped_resolver_latches_only_the_function_it_computes():
+    """A module carrying the softcaps but computing anything else keeps its own forward."""
+    _, act_fn = _inkling2_layer(*INKLING2_LAYERS[0])
+    assert resolve_softcapped_glu_mul(act_fn) == GluCombine.softcapped_swiglu(INKLING2_GATE_CAP, INKLING2_UP_CAP)
+
+    class _CapsOnUpOnly(type(act_fn)):
+        def forward(self, gate, up):
+            return (torch.sigmoid(gate.float()) * gate.float() * self.up_softcap(up.float())).to(gate.dtype)
+
+    impostor = _CapsOnUpOnly.__new__(_CapsOnUpOnly)
+    nn.Module.__init__(impostor)
+    impostor.gate_softcap, impostor.up_softcap = act_fn.gate_softcap, act_fn.up_softcap
+    assert resolve_softcapped_glu_mul(impostor) is None
+    assert resolve_softcapped_glu_mul(ACT2FN["silu"]) is None
+    assert resolve_softcapped_glu_mul("not-callable") is None

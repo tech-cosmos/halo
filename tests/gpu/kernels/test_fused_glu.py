@@ -6,10 +6,12 @@ across two of them, shows.
 """
 
 from collections.abc import Callable
+from types import SimpleNamespace
 from typing import NamedTuple
 from unittest.mock import patch
 
 import torch
+from transformers.models.inkling2.modeling_inkling2 import Inkling2SoftcappedSwiGLU
 
 from halo.kernels import fused_glu
 from halo.kernels.fused_glu import (
@@ -19,6 +21,7 @@ from halo.kernels.fused_glu import (
     gptoss_glu_eager,
     silu_mul_eager,
     silu_then_clamp_mul_eager,
+    softcapped_silu_mul_eager,
 )
 from tests.common.harness import gpu_test_main, record_check
 from tests.common.numerics import max_abs_rel_err
@@ -258,6 +261,57 @@ def test_the_switch_runs_every_combine_eagerly_on_cuda():
             assert torch.equal(combine.packed(gate_up), eager), combine.name
 
 
+# Inkling-2-Mini's caps, then caps under the input scale, so both tanh tails and the cancelling ``1 - t*t`` show.
+SOFTCAPS = ((4.0, 25.0), (0.5, 0.3))
+SOFTCAPPED_WIDTHS = (1152, 5)
+
+
+def _upstream_softcapped_swiglu(gate_cap: float, up_cap: float) -> Inkling2SoftcappedSwiGLU:
+    return Inkling2SoftcappedSwiGLU(SimpleNamespace(mlp_gate_softcap=gate_cap, mlp_up_softcap=up_cap))
+
+
+def test_softcapped_swiglu_is_bit_identical_to_upstream(gate_cap, up_cap, dtype, width):
+    """Inkling 2's combine trains bit for bit as the upstream module, forward and both gradients, packed and over
+    the separate halves: the kernel repeats eager's ATen arithmetic op for op."""
+    upstream = _upstream_softcapped_swiglu(gate_cap, up_cap)
+    combine = GluCombine.softcapped_swiglu(gate_cap, up_cap)
+    generator = torch.Generator(device="cuda").manual_seed(width)
+    for n in (1, 333, 4099):
+        base = torch.randn(n, 2 * width, generator=generator, device="cuda", dtype=torch.float32).mul(8).to(dtype)
+        grad = torch.randn(n, width, generator=generator, device="cuda", dtype=dtype)
+        reference_in = base.clone().requires_grad_(True)
+        expected = upstream(*reference_in.chunk(2, dim=-1))
+        expected.backward(grad)
+        assert torch.equal(softcapped_silu_mul_eager(*base.chunk(2, dim=-1), gate_cap, up_cap), expected)
+        for call in (combine.packed, lambda gu: combine(*gu.chunk(2, dim=-1))):
+            gate_up = base.clone().requires_grad_(True)
+            out = call(gate_up)
+            out.backward(grad)
+            mismatched = [
+                int((got != want).sum()) for got, want in ((out, expected), (gate_up.grad, reference_in.grad))
+            ]
+            assert mismatched == [0, 0], (
+                f"n={n} [{dtype}] caps=({gate_cap}, {up_cap}) mismatched out/grad={mismatched}"
+            )
+
+
+def test_the_switch_runs_the_softcapped_combine_eagerly_on_cuda():
+    gate, up = (torch.randn(8, 64, device="cuda", dtype=torch.bfloat16) * 8 for _ in range(2))
+    combine = GluCombine.softcapped_swiglu(4.0, 25.0)
+
+    def no_kernel(*_args):
+        raise AssertionError("the softcapped combine reached the fused kernel with HALO_FUSED_GLU=0")
+
+    with (
+        patch.object(fused_glu, "_FUSED_GLU_ENABLED", False),
+        patch.object(fused_glu._FusedGLU, "apply", no_kernel),
+        patch.object(fused_glu._FusedPackedGLU, "apply", no_kernel),
+    ):
+        expected = _upstream_softcapped_swiglu(4.0, 25.0)(gate, up)
+        assert torch.equal(combine(gate, up), expected)
+        assert torch.equal(combine.packed(torch.cat([gate, up], dim=-1)), expected)
+
+
 def _compiled_binaries(kernel) -> int:
     return len(kernel.device_caches[torch.cuda.current_device()][0])
 
@@ -342,6 +396,19 @@ def run(ctx) -> dict:
         checks,
         "up_plus_one_is_all_that_separates_the_two_pre_activation_variants",
         test_up_plus_one_is_all_that_separates_the_two_pre_activation_variants,
+    )
+    for gate_cap, up_cap in SOFTCAPS:
+        for dtype in (torch.float32, torch.bfloat16):
+            for width in SOFTCAPPED_WIDTHS:
+                record_check(
+                    checks,
+                    f"softcapped_swiglu_is_bit_identical_to_upstream[{gate_cap}-{up_cap}-{dtype}-{width}]",
+                    lambda: test_softcapped_swiglu_is_bit_identical_to_upstream(gate_cap, up_cap, dtype, width),
+                )
+    record_check(
+        checks,
+        "the_switch_runs_the_softcapped_combine_eagerly_on_cuda",
+        test_the_switch_runs_the_softcapped_combine_eagerly_on_cuda,
     )
     record_check(checks, "one_compile_serves_every_row_count", test_one_compile_serves_every_row_count)
     record_check(
