@@ -1,0 +1,135 @@
+# Writeup facts: ft-gemma tornado entry (Gemma 4 26B-A4B detects tornadoes on TorNet radar)
+
+This is a facts sheet to write SUBMISSION.md and the writeup from. It is not prose for the entry, and the entry stays Dan's:
+his eval (`competition/tornado/eval.py`, `metrics.py`, `render.py`, `tornet.py`, `test_tornado.py`, commit fd8262c1) is
+unchanged here. Every number names its source. Branch `ft/tornado-gemma`; all times are Dec 10, 2026 (UTC).
+
+Source keys:
+- HF = the private model repo `tech-cosmos-halo/tornado-runs`, written as folder @ revision. Every file below was read back
+  from HF at 1a212d32 for this sheet, and its sha256 (first 16 hex) is given.
+- COORD = .conclave/COORD.md. "Pope HH:MMZ" is a line in Pope's decisions, "Dean sNNN" a Dean line there; "sft sNNN" also
+  points at state/sft/NOTES-sft.md.
+
+## 1. Entry
+
+| Field | Value | Source |
+|---|---|---|
+| Track | ft-gemma | Pope 01:55Z |
+| Model | google/gemma-4-26B-A4B-it, revision 4d7ae4984b7db7de8f8457170b3f1a419ee76d52 | eval.py `REVISION`; sft-lora.yaml |
+| Data | TorNet, HF dataset jakeryderv/tornet at a48b6534f7c2275cbb2430738ae788a219abf895 (Dan's pinned mirror), CC BY 4.0 per PREREG; catalog.parquet sha256 e150bdd2aba70cf3 | tornet.py `REPO`/`REVISION`; sft s430 |
+| base_commit | e4048dd7cbbfbc71dacf58281fa0f9063675af9f, the Halo `competition` commit Dan's branch starts from | `git merge-base HEAD halo/competition` |
+| Diff vs base | 14 files, +1,319 / -0, all new files under competition/tornado/ plus this sheet and the manifest. Dan's 5 files (+635) and 9 of ours: train_draw.py, test_train_draw.py, sft-lora.yaml, val_score.py, PREREG-train.md, guard.sh, guard_gemma.py, gemma_calls.py, test_gemma_calls.py. Nothing under halo/ | `git diff --stat e4048dd7 HEAD` (before this commit) |
+| Pre-registration | competition/tornado/PREREG-train.md: draw, recipe, smoke, the read's rule; amendments 10:50Z (H100 read, same-GPU base) and 11:25Z (guard port), each committed before any row it governs | commits 7afc947e/8fd650bb (Dean s485 OK 09:24Z), 6fa08419, 93753d76, 83a93af8 |
+
+## 2. Training data (`train_draw.py plan`, seed 0)
+
+- TRAIN partition only. The 25 storm episodes that hold samples in both partitions are left out of training and
+  validation (plan.json `excluded_test_episodes: 25`).
+- Validation: train episodes with `sha256(str(episode_id)) % 20 == 0` (pool TOR 453, WRN 2,887, NUL 4,937); 200 rows
+  (67 TOR, 67 WRN, 66 NUL) over 138 episodes. Read during development, never used to pick anything.
+- Train: 8,000 each of TOR, WRN, NUL (pool 11,348 / 50,855 / 100,890), seeded-shuffle prefix: 24,000 rows over 7,209 episodes.
+- Overlap, checked for this sheet against the catalog and the test prediction rows: 0 train or validation episodes among
+  the 1,780 test episodes, 0 shared between train and validation, every drawn file from the train partition.
+- plan.json sha256 ac21121f316e1191 (HF train/plan.json; equal on hq and the sandbox, sft s432).
+- Row: Dan's rendered picture (lossless PNG of the uint8 RGB render) and his PROMPT as the user turn; the assistant turn is
+  `{"tornado": true|false}`, the training form `eval.py --prompt-form training` reads. Halo's render of a row equals
+  eval.py's training-form prompt byte for byte (rowcheck, HF smoke/rowcheck.log). The loss covers 9 tokens a row: the
+  model-turn marker, the answer and the closer; only ` true`/` false` carries information (sft s432; PREREG unchanged).
+- No model generated any row: labels are TorNet's.
+
+## 3. Recipe and training
+
+| Field | Value | Source |
+|---|---|---|
+| Recipe | competition/tornado/sft-lora.yaml; `train_draw.py rows` writes the run's config.yaml from it (HF train/config.yaml sha256 dec624be1a41839e) | |
+| LoRA | r 16, alpha 32, dropout 0.05 on q_proj, k_proj, v_proj, o_proj of the language model only: 11,489,280 trainable parameters, 230 tensors, no vision-tower, projector, expert or router module | sft s432 adapter check; bake STEP 0 (COORD 09:17Z) |
+| Optimizer | 8 x 4 = 32 rows a step, 750 steps (one epoch), lr 1e-4 cosine, 20 warm-up, bf16, sdpa, gradient checkpointing (non-reentrant), max_length 1,024, no packing, seed 0 | config.yaml |
+| Command | `python competition/tornado/train_draw.py plan <dir> && python competition/tornado/train_draw.py rows <dir> --workers 20 && PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True python scripts/training/sft.py <dir>/config.yaml`, one GPU, commit 36ec9bff. The allocator setting was in the launch, not the recipe | sft s432 scripts |
+| Hardware | NVIDIA H100 80GB HBM3, image halo:blackwell-1.3.0 | HF train/gpu.txt |
+| Time | train_runtime 1,523 s, 15.76 rows/s, 0.492 steps/s; 216,000 trained tokens | HF train/full-train.log |
+| Loss | mean per 50 steps 2.190, .065, .058, .063, .058, .055, .056, .053, .050, .053, .051, .055, .051, .050, .051; train_loss .1974 | sft s432; full-train.log |
+| Adapter read | train/checkpoint-750 (the final one; no checkpoint chosen on a score): adapter_model.safetensors sha256 60da85e619a4ec80, adapter_config.json 7c295054b4855405 | HF train/ @cbd3bcdf |
+| Smoke | 50 steps, 2.24 s/step; loss steps 1-10 mean 7.6706 -> 41-50 .0705; projected 28 min for the epoch, under the 3.0 h time rule, so no cut | HF smoke/ @9364e3ef |
+
+## 4. The read (full test, once, PREREG rule)
+
+Commands: `eval.py --prompt-form training --batch-size 16 --out <dir>` for the base and with `--adapter checkpoint-750`
+for the tuned side, commit 6fa08419, one job on the H100 (base 10:55:03-11:28:40Z, tuned 11:28:40-12:05:22Z).
+Rule: `metrics.compare(base, tuned, seed=0)` all-AUC difference, episode-bootstrap 95% interval lower bound > 0.
+
+| Subset | n positives / negatives | Base AUC | Tuned AUC | Paired difference [95%] |
+|---|---|---|---|---|
+| all (TOR vs WRN+NUL) | 1,991 / 29,476 | .62558 [.60001, .65135] | .83917 [.81539, .86073] | +.21359 [.19304, .23429] |
+| vs_warned (TOR vs WRN) | 1,991 / 10,703 | .58189 | .72801 | +.14612 [.11490, .17226] |
+| vs_random (TOR vs NUL) | 1,991 / 18,773 | .65049 | .90254 | +.25205 [.23391, .27203] |
+| PR AUC all | | .12951 | .35024 | +.22073 [.17457, .26390] |
+| PR AUC vs_warned | | .22900 | .39247 | +.16347 |
+| PR AUC vs_random | | .21403 | .65561 | +.44158 |
+
+Verdict: PASS. Dean s495 reproduced +.2136 [.1930, .2343] from the rows (COORD Results 12:11Z). The point AUCs were
+recomputed again for this sheet from the prediction rows with a plain rank AUC (all .6256 / .8392, vs_warned .5819 /
+.7280, vs_random .6505 / .9025). Mean answer mass (the probability on `true` plus `false`): base .99999988, tuned .99995589.
+
+Files (HF read-h100/ @44b7a6ba): base-training/predictions.jsonl 10f0bb71e5916cbf, summary.json 0ab887d67e900e1c;
+tuned-training/predictions.jsonl 765afdbe75bce1e0, summary.json 8e62d3005b82468e; read.txt bc21ebfdd21b436e.
+
+Validation slice (200 rows, reported only): base all AUC .6484 [.5602, .7303] (HF smoke/val-base, 7878247fcae8a244),
+tuned .7969 [.7069, .8696] (HF train/val-final, 3753993916ffbdcf).
+
+## 5. H100 against H200
+
+- The verified base reference is the H200 run of Dan's eval at fd8262c1 (sft s428, Dean s483): training form all AUC
+  .6256 [.6000, .6513], generation form .6393 [.6127, .6648]; HF base-training @6a7a7994 (predictions 632c5a492c44a5f7,
+  summary ff1b6dd14f2ed6ae) and base-generation @71da4a7d (9dc68f0ad3f6d2fc, 43a6de5a563bcaac).
+- The sandbox for training came up as an H100, so the read ran there with a same-GPU base rerun (Pope 10:25Z, PREREG
+  amendment 10:50Z). The H200 base stays the number reported to Dan.
+- 2,000-row check (`--limit 2000 --seed 0`, pinned by Dean s487 before it ran): max per-sample |p diff| .00077, subset
+  all AUC H100 .6243 vs H200 .6240 (+.0003): PASS against the marks < .01 and <= .002 (HF read-h100/check2000-base,
+  predictions 77f2db3c185a5f54).
+- Full test: H100 base vs H200 base max |p diff| .00117, mean 3.9e-8; all AUC .62558 on both. Tuned vs H200 base gives
+  +.21359 [.19304, .23429], equal to the same-GPU pair to 5 decimals (read.txt).
+
+## 6. Regression guard (the ASM entry's guard, ported to Gemma 4)
+
+Code: guard.sh runs competition/svg @3603ca15 and the ASM guard.py @7205ca62 unchanged, through guard_gemma.py (Gemma 4
+model, hub chat template at 4d7ae498, eval.py's loader with the adapter checked tensor for tensor, and a reader turning
+Gemma 4's `<|tool_call>` calls into the `<tool_call>{json}</tool_call>` form the pinned scorer reads; both sides use it).
+Reviewed by Dean s492; PREREG amendment 11:25Z before any row. Commit 83a93af8, H100, 12:11:07-13:35:52Z.
+Rule: FAIL if any area's paired 95% interval, or pooled knowledge's, lies wholly below 0.
+
+| Area | n | Base | Adapter | Difference [95%] | Items (id sha) |
+|---|---|---|---|---|---|
+| math (GSM8K) | 300 | .9733 | .9767 | +.0033 [-.0100, +.0167] | 703401ba |
+| knowledge (MMLU) | 400 | .8250 | .8325 | +.0075 [-.0150, +.0300] | bab65c4f |
+| instructions (IFEval) | 446 | .8991 | .8991 | .0000 [-.0157, +.0157] | 763787b9 |
+| tools (BFCL: 120 simple, 80 multiple, 60 irrelevance) | 260 | .7962 | .8346 | +.0385 [+.0154, +.0654] | 3e4c2f06 |
+| pooled knowledge (MMLU 400 + 1,500) | 1,900 | .8084 | .8147 | +.0063 [-.0037, +.0163] | ext b6b35a55 |
+
+Verdict: PASS. Dean s499 reproduced every interval from the rows (COORD Results 13:44Z). HF guard/ @1a212d32,
+guard-summary.json c594b03c9bce6fa2. Seconds per side (base / adapter): math 544 / 556, knowledge 42 / 9, instructions
+1,517 / 1,521, tools 247 / 268, ext 175 / 137.
+
+## 7. Compute and image
+
+- Training, read and guard: one H100 80GB sandbox (Daytona), 09:27:35Z to 13:38:34Z, about 4.2 GPU-hours of the entry's
+  8 (Pope 09:20Z). The H200 base eval before it ran 07:37Z to 08:49:35Z (sft s428).
+- Image: halo:blackwell-1.3.0 for every run (torch 2.11.0+cu130, transformers 5.24.1, peft 0.22.0). Dan's posted command
+  named the hopper image; on Hopper the blackwell image carries FA2 and no FA3. eval.py requests no attention backend, so
+  both reads use transformers' default; training used sdpa (recipe).
+- eval.py's own progress lines did not reach its log, so rates come from row counts: about 15 samples/s on both GPUs.
+
+## 8. What is NOT claimed
+
+- One training seed (0): no seed-to-seed spread was measured, and `repeats: 1` in the manifest counts one read a side.
+- Only the training prompt form was read with the adapter; the generation form was read on the base only (.6393).
+- No comparison with TorNet's own CNN baseline or any other detector: none was run here.
+- Only ranking (AUC) is claimed, not calibration of `p_tornado` or any operating threshold.
+- The tools gain (+.0385) is a guard reading, not a goal of the training, and is not claimed as a skill.
+- No claim beyond TorNet's test split and its renderer (one radar view, last frame, lowest sweep).
+
+## 9. Open for the user
+
+- Publish the adapter (now in private HF tornado-runs train/checkpoint-750) and a dataset repo for the rows; then fill
+  `finetune.checkpoint`, `finetune.dataset` and the repo in `run.command`.
+- title, description, notes, limitations, builds_on, writeup, post, SUBMISSION.md prose, final_review.
+- `run.command` reads the full test twice (about 70 min on the H100), over the few minutes the rerun budget asks for.

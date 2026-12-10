@@ -23,7 +23,7 @@ schema: 1
 #   optimization    opt-<model>   make Halo train that model faster or with less memory
 #   post-training   ft-<model>    post-train that model with Halo so it gets better at something useful
 # The models: gpt-oss, gemma, mistral, inkling, nemotron, hf, meta.
-track: ""
+track: "ft-gemma"
 
 # Best-use tracks this project also enters, one per partner platform you used:
 #   modal, baseten, nebius (Token Factory), openrouter, firecrawl, lovable, white-circle
@@ -39,7 +39,7 @@ description: ""
 # The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
 # characters. It has to be a Halo commit, not one of your own. setup.sh fills it in. Everything between it
 # and the submitted commit is your submission.
-base_commit: ""
+base_commit: "e4048dd7cbbfbc71dacf58281fa0f9063675af9f"
 
 # ------------------------------------------------------------------------------------------------------------
 # 2. How we run it                                                                              (every track)
@@ -54,11 +54,11 @@ base_commit: ""
 # With a reference row, this is its `compare.py measure` command at one point, or the trainer's launch line of
 # an rl or weight-sync row (README, "Measuring an optimization").
 run:
-  command: ""       # ONE command that reproduces your result
+  command: "hf download tech-cosmos-halo/tornado-runs --include 'train/checkpoint-750/*' --local-dir /tmp/tornado/adapter && python competition/tornado/eval.py --prompt-form training --batch-size 16 --out /tmp/tornado/base-training && python competition/tornado/eval.py --prompt-form training --batch-size 16 --adapter /tmp/tornado/adapter/train/checkpoint-750 --out /tmp/tornado/tuned-training && python -c \"import json, sys; sys.path.insert(0, 'competition/tornado'); from metrics import compare; rd = lambda d: [json.loads(l) for l in open(d + '/predictions.jsonl')]; print(json.dumps(compare(rd('/tmp/tornado/base-training'), rd('/tmp/tornado/tuned-training'), seed=0)))\""       # ONE command that reproduces your result
   config: ""        # path of the configuration it uses, if any
   gpus: 1           # GPUs it needs, 1 to 8, on one node
-  hardware: ""      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
-  minutes: null     # how long the command takes on that hardware
+  hardware: "H100"      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
+  minutes: 70.3     # how long the command takes on that hardware
 
 # ------------------------------------------------------------------------------------------------------------
 # 3. What you measured                                                                          (every track)
@@ -68,18 +68,26 @@ run:
 # and the same data. With a reference row, python scripts/benchmarks/reference/compare.py run measures both,
 # and compare.py report prints the block for this section (README, "Measuring an optimization").
 result:
-  metric: ""        # what you measured, for example "tokens per second per GPU" or "task success"
-  unit: ""
-  baseline: null    # headline number WITHOUT your change (base commit, or the base model)
-  value: null       # the same WITH it
-  repeats: null     # how many times you measured each side. At least 3.
-  seed: null
-  conditions: ""    # anything else that fixes the measurement: batch size, context length, sampling settings
+  metric: "ROC AUC of the model's tornado probability (answer-token probability of true, training prompt form) against every other sample on the full TorNet test split"        # what you measured, for example "tokens per second per GPU" or "task success"
+  unit: "ROC AUC"
+  baseline: 0.62558    # headline number WITHOUT your change (base commit, or the base model)
+  value: 0.83916       # the same WITH it
+  repeats: 1     # how many times you measured each side. At least 3.
+  seed: 0
+  conditions: "competition/tornado/eval.py at 6fa08419 (Dan's eval of fd8262c1, unchanged), --prompt-form training, batch 16, full TorNet test split jakeryderv/tornet@a48b6534 (31,467 samples: TOR 1,991, WRN 10,703, NUL 18,773; 1,780 storm episodes), read once after training; base = google/gemma-4-26B-A4B-it at 4d7ae498, value = its LoRA adapter train/checkpoint-750 (adapter_model.safetensors sha256 60da85e6), base and adapter read in one job on the same H100 80GB, halo:blackwell-1.3.0 image; gain +0.21358 (95% interval +0.19303 to +0.23428, paired bootstrap over storm episodes, metrics.compare seed 0); repeats counts reads: inference only, one training seed (0), no other seed trained; the same base read on an H200 gives 0.62558 too (max per-sample difference 0.0012); rows on HF tech-cosmos-halo/tornado-runs read-h100/ at 44b7a6ba"    # anything else that fixes the measurement: batch size, context length, sampling settings
   # Every point you measured, slowdowns included, and every point your category requires. A submission that
   # leaves one out isn't judged. For SFT step time the required points are sequence lengths 1k, 2k, 4k, 8k,
   # 16k and 32k, each at batch size 1 and at the largest batch that fits. Long-context work also needs 64k
   # and 128k.
-  points: []        # - {label: "seq 4k, batch 1", baseline: 41200, value: 48900}
+  points:           # - {label: "seq 4k, batch 1", baseline: 41200, value: 48900}
+    - {label: "all samples, ROC AUC (the headline, H100)", baseline: 0.62558, value: 0.83916}
+    - {label: "tornado vs warned storms (TOR vs WRN), ROC AUC", baseline: 0.58189, value: 0.728}
+    - {label: "tornado vs random storms (TOR vs NUL), ROC AUC", baseline: 0.65049, value: 0.90254}
+    - {label: "all samples, PR AUC", baseline: 0.12952, value: 0.35024}
+    - {label: "tornado vs warned storms, PR AUC", baseline: 0.229, value: 0.39247}
+    - {label: "tornado vs random storms, PR AUC", baseline: 0.21403, value: 0.65561}
+    - {label: "all samples, ROC AUC, base read on an H200 (HF 6a7a7994), adapter on the H100", baseline: 0.62558, value: 0.83916}
+    - {label: "validation slice (200 held-out TRAIN-partition samples, 138 episodes, read during development, never selected on), ROC AUC", baseline: 0.64842, value: 0.79693}
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
@@ -102,15 +110,15 @@ optimization:
 # 5. Post-training tracks                                                                         (ft-* only)
 # ------------------------------------------------------------------------------------------------------------
 finetune:
-  checkpoint: ""        # HuggingFace repo with your checkpoint or adapter. Private while you work;
+  checkpoint: "TODO(user): public HF repo for the adapter, now private at tech-cosmos-halo/tornado-runs train/checkpoint-750 (sha256 60da85e6); publishing waits for the user"        # HuggingFace repo with your checkpoint or adapter. Private while you work;
                         # make it public for your final submission.
-  recipe: ""            # path of the Halo config you trained with
-  command: ""           # the training command you ran. Its seed goes in result.seed.
-  dataset: ""           # where your FULL training dataset is, on HuggingFace
-  dataset_code: ""      # path of the code that generated it
+  recipe: "competition/tornado/sft-lora.yaml"            # path of the Halo config you trained with
+  command: "python competition/tornado/train_draw.py plan <dir> && python competition/tornado/train_draw.py rows <dir> --workers 20 && PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True python scripts/training/sft.py <dir>/config.yaml"           # the training command you ran. Its seed goes in result.seed.
+  dataset: "TODO(user): no HF dataset repo yet; the 24,000 rows are TorNet train-partition samples (jakeryderv/tornet@a48b6534) listed in plan.json (sha256 ac21121f, HF tech-cosmos-halo/tornado-runs train/plan.json) and rendered by train_draw.py"           # where your FULL training dataset is, on HuggingFace
+  dataset_code: "competition/tornado/train_draw.py"      # path of the code that generated it
   generated_with: []    # models that generated the data, each as "<service>: <model>"
-  eval_command: ""      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
-  eval_data: ""         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
+  eval_command: "python competition/tornado/eval.py --prompt-form training --out <dir> [--adapter <adapter directory>]"      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
+  eval_data: "TorNet test split, HF dataset jakeryderv/tornet at a48b6534 (data/test, 31,467 samples), downloaded by eval.py; prediction rows of the reported reads on HF tech-cosmos-halo/tornado-runs read-h100/ at 44b7a6ba"         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
   post: ""              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
                         # about what you fine-tuned with Halo, with a link to your writeup
 
@@ -156,10 +164,10 @@ writeup: ""         # address of your writeup on your HuggingFace Space or on Lo
                     # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
                     # a "Platforms used" section.
 artifacts: []       # paths with logs, traces or profiles
-agents: []          # coding agents used: - {name: "Claude Code", model: "..."}
+agents: [{name: "Claude Code", model: "claude-opus-5-5"}, {name: "Claude Code", model: "claude-fable-5-2"}]          # coding agents used: - {name: "Claude Code", model: "..."}
 notes: ""           # free form: anything else the judges should know
 limitations: ""     # free form: where it does not help, what it costs, what you did not test
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
 # Every value under `extra` is a quoted string.
-extra: {}           # for example {model: "openai/gpt-oss-20b", reference_row: "gpt-oss-20b-sft-ep8"}
+extra: {model: "google/gemma-4-26B-A4B-it", model_revision: "4d7ae4984b7db7de8f8457170b3f1a419ee76d52"}           # for example {model: "openai/gpt-oss-20b", reference_row: "gpt-oss-20b-sft-ep8"}
