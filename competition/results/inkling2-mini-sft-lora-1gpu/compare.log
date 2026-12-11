@@ -1,0 +1,197 @@
+[halo-run] commit b51d4d543c2ed89b00714f8a6cb4dc251b8b280e base  on NVIDIA H200, 24 CPUs, GPU 0 MiB used
+START 01:53:12
+b51d4d54 docs: Inkling 2's routed experts run the fused softcapped SwiGLU kernel
+[compare] scratch root /scratch/reference (from HALO_DATA_ROOT)
+[compare] inkling2-mini-sft-lora-1gpu: 72 measured launches, up to 36 largest-batch probes and 2 discarded warm-up launches, each a model load and 25 steps. A launch an earlier run of the same base, head and kit finished is read back.
+[compare] inkling2-mini-sft-lora-1gpu seq 1k, batch 1 base: finished before in /scratch/reference/results/bake-full/max-batch/1024x1, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 1k, batch 2 base: finished before in /scratch/reference/results/bake-full/max-batch/1024x2, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 1k, batch 4 base: finished before in /scratch/reference/results/bake-full/max-batch/1024x4, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 1k, batch 8 base: finished before in /scratch/reference/results/bake-full/max-batch/1024x8, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 1k, batch 16 base: finished before in /scratch/reference/results/bake-full/max-batch/1024x16, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 1k, batch 32 base: finished before in /scratch/reference/results/bake-full/max-batch/1024x32, read back
+[compare] seq 1k, batch max: the base fits batch 16
+[compare] inkling2-mini-sft-lora-1gpu seq 2k, batch 1 base: finished before in /scratch/reference/results/bake-full/max-batch/2048x1, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 2k, batch 2 base: finished before in /scratch/reference/results/bake-full/max-batch/2048x2, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 2k, batch 4 base: finished before in /scratch/reference/results/bake-full/max-batch/2048x4, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 2k, batch 8 base: finished before in /scratch/reference/results/bake-full/max-batch/2048x8, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 2k, batch 16 base: finished before in /scratch/reference/results/bake-full/max-batch/2048x16, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 2k, batch 12 base: finished before in /scratch/reference/results/bake-full/max-batch/2048x12, read back
+[compare] seq 2k, batch max: the base fits batch 8
+[compare] inkling2-mini-sft-lora-1gpu seq 4k, batch 1 base: finished before in /scratch/reference/results/bake-full/max-batch/4096x1, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 4k, batch 2 base: finished before in /scratch/reference/results/bake-full/max-batch/4096x2, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 4k, batch 4 base: finished before in /scratch/reference/results/bake-full/max-batch/4096x4, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 4k, batch 8 base: finished before in /scratch/reference/results/bake-full/max-batch/4096x8, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 4k, batch 6 base: finished before in /scratch/reference/results/bake-full/max-batch/4096x6, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 4k, batch 5 base: finished before in /scratch/reference/results/bake-full/max-batch/4096x5, read back
+[compare] seq 4k, batch max: the base fits batch 5
+[compare] inkling2-mini-sft-lora-1gpu seq 8k, batch 1 base: finished before in /scratch/reference/results/bake-full/max-batch/8192x1, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 8k, batch 2 base: finished before in /scratch/reference/results/bake-full/max-batch/8192x2, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 8k, batch 4 base: finished before in /scratch/reference/results/bake-full/max-batch/8192x4, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 8k, batch 3 base: finished before in /scratch/reference/results/bake-full/max-batch/8192x3, read back
+[compare] seq 8k, batch max: the base fits batch 2
+[compare] inkling2-mini-sft-lora-1gpu seq 16k, batch 1 base: finished before in /scratch/reference/results/bake-full/max-batch/16384x1, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 16k, batch 2 base: finished before in /scratch/reference/results/bake-full/max-batch/16384x2, read back
+[compare] seq 16k, batch max: the base fits batch 1
+[compare] inkling2-mini-sft-lora-1gpu seq 32k, batch 1 base: finished before in /scratch/reference/results/bake-full/max-batch/32768x1, read back
+[compare] seq 32k, batch max: the base fits batch - (not even 1)
+[compare] inkling2-mini-sft-lora-1gpu seq 1k, batch 1 base: finished before in /scratch/reference/results/bake-full/1024x1/base-1, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 1k, batch 1 head: finished before in /scratch/reference/results/bake-full/1024x1/head-1, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 1k, batch 1 head: finished before in /scratch/reference/results/bake-full/1024x1/head-2, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 1k, batch 1 base: finished before in /scratch/reference/results/bake-full/1024x1/base-2, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 1k, batch 1 base: finished before in /scratch/reference/results/bake-full/1024x1/base-3, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 1k, batch 1 head: finished before in /scratch/reference/results/bake-full/1024x1/head-3, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 1k, batch 16 head: finished before in /scratch/reference/results/bake-full/1024x16/head-1, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 1k, batch 16 base: finished before in /scratch/reference/results/bake-full/1024x16/base-1, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 1k, batch 16 base: finished before in /scratch/reference/results/bake-full/1024x16/base-2, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 1k, batch 16 head: finished before in /scratch/reference/results/bake-full/1024x16/head-2, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 1k, batch 16 head: finished before in /scratch/reference/results/bake-full/1024x16/head-3, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 1k, batch 16 base: finished before in /scratch/reference/results/bake-full/1024x16/base-3, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 2k, batch 1 base: finished before in /scratch/reference/results/bake-full/2048x1/base-1, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 2k, batch 1 head: finished before in /scratch/reference/results/bake-full/2048x1/head-1, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 2k, batch 1 head: finished before in /scratch/reference/results/bake-full/2048x1/head-2, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 2k, batch 1 base: finished before in /scratch/reference/results/bake-full/2048x1/base-2, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 2k, batch 1 base: finished before in /scratch/reference/results/bake-full/2048x1/base-3, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 2k, batch 1 head: finished before in /scratch/reference/results/bake-full/2048x1/head-3, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 2k, batch 8 head: finished before in /scratch/reference/results/bake-full/2048x8/head-1, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 2k, batch 8 base: finished before in /scratch/reference/results/bake-full/2048x8/base-1, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 2k, batch 8 base: finished before in /scratch/reference/results/bake-full/2048x8/base-2, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 2k, batch 8 head: finished before in /scratch/reference/results/bake-full/2048x8/head-2, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 2k, batch 8 head: finished before in /scratch/reference/results/bake-full/2048x8/head-3, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 2k, batch 8 base: finished before in /scratch/reference/results/bake-full/2048x8/base-3, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 4k, batch 1 base: finished before in /scratch/reference/results/bake-full/4096x1/base-1, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 4k, batch 1 head: finished before in /scratch/reference/results/bake-full/4096x1/head-1, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 4k, batch 1 head: finished before in /scratch/reference/results/bake-full/4096x1/head-2, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 4k, batch 1 base: finished before in /scratch/reference/results/bake-full/4096x1/base-2, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 4k, batch 1 base: finished before in /scratch/reference/results/bake-full/4096x1/base-3, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 4k, batch 1 head: finished before in /scratch/reference/results/bake-full/4096x1/head-3, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 4k, batch 5 head: finished before in /scratch/reference/results/bake-full/4096x5/head-1, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 4k, batch 5 base: finished before in /scratch/reference/results/bake-full/4096x5/base-1, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 4k, batch 5 base: finished before in /scratch/reference/results/bake-full/4096x5/base-2, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 4k, batch 5 head: finished before in /scratch/reference/results/bake-full/4096x5/head-2, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 4k, batch 5 head: finished before in /scratch/reference/results/bake-full/4096x5/head-3, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 4k, batch 5 base: finished before in /scratch/reference/results/bake-full/4096x5/base-3, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 8k, batch 1 base: finished before in /scratch/reference/results/bake-full/8192x1/base-1, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 8k, batch 1 head: finished before in /scratch/reference/results/bake-full/8192x1/head-1, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 8k, batch 1 head: finished before in /scratch/reference/results/bake-full/8192x1/head-2, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 8k, batch 1 base: finished before in /scratch/reference/results/bake-full/8192x1/base-2, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 8k, batch 1 base: finished before in /scratch/reference/results/bake-full/8192x1/base-3, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 8k, batch 1 head: finished before in /scratch/reference/results/bake-full/8192x1/head-3, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 8k, batch 2 base in /scratch/reference/results/bake-full/8192x2/warm-up-base
+[compare] inkling2-mini-sft-lora-1gpu seq 8k, batch 2 head in /scratch/reference/results/bake-full/8192x2/warm-up-head
+[compare] inkling2-mini-sft-lora-1gpu seq 8k, batch 2 head in /scratch/reference/results/bake-full/8192x2/head-1
+[compare] inkling2-mini-sft-lora-1gpu seq 8k, batch 2 base in /scratch/reference/results/bake-full/8192x2/base-1
+[compare] inkling2-mini-sft-lora-1gpu seq 8k, batch 2 base in /scratch/reference/results/bake-full/8192x2/base-2
+[compare] inkling2-mini-sft-lora-1gpu seq 8k, batch 2 head in /scratch/reference/results/bake-full/8192x2/head-2
+[compare] inkling2-mini-sft-lora-1gpu seq 8k, batch 2 head in /scratch/reference/results/bake-full/8192x2/head-3
+[compare] inkling2-mini-sft-lora-1gpu seq 8k, batch 2 base in /scratch/reference/results/bake-full/8192x2/base-3
+[compare] inkling2-mini-sft-lora-1gpu seq 16k, batch 1 base: finished before in /scratch/reference/results/bake-full/16384x1/base-1, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 16k, batch 1 head: finished before in /scratch/reference/results/bake-full/16384x1/head-1, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 16k, batch 1 head: finished before in /scratch/reference/results/bake-full/16384x1/head-2, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 16k, batch 1 base: finished before in /scratch/reference/results/bake-full/16384x1/base-2, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 16k, batch 1 base: finished before in /scratch/reference/results/bake-full/16384x1/base-3, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 16k, batch 1 head: finished before in /scratch/reference/results/bake-full/16384x1/head-3, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 32k, batch 1 head: finished before in /scratch/reference/results/bake-full/32768x1/head-1, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 32k, batch 1 base: finished before in /scratch/reference/results/bake-full/32768x1/base-1, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 32k, batch 1 base: finished before in /scratch/reference/results/bake-full/32768x1/base-2, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 32k, batch 1 head: finished before in /scratch/reference/results/bake-full/32768x1/head-2, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 32k, batch 1 head: finished before in /scratch/reference/results/bake-full/32768x1/head-3, read back
+[compare] inkling2-mini-sft-lora-1gpu seq 32k, batch 1 base: finished before in /scratch/reference/results/bake-full/32768x1/base-3, read back
+inkling2-mini-sft-lora-1gpu: base 85b2d5569cf6, head b51d4d543c2e
+point                    base tokens/s/GPU   head tokens/s/GPU  speedup  base GiB  head GiB  checks
+seq 1k, batch 1                    1,189.5             1,226.5    1.000      53.6      53.6  finite_loss ok, batch_digests ok, order ok, data ok, step1_loss ok, loss_band ok, loss_mean ok (within noise)
+seq 1k, batch 16                   2,702.9             2,991.1    1.107     119.2     119.2  finite_loss ok, batch_digests ok, order ok, data ok, step1_loss ok, loss_band ok, loss_mean ok
+seq 2k, batch 1                    2,273.3             2,387.9    1.050      58.0      58.0  finite_loss ok, batch_digests ok, order ok, data ok, step1_loss ok, loss_band ok, loss_mean ok
+seq 2k, batch 8                    2,868.8             3,186.4    1.111     119.2     119.2  finite_loss ok, batch_digests ok, order ok, data ok, step1_loss ok, loss_band ok, loss_mean ok
+seq 4k, batch 1                    2,676.4             2,959.6    1.106      66.7      66.7  finite_loss ok, batch_digests ok, order ok, data ok, step1_loss ok, loss_band ok, loss_mean ok
+seq 4k, batch 5                    2,898.3             3,222.2    1.112     136.6     136.6  finite_loss ok, batch_digests ok, order ok, data ok, step1_loss ok, loss_band ok, loss_mean ok
+seq 8k, batch 1                    2,745.1             3,034.5    1.105      84.2      84.2  finite_loss ok, batch_digests ok, order ok, data ok, step1_loss ok, loss_band ok, loss_mean ok
+seq 8k, batch 2                    2,816.4             3,123.2    1.109     119.2     119.2  finite_loss ok, batch_digests ok, order ok, data ok, step1_loss ok, loss_band ok, loss_mean ok
+seq 16k, batch 1                   2,612.6             2,875.4    1.101     119.2     119.2  finite_loss ok, batch_digests ok, order ok, data ok, step1_loss ok, loss_band ok, loss_mean ok
+seq 32k, batch 1                         -                   -        -         -         -  does not fit on base and head
+gain (geometric mean over 9 of 10 points): 1.088 (+8.8%, 8 points outside noise)
+[compare] wrote /scratch/reference/results/bake-full/result.json
+KIT rc 0 02:18:12
+inkling2-mini-sft-lora-1gpu: base 85b2d5569cf6, head b51d4d543c2e
+point                    base tokens/s/GPU   head tokens/s/GPU  speedup  base GiB  head GiB  checks
+seq 1k, batch 1                    1,189.5             1,226.5    1.000      53.6      53.6  finite_loss ok, batch_digests ok, order ok, data ok, step1_loss ok, loss_band ok, loss_mean ok (within noise)
+seq 1k, batch 16                   2,702.9             2,991.1    1.107     119.2     119.2  finite_loss ok, batch_digests ok, order ok, data ok, step1_loss ok, loss_band ok, loss_mean ok
+seq 2k, batch 1                    2,273.3             2,387.9    1.050      58.0      58.0  finite_loss ok, batch_digests ok, order ok, data ok, step1_loss ok, loss_band ok, loss_mean ok
+seq 2k, batch 8                    2,868.8             3,186.4    1.111     119.2     119.2  finite_loss ok, batch_digests ok, order ok, data ok, step1_loss ok, loss_band ok, loss_mean ok
+seq 4k, batch 1                    2,676.4             2,959.6    1.106      66.7      66.7  finite_loss ok, batch_digests ok, order ok, data ok, step1_loss ok, loss_band ok, loss_mean ok
+seq 4k, batch 5                    2,898.3             3,222.2    1.112     136.6     136.6  finite_loss ok, batch_digests ok, order ok, data ok, step1_loss ok, loss_band ok, loss_mean ok
+seq 8k, batch 1                    2,745.1             3,034.5    1.105      84.2      84.2  finite_loss ok, batch_digests ok, order ok, data ok, step1_loss ok, loss_band ok, loss_mean ok
+seq 8k, batch 2                    2,816.4             3,123.2    1.109     119.2     119.2  finite_loss ok, batch_digests ok, order ok, data ok, step1_loss ok, loss_band ok, loss_mean ok
+seq 16k, batch 1                   2,612.6             2,875.4    1.101     119.2     119.2  finite_loss ok, batch_digests ok, order ok, data ok, step1_loss ok, loss_band ok, loss_mean ok
+seq 32k, batch 1                         -                   -        -         -         -  does not fit on base and head
+gain (geometric mean over 9 of 10 points): 1.088 (+8.8%, 8 points outside noise)
+
+result:
+  metric: tokens per second per GPU, geometric mean over the reference row's points
+  unit: tokens/s/GPU
+  repeats: 3
+  seed: 42
+  baseline: 2458.8
+  value: 2675.9
+  conditions: 'reference row inkling2-mini-sft-lora-1gpu (scripts/benchmarks/reference/rows.yaml), 25 steps, one discarded
+    warm-up launch per side, 3 interleaved repeats per side, base 85b2d5569cf63d621ebe72243f0675e353854675, gain 1.0883 (+8.83%):
+    the geometric mean of the speedups of the 9 points both sides fit, a point within noise counted as 1.0 (seq 1k, batch
+    1). Not measured: seq 32k, batch 1 does not fit on the base and head; seq 32k, largest batch that fits (1) does not fit
+    on the base and head. Checks passed on every repeat: finite_loss, batch_digests, order, data, step1_loss, loss_band, loss_mean.
+    Peak allocated GiB, base/head: seq 1k, batch 1 53.6/53.6; seq 1k, largest batch that fits (16) 119.2/119.2; seq 2k, batch
+    1 58.0/58.0; seq 2k, largest batch that fits (8) 119.2/119.2; seq 4k, batch 1 66.7/66.7; seq 4k, largest batch that fits
+    (5) 136.6/136.6; seq 8k, batch 1 84.2/84.2; seq 8k, largest batch that fits (2) 119.2/119.2; seq 16k, batch 1 119.2/119.2;
+    seq 16k, largest batch that fits (1) 119.2/119.2; seq 32k, batch 1 -/-; seq 32k, largest batch that fits (1) -/-. Median
+    seconds from launch to the end of step 1, base/head: seq 1k, batch 1 44.4/44.3; seq 1k, largest batch that fits (16) 50.2/49.4;
+    seq 2k, batch 1 44.8/44.8; seq 2k, largest batch that fits (8) 49.9/49.2; seq 4k, batch 1 45.4/45.0; seq 4k, largest batch
+    that fits (5) 50.9/50.3; seq 8k, batch 1 47.0/46.5; seq 8k, largest batch that fits (2) 49.5/48.9; seq 16k, batch 1 50.2/49.8;
+    seq 16k, largest batch that fits (1) 50.2/49.8; seq 32k, batch 1 -/-; seq 32k, largest batch that fits (1) -/-. Median
+    seconds from launch to the start of the measured window, base/head: seq 1k, batch 1 47.8/47.7; seq 1k, largest batch that
+    fits (16) 74.4/71.3; seq 2k, batch 1 48.4/48.3; seq 2k, largest batch that fits (8) 72.8/69.7; seq 4k, batch 1 51.6/50.5;
+    seq 4k, largest batch that fits (5) 80.3/76.9; seq 8k, batch 1 58.9/57.3; seq 8k, largest batch that fits (2) 72.8/69.9;
+    seq 16k, batch 1 75.3/72.6; seq 16k, largest batch that fits (1) 75.3/72.6; seq 32k, batch 1 -/-; seq 32k, largest batch
+    that fits (1) -/-. Step-1 gradient norm, the base''s median and range and the head''s median, printed and not judged:
+    seq 1k, batch 1 0.5 (0.5 to 0.5)/0.5; seq 1k, largest batch that fits (16) 0.3 (0.3 to 0.3)/0.3; seq 2k, batch 1 0.4 (0.4
+    to 0.4)/0.4; seq 2k, largest batch that fits (8) 0.2 (0.2 to 0.2)/0.2; seq 4k, batch 1 0.3 (0.3 to 0.3)/0.3; seq 4k, largest
+    batch that fits (5) 0.2 (0.2 to 0.2)/0.2; seq 8k, batch 1 0.2 (0.2 to 0.2)/0.2; seq 8k, largest batch that fits (2) 0.2
+    (0.2 to 0.2)/0.2; seq 16k, batch 1 0.2 (0.2 to 0.2)/0.2; seq 16k, largest batch that fits (1) 0.2 (0.2 to 0.2)/0.2; seq
+    32k, batch 1 - (- to -)/-; seq 32k, largest batch that fits (1) - (- to -)/-. The update record, printed and not judged:
+    the fewest parameters an optimizer step ran over while they held a gradient, base/head, and whether every repeat''s optimizer
+    steps matched the first base repeat''s: seq 1k, batch 1 240/240, as the first base repeat; seq 1k, largest batch that
+    fits (16) 240/240, as the first base repeat; seq 2k, batch 1 240/240, as the first base repeat; seq 2k, largest batch
+    that fits (8) 240/240, as the first base repeat; seq 4k, batch 1 240/240, as the first base repeat; seq 4k, largest batch
+    that fits (5) 240/240, as the first base repeat; seq 8k, batch 1 240/240, as the first base repeat; seq 8k, largest batch
+    that fits (2) 240/240, as the first base repeat; seq 16k, batch 1 240/240, as the first base repeat; seq 16k, largest
+    batch that fits (1) 240/240, as the first base repeat.'
+  points:
+  - label: seq 1k, batch 1
+    baseline: 1189.5
+    value: 1226.5
+  - label: seq 1k, largest batch that fits (16)
+    baseline: 2702.9
+    value: 2991.1
+  - label: seq 2k, batch 1
+    baseline: 2273.3
+    value: 2387.9
+  - label: seq 2k, largest batch that fits (8)
+    baseline: 2868.8
+    value: 3186.4
+  - label: seq 4k, batch 1
+    baseline: 2676.4
+    value: 2959.6
+  - label: seq 4k, largest batch that fits (5)
+    baseline: 2898.3
+    value: 3222.2
+  - label: seq 8k, batch 1
+    baseline: 2745.1
+    value: 3034.5
+  - label: seq 8k, largest batch that fits (2)
+    baseline: 2816.4
+    value: 3123.2
+  - label: seq 16k, batch 1
+    baseline: 2612.6
+    value: 2875.4
+  - label: seq 16k, largest batch that fits (1)
+    baseline: 2612.6
+    value: 2875.4
+
+REPORT rc 0 DONE 02:18:14
