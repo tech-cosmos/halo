@@ -35,10 +35,6 @@ falling below the base?
 - Final sets 70, 71, 72: `eval.py --seed 70/71/72`, 25 specs per family, 600 specs. No set numbered 60 or above
   has been scored by any model in this project. They are read once, after all three anchor adapters exist.
 - No dev set chooses anything: the recipe, step count and anchor sizes are fixed above.
-- The SVG draws were built before these sets were named, so they were not kept out of training. Before the read,
-  on CPU, count the training specs that match sets 70-72 exactly or nearly (`overlap.py`). Both arms train on the
-  same SVG rows, so the count is the same for both; it is disclosed, and no spec is removed.
-
 - Sets 70-72 against the training draws: before any read, on CPU, `overlap.py`'s index (exact, or near: same
   canvas and masked task, each number within 2 verifier tolerances) is built from the three seeds' SVG warm-up specs and
   every spec of sets 70-72 is marked clean or not; the list and its count are committed before the first read. Rules 1
@@ -69,8 +65,8 @@ seeds per spec.
 
 The anchor recipe replaces the entry's .670 only if all three hold:
 
-1. All 8 families, sets 70-72: anchor mean minus current mean, interval lower end above 0.
-2. Held-out families (symmetry + grid, 150 specs), sets 70-72: anchor mean minus base, interval not wholly below 0.
+1. All 8 families, clean specs of sets 70-72: anchor mean minus current mean, interval lower end above 0.
+2. Held-out families (symmetry + grid, 150 specs), clean specs of sets 70-72: anchor mean minus base, interval not wholly below 0.
 3. Every anchor seed passes the guard: no area's interval wholly below 0.
 
 A read or guard that is missing, for any reason including the budget or the Dec 13 06:00Z stop, fails the rule.
