@@ -128,6 +128,35 @@ uncertainty from 200 rows. sha256 of its printed JSON on the four files: 6de8aff
 - Read determinism, for `repeats`: one read a side; H100 vs H200 base reads differ by at most .00117 per sample (section 5).
   Three reads a side on one GPU type are queued after the v2 read (Pope 04:00Z item 1).
 
+## 4c. v2: 96,000 rows (Pope 03:55Z Dec 11, option B; PREREG v2 56f20cf0)
+
+Draw: every usable TOR sample of the train pool (11,348) and WRN 28,370 / NUL 56,282 in the pool's ratio, the same 200
+validation rows, the 25 test-shared episodes left out; plan.json f873388411481ce6, train.jsonl 387d622419b5999e, val.jsonl
+d283fd0a39502cc9. Recipe unchanged but for the steps: 3,000 (one epoch), on an NVIDIA H200: train_runtime 5,716 s,
+16.8 rows/s, train_loss .06349. Adapter v2/train/checkpoint-3000 (the final one), adapter_model.safetensors sha256
+35d63ee626574f15 (HF tornado-runs v2/train @5267cf25). Validation slice: all AUC .80108 [.70919, .86989] (v1 .79693).
+
+Rule (PREREG v2): v2 replaces v1 only if the paired v2 minus v1 all-AUC interval's lower bound is above 0 on the same
+full-test training-form read and GPU type. Both adapters read at commit 696dbebd on one H200 (v2 06:50:12-07:24:39Z,
+v1 07:24:39-08:00:12Z), n 31,467, the same ids. Result: V2 REPLACES V1.
+
+| Subset | v1 (H200) | v2 (H200) | Paired v2 minus v1 [95%] |
+|---|---|---|---|
+| all AUC | .83916 | .86668 | +.02751 [+.02114, +.03465] |
+| vs_warned AUC | .72800 | .75964 | +.03164 [+.02278, +.04109] |
+| vs_random AUC | .90254 | .92770 | +.02516 [+.01838, +.03215] |
+| PR AUC all | .35023 | .40965 | +.05942 [+.03677, +.08073] |
+
+v1's H200 read gives all AUC .83916, the same as its H100 read (.83916). Beside the rule, v2 minus
+the H100 base rows: all AUC +.24110 [+.22084, +.26050].
+CSI by 4a's rule (csi.py on smoke/val-base, v2 val-final, read-h100/base-training, v2 tuned-v2-training): v2 threshold
+.2227, val CSI .4939, test CSI .2584 [.2154, .3023] (1,190 / 2,614 / 801); minus base
++.1847 [+.1514, +.2199]. Still below the CNN's .338.
+Files (sha256, 16): v2 predictions dde5bdf811b0205e, summary 7d79ba836c60c525;
+v1 H200 summary 371b49620b4b6737; rule.txt c87654c6f783997e; v2 val-final predictions
+4f81bbc596cc6e7d; csi.py output c4e69112538daceb.
+Open: the regression guard on v2 (running, Pope 08:15Z order) and three reads each of base and v2 on one GPU type.
+
 ## 5. H100 against H200
 
 - The verified base reference is the H200 run of Dan's eval at fd8262c1 (sft s428, Dean s483): training form all AUC
