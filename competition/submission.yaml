@@ -207,7 +207,7 @@ writeup: ""         # address of your writeup on your HuggingFace Space or on Lo
 artifacts: []       # paths with logs, traces or profiles
 agents: [{name: "Claude Code", model: "claude-opus-5-5"}, {name: "Claude Code", model: "claude-fable-5-2"}]          # coding agents used: - {name: "Claude Code", model: "..."}
 notes: ""           # free form: anything else the judges should know
-limitations: ""     # free form: where it does not help, what it costs, what you did not test
+limitations: "One of the six changes is not bit-identical in the backward: Gemma 4's head_dim-512 global attention layers, past a 2 GiB score budget, keep SDPA's own forward kernel and recompute the backward over query chunks with fp32 scores, so their gradients round differently (closer to fp64 than SDPA's). It fires at 4k x2 and 8k x1 on 2x B200; every judged point that takes it passed all 7 checks, and 16k and 32k have never run. The other five changes keep every bit."     # free form: where it does not help, what it costs, what you did not test
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
 # Every value under `extra` is a quoted string.
