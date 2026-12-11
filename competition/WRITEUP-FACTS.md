@@ -53,6 +53,7 @@ Source keys:
 | Time | train_runtime 1,523 s, 15.76 rows/s, 0.492 steps/s; 216,000 trained tokens | HF train/full-train.log |
 | Loss | mean per 50 steps 2.190, .065, .058, .063, .058, .055, .056, .053, .050, .053, .051, .055, .051, .050, .051; train_loss .1974 | sft s432; full-train.log |
 | Version | v1, frozen (Pope 03:30Z Dec 11): this adapter stays the entry unless a v2 beats it on the same read | manifest `extra.adapter_version` |
+| v2 draw (planned, not run) | Pope 03:55Z Dec 11, option B: 96,000 rows, TOR 11,348 (the whole usable pool) / WRN 28,370 / NUL 56,282 (pool ratio), TOR 11.8%. Not balanced as Dan asked: the usable TOR pool (11,348) caps a balanced draw at 11,328 a category, 33,984 rows (1.42x v1). Rule: v2 replaces v1 only if paired v2 minus v1 all-AUC CI lo > 0 on the same read and GPU type | competition/tornado/PREREG-train.md, v2 section |
 | Adapter read | train/checkpoint-750 (the final one; no checkpoint chosen on a score): adapter_model.safetensors sha256 60da85e619a4ec80, adapter_config.json 7c295054b4855405 | HF train/ @cbd3bcdf |
 | Smoke | 50 steps, 2.24 s/step; loss steps 1-10 mean 7.6706 -> 41-50 .0705; projected 28 min for the epoch, under the 3.0 h time rule, so no cut | HF smoke/ @9364e3ef |
 
