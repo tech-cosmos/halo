@@ -24,8 +24,8 @@ sizes (`examples/sft/qwen3/qwen3-4b-svg-warmup-lora.yaml`, driven by `rounds.py`
 and one canvas size (250x400) never appear in training, so the eval can show what carries over.
 
 Reinforcement learning on top of the SFT adapter was tried three ways and none met its mark, so it is not in the
-recipe: offline GRPO in rounds, twice (`rounds.py` without `--rounds 0`), then on-policy micro-rounds (branch
-`sft/svg-lane` at ffcd1d5e, not in this tree): 100 updates from the seed-0 adapter, each on 16 kept groups of 8
+recipe: offline GRPO in rounds, twice (`rounds.py` without `--rounds 0`), then on-policy micro-rounds (code at
+commit ffcd1d5e, not in this tree): 100 updates from the seed-0 adapter, each on 16 kept groups of 8
 samples at temperature 1, LR 2e-5, KL 0.02 to the hub base. On dev set 3, trained families on seen canvases, greedy
 pass went 0.848 -> 0.872 (+0.024, 95% interval -0.040 to +0.080) and one sample at temperature 1 0.744 -> 0.784
 (+0.040, -0.040 to +0.136); the marks were +0.04 and +0.06 with the interval above 0.
