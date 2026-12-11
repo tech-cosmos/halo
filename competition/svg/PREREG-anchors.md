@@ -84,4 +84,8 @@ warm-up held and their share of its rows.
 - No read starts after Dec 13, 06:00Z.
 - Budget about 5 H200-hours. Estimate: anchors 0.5 h, three trainings 1.5 h, seven reads 1.2 h, three guards 0.8 h,
   about 4 h. A projection past 5 h stops before the step that would cross it.
+- Budget change, decided before any read (Pope, Dec 11 19:45Z): the cap is 6 H200-hours, counted from the same
+  first launch (18:44:19Z). The overrun is the single-thread spec draw, about 25 minutes a seed, not the method.
+  Nothing else changes. The running queue keeps its 5 h check; if it stops there, the same queue resumes on the
+  same commit with a 6 h check and skips the finished stages. A missing read or guard fails the rule at 6 h.
 - Each set is read once. No second read of 70-72 for any model, except a byte-for-byte rerun the Dean asks for.
