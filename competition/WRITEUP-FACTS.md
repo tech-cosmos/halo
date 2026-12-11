@@ -99,9 +99,9 @@ loss_mean. Update record 240/240 parameters on every point, as the first base re
 - Memory: unchanged at every point (no memory claim).
 - The full `tests/cpu/conventions` suite has no recorded run on this head; the 186-test CPU run in
   `1210T203221-bake-b46b28823e.log` does not record which files it covered.
-- `run.command` (`compare.py measure ... --point 4096x1`) has not been run alone from a clean checkout yet; `minutes: 2`
-  is estimated from the block's medians (about 51 s from launch to the measured window at 4k x1, then 25 steps at
-  about 1.4 s), not timed, and excludes the model download.
+- `minutes: 1.41` is the wall time of `run.command` alone (84.4 s, rc 0) in a fresh clone of cf9d4128 on one H200,
+  with the model already cached on the scratch volume, so it excludes the download; the launch read 2,974.9 tok/s/GPU
+  (`1211T030504-bake-cf9d4128ce.log`, `2b8982ed20848a7f`). It was timed on the head only, not on the base.
 
 ## Other measurements, not the judged row
 
@@ -115,5 +115,3 @@ loss_mean. Update record 240/240 parameters on every point, as the first base re
 
 - `SUBMISSION.md` is not drafted (not asked); `final_review`, `writeup`, `builds_on`, `trajectories` and public URLs
   are unset.
-- Run `run.command` from a fresh clone on base and head (needs the GPU) and time it before calling the manifest
-  complete.
