@@ -275,6 +275,6 @@ on this GPU type, which is why each guard pairs its adapter with a base read on 
 
 - Publish the adapter (private HF tech-cosmos-halo/tornado-gemma-v2 @a4294e90, apache-2.0 card) and the rows (private HF dataset
   tech-cosmos-halo/tornado-gemma-sft @dd062c95, cc-by-4.0 card); the manifest already points at both.
-- title, description, notes, limitations: DRAFTS in the manifest (Dec 11), marked for Dan's and the user's review.
+- title, description, notes, limitations: Dan signed off on the text (#13, Dec 11); the DRAFT markers are dropped.
   builds_on filled from the sources in 4b. Still open: writeup, post, team lead, fork branch, final_review.
 - `run.command` reads the full test twice (about 70 min on the H100), over the few minutes the rerun budget asks for.
