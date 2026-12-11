@@ -15,6 +15,7 @@ import sys
 import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 
 import torch
@@ -54,23 +55,24 @@ def extract_assembly(text):
     return match.group(1) if match else None
 
 
-def gold_record(item):
+def gold_record(item, isolate=True):
     """Check the item's harness output against its Python model and its gcc -O2 gold against the checker.
 
     Raises when either disagrees: the item or the checker is broken, and no model number over it means anything.
+    `isolate=False` runs the checker without bubblewrap (see `checker.check`).
     """
-    expected = expected_output(item)
+    expected = expected_output(item, isolate)
     if expected != item["expected"].encode():
         raise RuntimeError(f"{item['id']}: the C reference prints other lines than the generator's Python model")
     gold, o2 = compile_reference(item, "-O2")
     _, o0 = compile_reference(item, "-O0")
-    verdict = check(item, gold, expected)
+    verdict = check(item, gold, expected, isolate)
     if not verdict["passed"]:
         raise RuntimeError(f"{item['id']}: gcc -O2 gold fails the checker at {verdict['stage']}: {verdict['reason']}")
     return {"expected": expected, "gold": gold, "o2": o2, "o0": o0}
 
 
-def worked_example(family=EXAMPLE_FAMILY):
+def worked_example(family=EXAMPLE_FAMILY, isolate=True):
     """Return a worked example: the first `family` train item of EXAMPLE_TRAIN_SEED and its checked gcc -O2 gold.
 
     Raises when the item shares a reference or stdin key with a dev or final item.
@@ -78,23 +80,23 @@ def worked_example(family=EXAMPLE_FAMILY):
     item = build_item("train", EXAMPLE_TRAIN_SEED * EVAL_SEED_STRIDE, family)
     if not reserved_keys().isdisjoint((item["key"], item["stdin_key"])):
         raise RuntimeError(f"worked example {item['id']} repeats a dev or final item: pick another EXAMPLE_TRAIN_SEED")
-    return {**item, "gold": gold_record(item)["gold"]}
+    return {**item, "gold": gold_record(item, isolate)["gold"]}
 
 
-def worked_examples(shots):
+def worked_examples(shots, isolate=True):
     """Return `shots` worked examples of distinct seen families, EXAMPLE_FAMILY's first (the one-example prompt's)."""
     families = (EXAMPLE_FAMILY, *(f for f in SEEN_FAMILIES if f != EXAMPLE_FAMILY))
     if not 1 <= shots <= len(families):
         raise ValueError(f"shots must be 1 to {len(families)} (one worked example per seen family), got {shots}")
-    return [worked_example(family) for family in families[:shots]]
+    return [worked_example(family, isolate) for family in families[:shots]]
 
 
-def holdout_items(set_seed, per_family):
+def holdout_items(set_seed, per_family, isolate=True):
     """Template-holdout eval set `set_seed`: trained templates are the ablation draw's, held ones it never trained.
 
     No item repeats a key of that draw, of the full draw of its seed, of a dev or final set or of the worked example.
     """
-    example = worked_example()
+    example = worked_example(isolate=isolate)
     reserved = reserved_keys() | {example["key"], example["stdin_key"]}
     full = train_items(NAMED_TRAIN_SEED, NAMED_TRAIN_ROWS, reserved)
     held = train_items(NAMED_TRAIN_SEED, NAMED_TRAIN_ROWS, reserved, hold_templates=True)
@@ -102,9 +104,9 @@ def holdout_items(set_seed, per_family):
     return template_holdout_set(set_seed, per_family, held, reserved | trained)
 
 
-def fresh_items(set_seed, per_family, families):
+def fresh_items(set_seed, per_family, families, isolate=True):
     """Post-hoc eval set `set_seed` of `families`: no key of the named draw, a dev or final set or the example."""
-    example = worked_example()
+    example = worked_example(isolate=isolate)
     reserved = reserved_keys() | {example["key"], example["stdin_key"]}
     named = train_items(NAMED_TRAIN_SEED, NAMED_TRAIN_ROWS, reserved)
     trained = {key for item in named for key in (item["key"], item["stdin_key"])}
@@ -120,11 +122,11 @@ def prompt_text(item, *examples):
     return f"{head}:\n\n{shown}{item['prompt']}"
 
 
-def score_row(item, completion, gold):
+def score_row(item, completion, gold, isolate=True):
     """One scored answer: how generation ended, the checker's verdict and the answer's size against gcc."""
     answer = extract_assembly(completion.text)
     verdict = (
-        check(item, answer, gold["expected"])
+        check(item, answer, gold["expected"], isolate)
         if answer is not None
         else {"passed": False, "stage": "format", "reason": "no closed code block", "instructions": None}
     )
@@ -265,23 +267,29 @@ def main():
     parser.add_argument("--temperature", type=float, default=0.0, help="0 decodes greedily; --samples > 1 needs > 0")
     parser.add_argument("--top-p", type=float, default=1.0)
     parser.add_argument("--sample-seed", type=int, default=0)
+    parser.add_argument(
+        "--unsafe-no-sandbox",
+        action="store_true",
+        help="check answers without bubblewrap: model output then runs with network and host files reachable",
+    )
     args = parser.parse_args()
     if args.samples > 1 and (args.against or args.rescore):
         parser.error("--against and --rescore pair one answer per item: use them with --samples 1 only")
 
-    print("toolchain", json.dumps(verify_toolchain()), flush=True)  # noqa: T201
+    isolate = not args.unsafe_no_sandbox
+    print("toolchain", json.dumps({**verify_toolchain(), "isolate": isolate}), flush=True)  # noqa: T201
     if args.split == "holdout":
-        items = holdout_items(args.set, args.per_family)
+        items = holdout_items(args.set, args.per_family, isolate)
     elif args.split == "fresh":
-        items = fresh_items(args.set, args.per_family, tuple(args.families.split(",")))
+        items = fresh_items(args.set, args.per_family, tuple(args.families.split(",")), isolate)
     else:
         items = eval_set(args.set, args.per_family, args.split)
     workers = os.cpu_count() or 1
     started = time.perf_counter()
     with ThreadPoolExecutor(workers) as pool:
-        golds = list(pool.map(gold_record, items))
+        golds = list(pool.map(partial(gold_record, isolate=isolate), items))
     print(f"gold: {len(items)} items pass at gcc -O2 in {time.perf_counter() - started:.1f} s", flush=True)  # noqa: T201
-    examples = worked_examples(args.shots)
+    examples = worked_examples(args.shots, isolate)
     for example in examples:
         print(  # noqa: T201
             f"--- worked example {example['id']} ({example['family']}), in every prompt:\n{example['gold']}",
@@ -318,7 +326,7 @@ def main():
     answered = [item for item in items for _ in range(k)]
     answered_golds = [gold for gold in golds for _ in range(k)]
     with ThreadPoolExecutor(workers) as pool:
-        rows = list(pool.map(score_row, answered, completions, answered_golds))
+        rows = list(pool.map(partial(score_row, isolate=isolate), answered, completions, answered_golds))
     if k > 1:
         rows = [{**row, "sample": n % k} for n, row in enumerate(rows)]
     scored = time.perf_counter()

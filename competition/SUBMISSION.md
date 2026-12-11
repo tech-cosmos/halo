@@ -30,6 +30,8 @@ count, model, sequence length, batch size, seed, repeats. Then one line per meas
 
 <!-- GPUs it needs, the GPU type you measured on, and how many minutes it takes. -->
 
+`base.py` checks every answer inside bubblewrap (no network, no host files) and refuses to start where bubblewrap cannot isolate it (`apt-get install -y bubblewrap`); on a host you trust, `--unsafe-no-sandbox` checks without it and gives the same pass verdicts (checked by rescoring the base model's dev-3 rows both ways).
+
 ## What it builds on
 
 <!-- Anyone else's published work you reused, with links, or "nothing". The same entries as builds_on. -->

@@ -11,6 +11,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
 
+import checker  # noqa: E402
 from base import (  # noqa: E402
     extract_assembly,
     gold_record,
@@ -182,3 +183,18 @@ def test_rescore_reads_saved_answers_in_item_order_and_refuses_another_set(tmp_p
     assert saved_completions(items, path) == [Completion(row["text"], "stop", row["tokens"]) for row in rows]
     with pytest.raises(ValueError, match="other items"):
         saved_completions(items[1:], path)
+
+
+def test_unsafe_no_sandbox_scores_as_the_sandbox_does_and_is_never_implied(items_and_golds, monkeypatch):
+    items, golds = items_and_golds
+    answer = Completion(f"```asm\n{golds[0]['gold']}```", "stop", 50)
+    isolated = score_row(items[0], answer, golds[0])
+    example = worked_example()
+    monkeypatch.setattr(checker, "has_bubblewrap", lambda: False)
+    with pytest.raises(RuntimeError, match="bubblewrap cannot isolate"):
+        gold_record(items[0])
+    with pytest.raises(RuntimeError, match="bubblewrap cannot isolate"):
+        score_row(items[0], answer, golds[0])
+    assert gold_record(items[0], isolate=False) == golds[0]
+    assert score_row(items[0], answer, golds[0], isolate=False) == isolated
+    assert worked_example(isolate=False) == example
