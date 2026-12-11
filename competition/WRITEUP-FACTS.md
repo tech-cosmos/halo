@@ -160,6 +160,8 @@ None of the six is in a file the change touches.
   name; a callable reduced for a forked worker and unpickled outside its pool raises.
 - Fresh-clone run time of this row's command: not measured. The Gemma 4 row's took 52 s cold / 29 s warm on head, 65 s
   / 40 s on base (log 1206T092152-bake-6f091b5755.log); `run.minutes` is 1 from that.
+  It stays that estimate (Pope 16:45Z Dec 11): this is a 16-CPU row and the Daytona CPU boxes cap at 4 cores, so a
+  timing there would be less faithful than the estimate. The manifest notes say so.
 - The same code was earlier entered in an opt-gemma manifest (6f091b57); that branch is now the step-time entry, so the
   tokenization code is entered in opt-mistral only.
 - Gemma 4 shows the larger gain (1.842) on this code; the track is opt-mistral by the user's choice (Pope 18:15Z Dec 8).
