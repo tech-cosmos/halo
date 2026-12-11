@@ -170,4 +170,4 @@ limitations: ""     # free form: where it does not help, what it costs, what you
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
 # Every value under `extra` is a quoted string.
-extra: {model: "google/gemma-4-26B-A4B-it", model_revision: "4d7ae4984b7db7de8f8457170b3f1a419ee76d52"}           # for example {model: "openai/gpt-oss-20b", reference_row: "gpt-oss-20b-sft-ep8"}
+extra: {model: "google/gemma-4-26B-A4B-it", model_revision: "4d7ae4984b7db7de8f8457170b3f1a419ee76d52", adapter_version: "v1", adapter_v1: "HF tech-cosmos-halo/tornado-runs train/checkpoint-750 @cbd3bcdf, adapter_model.safetensors sha256 60da85e6; frozen Dec 11, stays the entry unless v2 beats it on the same read"}           # for example {model: "openai/gpt-oss-20b", reference_row: "gpt-oss-20b-sft-ep8"}

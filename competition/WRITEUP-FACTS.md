@@ -18,7 +18,7 @@ Source keys:
 | Model | google/gemma-4-26B-A4B-it, revision 4d7ae4984b7db7de8f8457170b3f1a419ee76d52 | eval.py `REVISION`; sft-lora.yaml |
 | Data | TorNet, HF dataset jakeryderv/tornet at a48b6534f7c2275cbb2430738ae788a219abf895 (Dan's pinned mirror), CC BY 4.0 per PREREG; catalog.parquet sha256 e150bdd2aba70cf3 | tornet.py `REPO`/`REVISION`; sft s430 |
 | base_commit | e4048dd7cbbfbc71dacf58281fa0f9063675af9f, the Halo `competition` commit Dan's branch starts from | `git merge-base HEAD halo/competition` |
-| Diff vs base | 14 files, +1,319 / -0, all new files under competition/tornado/ plus this sheet and the manifest. Dan's 5 files (+635) and 9 of ours: train_draw.py, test_train_draw.py, sft-lora.yaml, val_score.py, PREREG-train.md, guard.sh, guard_gemma.py, gemma_calls.py, test_gemma_calls.py. Nothing under halo/ | `git diff --stat e4048dd7 HEAD` (before this commit) |
+| Diff vs base | 14 files, +1,319 / -0, all new files under competition/tornado/ plus this sheet and the manifest. Dan's 5 files (+635) and 9 of ours: train_draw.py, test_train_draw.py, sft-lora.yaml, val_score.py, PREREG-train.md, guard.sh, guard_gemma.py, gemma_calls.py, test_gemma_calls.py. Nothing under halo/ | `git diff --stat e4048dd7 HEAD` (before this commit); csi.py and test_csi.py (CSI, 4a) added Dec 11 |
 | Pre-registration | competition/tornado/PREREG-train.md: draw, recipe, smoke, the read's rule; amendments 10:50Z (H100 read, same-GPU base) and 11:25Z (guard port), each committed before any row it governs | commits 7afc947e/8fd650bb (Dean s485 OK 09:24Z), 6fa08419, 93753d76, 83a93af8 |
 
 ## 2. Training data (`train_draw.py plan`, seed 0)
@@ -52,6 +52,7 @@ Source keys:
 | Hardware | NVIDIA H100 80GB HBM3, image halo:blackwell-1.3.0 | HF train/gpu.txt |
 | Time | train_runtime 1,523 s, 15.76 rows/s, 0.492 steps/s; 216,000 trained tokens | HF train/full-train.log |
 | Loss | mean per 50 steps 2.190, .065, .058, .063, .058, .055, .056, .053, .050, .053, .051, .055, .051, .050, .051; train_loss .1974 | sft s432; full-train.log |
+| Version | v1, frozen (Pope 03:30Z Dec 11): this adapter stays the entry unless a v2 beats it on the same read | manifest `extra.adapter_version` |
 | Adapter read | train/checkpoint-750 (the final one; no checkpoint chosen on a score): adapter_model.safetensors sha256 60da85e619a4ec80, adapter_config.json 7c295054b4855405 | HF train/ @cbd3bcdf |
 | Smoke | 50 steps, 2.24 s/step; loss steps 1-10 mean 7.6706 -> 41-50 .0705; projected 28 min for the epoch, under the 3.0 h time rule, so no cut | HF smoke/ @9364e3ef |
 
@@ -79,6 +80,31 @@ tuned-training/predictions.jsonl 765afdbe75bce1e0, summary.json 8e62d3005b82468e
 
 Validation slice (200 rows, reported only): base all AUC .6484 [.5602, .7303] (HF smoke/val-base, 7878247fcae8a244),
 tuned .7969 [.7069, .8696] (HF train/val-final, 3753993916ffbdcf).
+
+## 4a. CSI next to the TorNet paper (Pope 03:30Z Dec 11; computed after the read, not pre-registered)
+
+CSI = hits / (hits + false alarms + misses) of tornado against every other sample, the paper's threshold score.
+`competition/tornado/csi.py` (stdlib only) picks each side's threshold by max CSI on its own 200 validation rows
+(HF smoke/val-base and train/val-final above; a tie keeps the higher threshold), applies it to the same full-test rows
+as section 4, and resamples the 1,780 test episodes (1,000 draws, seed 0). The interval leaves out the threshold's own
+uncertainty from 200 rows. sha256 of its printed JSON on the four files: 6de8aff7d5e35d1d.
+
+| Threshold picked on | Side | Threshold | Val CSI | Test CSI [95%] | Hits / false alarms / misses |
+|---|---|---|---|---|---|
+| val rows (the rule asked for) | base | .000007 | .3741 | .0737 [.0615, .0882] | 1,562 / 19,208 / 429 |
+| | tuned | .4378 | .5119 | .2185 [.1837, .2576] | 1,231 / 3,644 / 760 |
+| | difference | | | +.1448 [+.1187, +.1735] | |
+| val rows weighted to the train pool's class mix (TOR 7.0%, WRN 31.2%, NUL 61.9%; no test information) | base | .000123 | .1436 | .0968 [.0784, .1167] | 580 / 4,002 / 1,411 |
+| | tuned | .5927 | .3403 | .2380 [.1982, .2805] | 929 / 1,913 / 1,062 |
+| | difference | | | +.1412 [+.1127, +.1688] | |
+
+- The TorNet paper's CNN baseline: CSI .338 (as cited in Pope 03:30Z; not rerun here, its threshold rule not checked).
+  The tuned model is below it on either rule. A ceiling that picks the threshold on the test rows themselves (not a
+  result) gives tuned .2401 and base .0991, also below .338.
+- Why the two rules differ: validation is balanced (67 TOR of 200, 33.5%) while the test split holds 6.3% tornadoes,
+  so a threshold tuned on the balanced rows flags too many test samples (the base flags 20,770 of 31,467).
+- Rerun: `python competition/tornado/csi.py <val-base> <val-tuned> <test-base> <test-tuned>` on the four
+  predictions.jsonl files (HF smoke/val-base, train/val-final, read-h100/base-training, read-h100/tuned-training @1a212d32).
 
 ## 5. H100 against H200
 
@@ -126,8 +152,9 @@ guard-summary.json c594b03c9bce6fa2. Seconds per side (base / adapter): math 544
 
 - One training seed (0): no seed-to-seed spread was measured, and `repeats: 1` in the manifest counts one read a side.
 - Only the training prompt form was read with the adapter; the generation form was read on the base only (.6393).
-- No comparison with TorNet's own CNN baseline or any other detector: none was run here.
-- Only ranking (AUC) is claimed, not calibration of `p_tornado` or any operating threshold.
+- No detector was run here beside the model: the CNN comparison in 4a uses the paper's published CSI.
+- Ranking (AUC) is the pre-registered claim. The CSI in 4a was computed afterwards from the same rows; no calibration
+  of `p_tornado` is claimed, and the tuned CSI is below the paper's CNN.
 - The tools gain (+.0385) is a guard reading, not a goal of the training, and is not claimed as a skill.
 - No claim beyond TorNet's test split and its renderer (one radar view, last frame, lowest sweep).
 
