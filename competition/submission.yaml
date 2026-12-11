@@ -31,10 +31,10 @@ track: "ft-gemma"
 partner_tracks: []
 
 # One line naming what you did, for example "Fused MoE router removes two host syncs per layer".
-title: ""
+title: "DRAFT for Dan's and the user's review: a LoRA adapter on Gemma 4 26B-A4B ranks TorNet radar samples for tornadoes, ROC AUC 0.626 to 0.839"
 
 # What you changed, where, and why it is better. Anyone can read it once you push this file to your public fork.
-description: ""
+description: "DRAFT for Dan's and the user's review. A LoRA adapter on Gemma 4 26B-A4B was trained with Halo's own SFT script (scripts/training/sft.py, recipe competition/tornado/sft-lora.yaml) to say whether a storm in a TorNet weather-radar picture holds a tornado. Each training row is one sample of the TorNet train partition, rendered as a picture with a fixed prompt and the answer {\"tornado\": true|false}; 24,000 rows, one epoch, one GPU, seed 0. The model's probability of true ranks every sample of the full TorNet test split: ROC AUC 0.62558 for the base model, 0.83916 with the adapter, gain +0.21358 (95% interval +0.19303 to +0.23428). Nothing under halo/ changed; the work is new files under competition/tornado/: the row draw and render, the recipe, the eval and its scoring, a regression guard and tests."
 
 # The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
 # characters. It has to be a Halo commit, not one of your own. setup.sh fills it in. Everything between it
@@ -80,14 +80,15 @@ result:
   # 16k and 32k, each at batch size 1 and at the largest batch that fits. Long-context work also needs 64k
   # and 128k.
   points:           # - {label: "seq 4k, batch 1", baseline: 41200, value: 48900}
-    - {label: "all samples, ROC AUC (the headline, H100)", baseline: 0.62558, value: 0.83916}
-    - {label: "tornado vs warned storms (TOR vs WRN), ROC AUC", baseline: 0.58189, value: 0.728}
-    - {label: "tornado vs random storms (TOR vs NUL), ROC AUC", baseline: 0.65049, value: 0.90254}
+    - {label: "all samples, ROC AUC (the headline, H100); TorNet paper CNN 0.8742", baseline: 0.62558, value: 0.83916}
+    - {label: "tornado vs warned storms (TOR vs WRN), ROC AUC; TorNet paper CNN 0.7928", baseline: 0.58189, value: 0.728}
+    - {label: "tornado vs random storms (TOR vs NUL), ROC AUC; TorNet paper CNN 0.9206", baseline: 0.65049, value: 0.90254}
     - {label: "all samples, PR AUC", baseline: 0.12952, value: 0.35024}
     - {label: "tornado vs warned storms, PR AUC", baseline: 0.229, value: 0.39247}
     - {label: "tornado vs random storms, PR AUC", baseline: 0.21403, value: 0.65561}
     - {label: "all samples, ROC AUC, base read on an H200 (HF 6a7a7994), adapter on the H100", baseline: 0.62558, value: 0.83916}
     - {label: "validation slice (200 held-out TRAIN-partition samples, 138 episodes, read during development, never selected on), ROC AUC", baseline: 0.64842, value: 0.79693}
+    - {label: "all samples, CSI at the threshold of max CSI on each side's 200 validation rows, computed after the read (not pre-registered); TorNet paper CNN 0.338", baseline: 0.0737, value: 0.2185}
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
@@ -157,7 +158,7 @@ final_review: false
 #      https://huggingface.co/ address here. An archive under 10 MB can be committed instead: list its path,
 #      for example trajectories.tar.gz.
 trajectories: []
-builds_on: []       # anyone else's published work you reused. You only get credit for what you add on top.
+builds_on: ["TorNet: M. S. Veillette, J. M. Kurdzo, P. M. Stepanian, J. Y. N. Cho, S. Samsi, J. McDonald, \"A Benchmark Dataset for Tornado Detection and Prediction using Full-Resolution Polarimetric Weather Radar Data\", MIT Lincoln Laboratory, Artificial Intelligence for the Earth Systems, https://doi.org/10.1175/AIES-D-24-0006.1; data on Zenodo https://doi.org/10.5281/zenodo.12636522 (record licence: Creative Commons Attribution 4.0 International), code https://github.com/mit-ll/tornet (MIT license)", "TorNet parquet mirror: HF dataset jakeryderv/tornet at a48b6534f7c2275cbb2430738ae788a219abf895 (licence cc-by-4.0; container format only)"]       # anyone else's published work you reused. You only get credit for what you add on top.
 writeup: ""         # address of your writeup on your HuggingFace Space or on Lovable, open to anyone
                     # without signing in. Required with final_review: true. Keep it online until results
                     # are out. Cover: what you did and why, method, results, how to
@@ -165,8 +166,8 @@ writeup: ""         # address of your writeup on your HuggingFace Space or on Lo
                     # a "Platforms used" section.
 artifacts: []       # paths with logs, traces or profiles
 agents: [{name: "Claude Code", model: "claude-opus-5-5"}, {name: "Claude Code", model: "claude-fable-5-2"}]          # coding agents used: - {name: "Claude Code", model: "..."}
-notes: ""           # free form: anything else the judges should know
-limitations: ""     # free form: where it does not help, what it costs, what you did not test
+notes: "DRAFT for Dan's and the user's review. Repeats: one read a side. The read is deterministic up to a per-sample difference of at most 0.0012 across GPU types: the full-test base read on the H100 and on an H200 differ by at most 0.00117 per sample (mean 3.9e-8) and give the same all-samples ROC AUC, 0.62558; repeated reads on one GPU type are planned after the v2 read, and repeats will be updated then. Yardstick, the TorNet paper's CNN (Table 2, not rerun here): ROC AUC 0.8742 all / 0.7928 vs warned / 0.9206 vs random against the adapter's 0.83916 / 0.72801 / 0.90254; CSI 0.338 against the adapter's 0.2185 (95% interval 0.1837 to 0.2576) and the base's 0.0737. The CSI was computed after the read, from the same prediction rows, with each side's threshold picked by max CSI on its own 200 validation rows; it was not pre-registered."           # free form: anything else the judges should know
+limitations: "DRAFT for Dan's and the user's review. Below the TorNet paper's CNN: on CSI (0.2185 against 0.338) and on ROC AUC (0.83916 against 0.8742 for all samples). One training seed and one read a side; no spread across seeds was measured. Only the training prompt form was read with the adapter. The claim is ranking (AUC): no calibration of the probability is claimed, and no radar detector was run on the same samples (the CNN numbers are the paper's). Nothing is claimed beyond TorNet's test split and its renderer: one radar view, the last frame, the lowest sweep. run.command reads the full test split twice, about 70 minutes on the H100. The adapter and the training rows are on private HuggingFace repositories until the user publishes them."     # free form: where it does not help, what it costs, what you did not test
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
 # Every value under `extra` is a quoted string.

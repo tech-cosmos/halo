@@ -15,8 +15,8 @@ update this file in the same commit as the manifest, and state no number here th
 
 ## What changed and why
 
-Gemma 4 26B-A4B was trained with Halo's own SFT script to say whether a storm on a weather-radar picture holds a
-tornado. Each training row is one TorNet sample from the TRAIN partition, rendered as a picture with a fixed prompt,
+A LoRA adapter on Gemma 4 26B-A4B was trained with Halo's own SFT script to say whether a storm on a weather-radar
+picture holds a tornado. Each training row is one TorNet sample from the TRAIN partition, rendered as a picture with a fixed prompt,
 and the answer is `{"tornado": true|false}`. The run trains a LoRA adapter on the language model's attention
 projections, one epoch, one GPU, seed 0, with the recipe in `competition/tornado/sft-lora.yaml`.
 
@@ -42,9 +42,16 @@ the entry unless a v2 beats it on the same read.
 | tornado vs random storms, PR AUC | 0.21403 | 0.65561 |
 | all samples, ROC AUC, base read on an H200, adapter on the H100 | 0.62558 | 0.83916 |
 | validation slice: 200 held-out train-partition samples, never selected on | 0.64842 | 0.79693 |
+| all samples, CSI, threshold picked on each side's validation rows, computed after the read | 0.0737 | 0.2185 |
 
 The pass rule was written down before the read: the interval's lower bound above 0. The training data holds no test
-storm episode.
+storm episode. The read is deterministic up to 0.0012 per sample across GPU types: the base read on the H100 and on an
+H200 differ by at most 0.00117 per sample and give the same AUC.
+
+Yardstick: the TorNet paper's CNN (its Table 2, not rerun here) reads ROC AUC 0.8742 for all samples, 0.7928 for
+warned storms and 0.9206 for random ones; the adapter reads 0.83916, 0.72801 and 0.90254. CSI was computed after the
+read from the same rows, with each side's threshold picked by max CSI on its own 200 validation rows: 0.2185 (95%
+interval 0.1837 to 0.2576) with the adapter, 0.0737 for the base and 0.338 for the CNN.
 
 ## How to reproduce
 
@@ -58,11 +65,16 @@ One GPU. On the H100 the full command takes about 70 minutes: it reads the whole
 
 ## What it builds on
 
-The base model google/gemma-4-26B-A4B-it and the TorNet dataset, HF jakeryderv/tornet at a48b6534. Published work
-reused for `builds_on`: TODO(user).
+The base model google/gemma-4-26B-A4B-it and TorNet: M. S. Veillette, J. M. Kurdzo, P. M. Stepanian, J. Y. N. Cho,
+S. Samsi and J. McDonald, "A Benchmark Dataset for Tornado Detection and Prediction using Full-Resolution Polarimetric
+Weather Radar Data", MIT Lincoln Laboratory, <https://doi.org/10.1175/AIES-D-24-0006.1>. The data's Zenodo record
+(<https://doi.org/10.5281/zenodo.12636522>) carries Creative Commons Attribution 4.0 International; the code at
+<https://github.com/mit-ll/tornet> is under the MIT license. The rows were read from the parquet mirror HF
+jakeryderv/tornet at a48b6534, which changes the container format only.
 
 ## Limits
 
+- Below the TorNet paper's CNN: on CSI (0.2185 against 0.338) and on ROC AUC (0.83916 against 0.8742).
 - One training seed and one read a side; no spread across seeds was measured.
 - Only the training prompt form was read with the adapter.
 - The claim is ranking (AUC). No calibration of the probability is claimed, and the model was not compared with a

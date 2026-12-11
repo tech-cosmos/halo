@@ -99,13 +99,34 @@ uncertainty from 200 rows. sha256 of its printed JSON on the four files: 6de8aff
 | | tuned | .5927 | .3403 | .2380 [.1982, .2805] | 929 / 1,913 / 1,062 |
 | | difference | | | +.1412 [+.1127, +.1688] | |
 
-- The TorNet paper's CNN baseline: CSI .338 (as cited in Pope 03:30Z; not rerun here, its threshold rule not checked).
+- The TorNet paper's CNN baseline: CSI .3380 (Table 2, view "Confirmed vs All", mean of 5 seeds, sd 6.3e-3; read at
+  arxiv.org/html/2401.16437 on Dec 11; not rerun here, its threshold rule not checked).
   The tuned model is below it on either rule. A ceiling that picks the threshold on the test rows themselves (not a
   result) gives tuned .2401 and base .0991, also below .338.
 - Why the two rules differ: validation is balanced (67 TOR of 200, 33.5%) while the test split holds 6.3% tornadoes,
   so a threshold tuned on the balanced rows flags too many test samples (the base flags 20,770 of 31,467).
 - Rerun: `python competition/tornado/csi.py <val-base> <val-tuned> <test-base> <test-tuned>` on the four
   predictions.jsonl files (HF smoke/val-base, train/val-final, read-h100/base-training, read-h100/tuned-training @1a212d32).
+
+## 4b. Yardstick and sources (Pope 04:00Z Dec 11, from Dan's review; each read at the source on Dec 11)
+
+| View (paper's name) | CNN ROC AUC | CNN CSI | Adapter ROC AUC (section 4) |
+|---|---|---|---|
+| all (Confirmed vs All) | .8742 | .3380 | .83917 |
+| vs_warned (Confirmed vs Warnings) | .7928 | .3548 | .72801 |
+| vs_random (Confirmed vs Random) | .9206 | .5244 | .90254 |
+
+- CNN numbers: the paper's Table 2, mean over 5 seeds (sd 5.9e-3 to 1.7e-2), arxiv.org/html/2401.16437. The adapter is
+  below the CNN on every view; the manifest quotes only the CSI for "all".
+- Paper: M. S. Veillette, J. M. Kurdzo, P. M. Stepanian, J. Y. N. Cho, S. Samsi, J. McDonald, "A Benchmark Dataset for
+  Tornado Detection and Prediction using Full-Resolution Polarimetric Weather Radar Data" (arXiv 2401.16437), MIT
+  Lincoln Laboratory, doi 10.1175/AIES-D-24-0006.1.
+- Licences: Zenodo record 12636522 ("TorNet 2013 (and catalog)", M. Veillette, MIT Lincoln Laboratory) lists
+  "Creative Commons Attribution 4.0 International" (the page also lists "MIT License"); github.com/mit-ll/tornet code
+  is "MIT license" and states no dataset licence; the mirror jakeryderv/tornet card: `cc-by-4.0`, "This repackaging
+  changes the container format only". google/gemma-4-26B-A4B-it: apache-2.0.
+- Read determinism, for `repeats`: one read a side; H100 vs H200 base reads differ by at most .00117 per sample (section 5).
+  Three reads a side on one GPU type are queued after the v2 read (Pope 04:00Z item 1).
 
 ## 5. H100 against H200
 
@@ -163,5 +184,6 @@ guard-summary.json c594b03c9bce6fa2. Seconds per side (base / adapter): math 544
 
 - Publish the adapter (now in private HF tornado-runs train/checkpoint-750) and the rows (private HF dataset
   tech-cosmos-halo/tornado-gemma-sft, licence field TODO); then fill `finetune.checkpoint` and the repo in `run.command`.
-- title, description, notes, limitations, builds_on, writeup, post, SUBMISSION.md prose, final_review.
+- title, description, notes, limitations: DRAFTS in the manifest (Dec 11), marked for Dan's and the user's review.
+  builds_on filled from the sources in 4b. Still open: writeup, post, team lead, fork branch, final_review.
 - `run.command` reads the full test twice (about 70 min on the H100), over the few minutes the rerun budget asks for.
