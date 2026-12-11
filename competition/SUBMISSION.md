@@ -110,7 +110,8 @@ That loop is `run.command`. It downloads the three adapters from the checkpoint 
 the pass rate of each set first. The headline baseline is the base model's mean over the three sets, and the value
 is the mean over the three sets and the three adapters. The adapters are in
 [tech-cosmos-halo/halo-svg-ministral-3-8b-lora](https://huggingface.co/tech-cosmos-halo/halo-svg-ministral-3-8b-lora) and the training
-data in [tech-cosmos-halo/halo-svg-ministral-3-8b-data](https://huggingface.co/datasets/tech-cosmos-halo/halo-svg-ministral-3-8b-data).
+data in [tech-cosmos-halo/halo-svg-ministral-3-8b-data](https://huggingface.co/datasets/tech-cosmos-halo/halo-svg-ministral-3-8b-data/tree/82020be8ee35128126fdd898e1ba3643f1e31eb6)
+at revision `82020be8ee35128126fdd898e1ba3643f1e31eb6`.
 Both are private until the final submission, so until then `hf download` needs a token that can read them.
 
 Build the anchor rows once, train on one GPU, score a model on one eval set, and rebuild the training dataset with its overlap check; seeds 0,
