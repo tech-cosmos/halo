@@ -156,7 +156,7 @@ CSI by 4a's rule (csi.py on smoke/val-base, v2 val-final, read-h100/base-trainin
 Files (sha256, 16): v2 predictions dde5bdf811b0205e, summary 7d79ba836c60c525;
 v1 H200 summary 371b49620b4b6737; rule.txt c87654c6f783997e; v2 val-final predictions
 4f81bbc596cc6e7d; csi.py output c4e69112538daceb.
-Open: the regression guard on v2 (running, Pope 08:15Z order) and three reads each of base and v2 on one GPU type.
+Regression guard on v2: PASS (section 6b). Open: three reads each of base and v2 on one GPU type.
 
 ## 4d. How to read the v2 claim (Pope 08:25Z Dec 11, from an outside review; $0, computed on hq from the HF rows)
 
@@ -225,6 +225,25 @@ Rule: FAIL if any area's paired 95% interval, or pooled knowledge's, lies wholly
 Verdict: PASS. Dean s499 reproduced every interval from the rows (COORD Results 13:44Z). HF guard/ @1a212d32,
 guard-summary.json c594b03c9bce6fa2. Seconds per side (base / adapter): math 544 / 556, knowledge 42 / 9, instructions
 1,517 / 1,521, tools 247 / 268, ext 175 / 137.
+
+### 6b. Regression guard on v2 (Pope 08:15Z Dec 11 order; Dean s566 OK'd the chain)
+
+The same guard.sh / guard_gemma.py at commit 696dbebd, same items and rule, adapter v2/train/checkpoint-3000 (sha256
+35d63ee6, all 230 tensors checked live against the file), base re-read in the same job on one H200, 08:08:35-09:17:50Z.
+
+| Area | n | Base | Adapter v2 | Difference [95%] | Items (id sha) |
+|---|---|---|---|---|---|
+| math (GSM8K) | 300 | .9733 | .9800 | +.0067 [-.0067, +.0200] | 703401ba |
+| knowledge (MMLU) | 400 | .8250 | .8275 | +.0025 [-.0175, +.0250] | bab65c4f |
+| instructions (IFEval) | 446 | .8946 | .9036 | +.0090 [-.0067, +.0269] | 763787b9 |
+| tools (BFCL: 120 simple, 80 multiple, 60 irrelevance) | 260 | .8000 | .8231 | +.0231 [.0000, +.0462] | 3e4c2f06 |
+| pooled knowledge (MMLU 400 + 1,500) | 1,900 | .8084 | .8084 | .0000 [-.0105, +.0100] | ext b6b35a55 |
+
+Verdict: PASS (guard-summary.json rule "PASS"; no area's interval, and not pooled knowledge's, wholly below 0). HF
+tornado-runs v2/guard @81ee46f6, guard-summary.json cfc45392f9456164. Seconds per side (base / adapter): math 474 / 451,
+knowledge 35 / 16, instructions 1,218 / 1,212, tools 194 / 200, ext 139 / 138. The base's math, knowledge and ext rows
+give the same accuracy as v1's H100 guard; instructions (.8946 against .8991) and tools (.8000 against .7962) differ
+on this GPU type, which is why each guard pairs its adapter with a base read on its own GPU.
 
 ## 7. Compute and image
 

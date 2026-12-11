@@ -27,8 +27,8 @@ and the adapter is scored by the model's probability of `true`, so the result is
 
 ## Result
 
-Draft on a side branch: not the entry until the regression guard on v2 passes; until then v1 (below in the table) stays
-the entry.
+Draft on a side branch. The regression guard on v2 passed; v1 (below in the table) stays the entry until v2 is moved
+onto the entry branch.
 
 ROC AUC of the probability of `true`, training prompt form, of tornado samples against every other sample, on the full TorNet test
 split of 31,467 samples: 0.62558 for the base model, 0.86668 with the v2 adapter. Gain +0.24110, 95% interval +0.22085
@@ -64,6 +64,11 @@ interval, 0.84494 to 0.88503, and the inputs differ: one rendered picture of one
 tensors. So neither parity nor a win over the CNN is claimed. CSI was computed after the read from the same rows. Each
 side's threshold was picked by max CSI on its own 200 validation rows: 0.2584 (95% interval 0.2154 to 0.3023) with v2,
 0.0737 for the base and 0.338 for the CNN.
+
+Regression guard, base against adapter v2 on one H200, paired 95% intervals: math (GSM8K, 300) +0.0067 [-0.0067,
++0.0200], knowledge (MMLU, 400) +0.0025 [-0.0175, +0.0250], instructions (IFEval, 446) +0.0090 [-0.0067, +0.0269],
+tools (BFCL, 260) +0.0231 [0.0000, +0.0462], pooled knowledge (1,900) 0.0000 [-0.0105, +0.0100]. The rule fails the
+adapter if any interval lies wholly below 0; none does, so the guard passes.
 
 ## How to reproduce
 
