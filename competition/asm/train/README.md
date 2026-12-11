@@ -89,7 +89,7 @@ checks that sha and prints the paired pass change against it on JARVIS. No step 
 git clone -b ft/asm-nemotron <repo> halo && cd halo
 export OUT_DIR=/path/to/large/dir HF_HOME=/path/to/hf-cache HF_TOKEN=...   # the model is ~60 GB in HF_HOME
 apptainer exec --nv --bind "$PWD","$OUT_DIR","$HF_HOME" --pwd "$PWD" docker://public.ecr.aws/whitecircle/halo:hopper-1.3.0 \
-    bash competition/asm/jarvis/run_seed.sh 0 V2
+    bash competition/asm/train/run_seed.sh 0 V2
 ```
 
 Slurm: one GPU, 16 CPUs (the data step and the checker use every CPU), 128 GB host RAM (the bf16 weights are ~60 GB),

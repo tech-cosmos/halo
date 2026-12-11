@@ -28,7 +28,7 @@ if [ ! -f "$CODE/EXTRACTED" ]; then
     git -c safe.directory='*' archive "$GUARD_COMMIT" competition/svg jinja-templates/nemotron-h | tar -x -C "$CODE"
     touch "$CODE/EXTRACTED"
 fi
-guard() { (cd "$SVG" && PYTHONPATH="$SVG:$ROOT" timeout --kill-after=60 "$1" python "$ROOT/competition/asm/jarvis/guard.py" "${@:2}"); }
+guard() { (cd "$SVG" && PYTHONPATH="$SVG:$ROOT" timeout --kill-after=60 "$1" python "$ROOT/competition/asm/train/guard.py" "${@:2}"); }
 
 if [ $OVERLAP = 1 ]; then
     guard 1800 overlap "$TARGET"

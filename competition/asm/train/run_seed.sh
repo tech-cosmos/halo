@@ -4,7 +4,7 @@
 # (scripts/training/sft.py, resumes from the last complete checkpoint) -> dev-3 read of the variant's checkpoint in the
 # eval setting, paired against the base rows here -> the original guard (guard.sh) -> upload to a private HF repo.
 # Each finished step leaves a marker in $OUT_DIR/<variant>/seed<N>, so a rerun picks up where it stopped.
-# Usage: OUT_DIR=... HF_HOME=... [HF_TOKEN=...] bash competition/asm/jarvis/run_seed.sh SEED VARIANT [--dry-run]
+# Usage: OUT_DIR=... HF_HOME=... [HF_TOKEN=...] bash competition/asm/train/run_seed.sh SEED VARIANT [--dry-run]
 set -euo pipefail
 
 USAGE="usage: run_seed.sh SEED V0|V1|V2|V3|V4|V2H|V2O1 [--dry-run]"
@@ -31,10 +31,10 @@ esac
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
 cd "$ROOT"
 ROWS=9600  # ASM rows, 16 a step
-BASE_ROWS=competition/asm/jarvis/base-dev3-pf10.jsonl
+BASE_ROWS=competition/asm/train/base-dev3-pf10.jsonl
 BASE_ROWS_SHA=c288fb1e44120a43f9ffd0bbcf23a6b022c30c869181fa315dff3b5da62673d7
 SEED0_TRAIN_SHA=6adba733dcb09b787f81cff53c969ff05adcde5d7d936d8942e83e04269eec5f
-REPLAY_ROWS=competition/asm/jarvis/replay.jsonl.gz
+REPLAY_ROWS=competition/asm/train/replay.jsonl.gz
 REPLAY_SHA=67a7367da09a499bfcdefdfe1d0a49003aded213aed5f41070a636735cdc83b8  # of the uncompressed rows
 HF_REPO=${HF_REPO:-tech-cosmos-halo/asm-nemotron-runs}
 PUSH=${PUSH:-1}
@@ -79,7 +79,7 @@ git -c safe.directory='*' diff --quiet HEAD || { say "REFUSED: tracked files dif
     say "REFUSED: $W was started at $(cat "$W/COMMIT"), this clone is at $COMMIT"; exit 3; }
 echo "$BASE_ROWS_SHA  $BASE_ROWS" | sha256sum -c --quiet || { say "REFUSED: $BASE_ROWS changed"; exit 3; }
 [ "$(gzip -dc "$REPLAY_ROWS" | sha256sum | cut -d' ' -f1)" = "$REPLAY_SHA" ] || { say "REFUSED: $REPLAY_ROWS changed"; exit 3; }
-GUARD_COMMIT=$(sed -n 's/^GUARD_COMMIT=//p' competition/asm/jarvis/guard.sh)
+GUARD_COMMIT=$(sed -n 's/^GUARD_COMMIT=//p' competition/asm/train/guard.sh)
 git -c safe.directory='*' cat-file -e "$GUARD_COMMIT^{commit}" 2>/dev/null || {
     say "REFUSED: guard code $GUARD_COMMIT is not in this clone (a --single-branch clone): git fetch origin ft/svg-nemotron"; exit 3; }
 if [ $DRY = 0 ]; then
@@ -133,7 +133,7 @@ if config["max_steps"] != steps:
 (run / "config-variant.yaml").write_text(yaml.safe_dump(config, sort_keys=False))
 print({k: config[k] for k in ("dataset", "max_steps", "learning_rate")})
 PY
-    [ "$REPLAY" = 0 ] || step overlap 2400 bash competition/asm/jarvis/guard.sh --overlap "$W/replay.jsonl" "$W/guard"
+    [ "$REPLAY" = 0 ] || step overlap 2400 bash competition/asm/train/guard.sh --overlap "$W/replay.jsonl" "$W/guard"
     [ $DRY = 1 ] || (cd "$W" && sha256sum config-variant.yaml $([ "$REPLAY" = 0 ] || echo replay.jsonl train-mix.jsonl) > VARIANT.sha256)
 fi
 [ $DRY = 1 ] || { (cd "$W" && sha256sum -c --quiet VARIANT.sha256) || { say "REFUSED: the variant's files changed"; exit 3; }; }
@@ -206,7 +206,7 @@ stop_after read
 if [ "$GUARD" = 0 ]; then
     say "guard skipped (GUARD=0)"
 elif [ ! -f "$W/guard/guard-summary.json" ]; then
-    step guard $((GUARD_TIMEOUT + 900)) bash -c "bash competition/asm/jarvis/guard.sh '$READ' '$W/guard' > '$W/guard.log' 2>&1"
+    step guard $((GUARD_TIMEOUT + 900)) bash -c "bash competition/asm/train/guard.sh '$READ' '$W/guard' > '$W/guard.log' 2>&1"
 fi
 [ $DRY = 1 ] || [ "$GUARD" = 0 ] || grep -h '^RULE' "$W/guard.log"
 stop_after guard

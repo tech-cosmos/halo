@@ -2,7 +2,7 @@
 
 PEFT applies each LoRA update as B A x * lora_alpha / r, so the copy's update is the source's times the factor, with
 the same weights. Refuses configs where the scaling is not lora_alpha / r for every module.
-    python competition/asm/jarvis/scale_adapter.py SRC DST FACTOR
+    python competition/asm/train/scale_adapter.py SRC DST FACTOR
 """
 
 import json

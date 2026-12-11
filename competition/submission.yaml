@@ -111,7 +111,7 @@ finetune:
   checkpoint: "tech-cosmos-halo/asm-nemotron-runs"        # HuggingFace repo with your checkpoint or adapter. Private while you work;
                         # make it public for your final submission.
   recipe: "examples/sft/nemotron_h/nemotron-3.5-lightning-asm-lora.yaml"            # path of the Halo config you trained with
-  command: "OUT_DIR=<dir> HF_HOME=<cache> bash competition/asm/jarvis/run_seed.sh 0 V2"           # the training command you ran. Its seed goes in result.seed.
+  command: "OUT_DIR=<dir> HF_HOME=<cache> bash competition/asm/train/run_seed.sh 0 V2"           # the training command you ran. Its seed goes in result.seed.
   dataset: "tech-cosmos-halo/asm-nemotron-sft"           # where your FULL training dataset is, on HuggingFace
   dataset_code: "competition/asm/sft.py"      # path of the code that generated it
   generated_with: ["Halo image, one GPU: nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16"]    # models that generated the data, each as "<service>: <model>"
