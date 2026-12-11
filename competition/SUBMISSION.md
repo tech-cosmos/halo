@@ -33,7 +33,7 @@ the table as the result v2 replaced.
 ROC AUC of the probability of `true`, training prompt form, of tornado samples against every other sample, on the full TorNet test
 split of 31,467 samples: 0.62558 for the base model, 0.86668 with the v2 adapter. Gain +0.24110, 95% interval +0.22085
 to +0.26050, from a paired bootstrap over storm episodes with seed 0; base and adapter were each read on an H200, in
-separate jobs. Adapter `v2/train/checkpoint-3000`: the last checkpoint, not one chosen on a score.
+separate jobs. Adapter `v2/train/checkpoint-3000` (HuggingFace `tech-cosmos-halo/tornado-gemma-v2` at `a4294e90`): the last checkpoint, not one chosen on a score.
 AUC and CSI figures on this page are truncated, never rounded up: +0.02751 stands for +0.027517, and an upper bound
 may read one unit of the last place low. The guard's figures are four places as the guard prints them.
 
@@ -101,8 +101,8 @@ jakeryderv/tornet at a48b6534, which changes the container format only.
 - The claim is ranking (AUC). No calibration of the probability is claimed, and the model was not compared with a
   radar detector run on the same samples.
 - Nothing is claimed beyond TorNet's test split and its renderer: one radar view, the last frame, the lowest sweep.
-- The adapter and v1's training rows are on private HuggingFace repositories until the user publishes them; v2's
-  rows are not uploaded yet.
+- The adapter (`tech-cosmos-halo/tornado-gemma-v2`) and the training rows (`tech-cosmos-halo/tornado-gemma-sft`, v2's under `v2/`) are on private HuggingFace
+  repositories until the user publishes them.
 
 ## Acknowledgment
 

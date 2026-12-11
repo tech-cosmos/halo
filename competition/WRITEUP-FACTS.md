@@ -134,7 +134,10 @@ Draw: every usable TOR sample of the train pool (11,348) and WRN 28,370 / NUL 56
 validation rows, the 25 test-shared episodes left out; plan.json f873388411481ce6, train.jsonl 387d622419b5999e, val.jsonl
 d283fd0a39502cc9. Recipe unchanged but for the steps: 3,000 (one epoch), on an NVIDIA H200: train_runtime 5,716 s,
 16.8 rows/s, train_loss .06349. Adapter v2/train/checkpoint-3000 (the final one), adapter_model.safetensors sha256
-35d63ee626574f15 (HF tornado-runs v2/train @5267cf25). Validation slice: all AUC .80108 [.70919, .86989] (v1 .79693).
+35d63ee626574f15 (HF tornado-runs v2/train @5267cf25; released alone, with its card, as private HF tech-cosmos-halo/tornado-gemma-v2 @a4294e90,
+files equal to the run's). Rows as trained: private HF dataset tech-cosmos-halo/tornado-gemma-sft @dd062c95, folder v2/ (plan.json and config.yaml equal
+to the run's copies, no picture written after training started; the LFS oids of all 57 v2/ files equal v2/SHA256SUMS,
+checked on HF by the Dean, s570, since the sandbox was lost before the re-download check). Validation slice: all AUC .80108 [.70919, .86989] (v1 .79693).
 
 Rule (PREREG v2): v2 replaces v1 only if the paired v2 minus v1 all-AUC interval's lower bound is above 0 on the same
 full-test training-form read and GPU type. Both adapters read at commit 696dbebd on one H200 (v2 06:50:12-07:24:39Z,
@@ -267,8 +270,8 @@ on this GPU type, which is why each guard pairs its adapter with a base read on 
 
 ## 9. Open for the user
 
-- Publish the adapter (now in private HF tornado-runs train/checkpoint-750) and the rows (private HF dataset
-  tech-cosmos-halo/tornado-gemma-sft, licence field TODO); then fill `finetune.checkpoint` and the repo in `run.command`.
+- Publish the adapter (private HF tech-cosmos-halo/tornado-gemma-v2 @a4294e90, apache-2.0 card) and the rows (private HF dataset
+  tech-cosmos-halo/tornado-gemma-sft @dd062c95, cc-by-4.0 card); the manifest already points at both.
 - title, description, notes, limitations: DRAFTS in the manifest (Dec 11), marked for Dan's and the user's review.
   builds_on filled from the sources in 4b. Still open: writeup, post, team lead, fork branch, final_review.
 - `run.command` reads the full test twice (about 70 min on the H100), over the few minutes the rerun budget asks for.
