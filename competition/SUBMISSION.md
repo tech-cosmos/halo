@@ -34,6 +34,8 @@ ROC AUC of the probability of `true`, training prompt form, of tornado samples a
 split of 31,467 samples: 0.62558 for the base model, 0.86668 with the v2 adapter. Gain +0.24110, 95% interval +0.22085
 to +0.26050, from a paired bootstrap over storm episodes with seed 0; base and adapter were each read on an H200, in
 separate jobs. Adapter `v2/train/checkpoint-3000`: the last checkpoint, not one chosen on a score.
+AUC and CSI figures on this page are truncated, never rounded up: +0.02751 stands for +0.027517, and an upper bound
+may read one unit of the last place low. The guard's figures are four places as the guard prints them.
 
 v2 replaced the first adapter, v1, by a rule written down before any v2 row was trained or read: on the same H200 read,
 v2 minus v1 all-samples ROC AUC with its interval's lower bound above 0. It gave +0.02751, 95% interval +0.02114 to

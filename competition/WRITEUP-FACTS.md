@@ -239,6 +239,7 @@ The same guard.sh / guard_gemma.py at commit 696dbebd, same items and rule, adap
 | tools (BFCL: 120 simple, 80 multiple, 60 irrelevance) | 260 | .8000 | .8231 | +.0231 [.0000, +.0462] | 3e4c2f06 |
 | pooled knowledge (MMLU 400 + 1,500) | 1,900 | .8084 | .8084 | .0000 [-.0105, +.0100] | ext b6b35a55 |
 
+Four places, rounded as guard.py prints them; the exact fractions are in guard-summary.json.
 Verdict: PASS (guard-summary.json rule "PASS"; no area's interval, and not pooled knowledge's, wholly below 0). HF
 tornado-runs v2/guard @81ee46f6, guard-summary.json cfc45392f9456164. Seconds per side (base / adapter): math 474 / 451,
 knowledge 35 / 16, instructions 1,218 / 1,212, tools 194 / 200, ext 139 / 138. The base's math, knowledge and ext rows
