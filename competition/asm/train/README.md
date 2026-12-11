@@ -1,4 +1,4 @@
-# ASM SFT seeds on JARVIS
+# ASM SFT seeds on a Slurm cluster (H200 and H100 nodes)
 
 `run_seed.sh SEED VARIANT` trains one seed of one recipe variant of the Nemotron 3.5 Lightning assembly entry on one
 GPU, inside the Halo image, reads it on dev set 3 and runs the original guard on it. It runs from the repository root
@@ -15,7 +15,7 @@ of a clean clone. The commit you run it at is the one it records and uploads.
 | V2O1 | V2 with gcc -O1 gold answers, bits immediates in hex (post-hoc ablation, below) | 750 | checkpoint-750 |
 
 Seed 0's halo-gpu checkpoints did not survive the sandbox (two were kept, 550 and 600), so V1 retrains seed 0 and
-keeps every checkpoint. Its train draw is V0's (`6adba733…` for seed 0), so it also repeats V0 on the JARVIS GPU.
+keeps every checkpoint. Its train draw is V0's (`6adba733…` for seed 0), so it also repeats V0 on the cluster's GPU.
 
 ## Template holdout (V2H)
 
@@ -81,7 +81,7 @@ the same GPU type; `GUARD_BATCH` (default 64) sets the generation batch.
 V2 and V4 train 750 steps, about 2,520 s at seed 0's rate. The read uses the eval setting of
 every ASM number: dev set 3, 10 items a family, greedy, 2,048 new tokens, with the worked example in each prompt.
 `base-dev3-pf10.jsonl` holds the untrained model's rows in that setting (sha256 `c288fb1e…`, run e4867716). The script
-checks that sha and prints the paired pass change against it on JARVIS. No step is left for hq.
+checks that sha and prints the paired pass change against it on the cluster. No step is left for hq.
 
 ## Run
 

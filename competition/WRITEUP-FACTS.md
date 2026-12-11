@@ -8,7 +8,7 @@ Source keys:
   outrank a Cardinal's own claim.
 - "sft sNNN", "bake sNNN" and "Dean sNNN" also refer to the lanes' NOTES files: state/sft/NOTES-sft.md, state/bake/NOTES-bake.md
   and state/dean/NOTES-dean.md.
-- README = competition/asm/train/README.md (at 27bbc075 it sat in competition/asm/jarvis/, renamed since).
+- README = competition/asm/train/README.md (at 27bbc075 it sat in a folder named after the cluster, renamed since).
 - HF = the private model repo `tech-cosmos-halo/asm-nemotron-runs`, written as folder @ revision.
 - HF final79 = the sets 7-9 rows, uploaded by the Dean (s425) from the copies bake s187 used, at revision 315ca70f; each file's
   sha256 equals the halo-gpu original (final79/remote.sha, 12 of 12 checked after the upload).
@@ -42,8 +42,8 @@ All dates are Dec 9, 2026 (UTC).
 | Training data on HF | Dataset `tech-cosmos-halo/asm-nemotron-sft` @ ea2217b8 (private): `train.jsonl` + `replay.jsonl` of V2 seeds 0-2 and V2H seed 0, byte copies of `asm-nemotron-runs` @ 315ca70f, `SHA256SUMS`, card with `license: other` and a TODO. Each run folder of the model repo also holds `config-variant.yaml` | sft s425 (Pope 18:00Z); Dean s426 matched all 8 files' LFS sha256 or git blob id with the runs repo |
 | Hardware: Daytona halo-gpu, one NVIDIA RTX PRO 6000 (97 GB) | step-1 base (cap 1,024); 1-shot base probe on dev 3 (the base rows every dev-3 read pairs with); V0 seed 0 train, read and guard | sft s387 ("IT IS AN H200 NOW ... not the RTX PRO 6000 of every earlier sandbox"); README timing table |
 | Hardware: Daytona halo-gpu, one H200 (141 GB, 24 CPUs), up 07:11Z-16:15Z | V2 seeds 0-2 (train, dev-3 read, V2 s0 guard); base 3-shot; final 7-9 read; V2H with holdout10; V2O1 with fresh13, its guard and confirm14 | sft s387; Pope 08:45Z; Dean STATE s423/s424 |
-| Hardware: JARVIS (a Slurm cluster) | No ASM number. V1-V4 were submitted (jobs 1321874-77) but never ran: the H200s were busy and the H100 nodes hit mmap ENOMEM at load. They were dropped when V2 won | Pope 05:45Z, 07:05Z, 09:25Z |
-| Image | Every Daytona run used public.ecr.aws/whitecircle/halo:blackwell-1.3.0, the H200 included. The README's JARVIS line names hopper-1.3.0 | ~/infra/Dockerfile.halo-gpu `FROM` (current file); ~/.local/bin/halo-run header; README |
+| Hardware: a Slurm cluster (H200 and H100 nodes) | No ASM number. V1-V4 were submitted (jobs 1321874-77) but never ran: the H200s were busy and the H100 nodes hit mmap ENOMEM at load. They were dropped when V2 won | Pope 05:45Z, 07:05Z, 09:25Z |
+| Image | Every Daytona run used public.ecr.aws/whitecircle/halo:blackwell-1.3.0, the H200 included. The README's Slurm line names hopper-1.3.0 | ~/infra/Dockerfile.halo-gpu `FROM` (current file); ~/.local/bin/halo-run header; README |
 | Agents | Claude Code: Cardinals sft (lead) and bake (checker, splits) on claude-opus-5-5, the Dean on claude-fable-5-2. Devils rounds 0816Z and 1006Z (advisors, no shipped code): neon = google/gemini-4-neon via OpenRouter, astra = gpt-6.2-astra via OpenAI, fable = claude-fable-5-2 | `conclave status` (sft, bake "claude / opus"); logs/loop-dean.log (claude-fable-5-2); devils/2026-12-09T0816Z.md, T1006Z.md headers; earlier manifest agents line "Claude Code opus-5-5, fable-5-2" (COORD 06:35Z Dec 4) |
 | final_review, run.minutes | final_review false; run.minutes null: the eval was never timed as one command | submission.yaml |
 
@@ -265,7 +265,7 @@ Dean: 10,000; Dean s423 "CIs differ only by draws"). The verdict is the same in 
 | Base cap 1,024 without an example (step 1: .01, format 45 cut at the cap) | Replaced by the fair eval setting: 1 worked example, cap 2,048 | Pope 01:30Z (b); sft s369, s371 |
 | GRPO, round 1 (after V0) | Pope 03:20Z: guard first, GRPO only on PASS. The V0 guard FAILED (instructions -.040 [-.076,-.004]), so no GRPO. The reward (bake/asm-checker 29509021; merged for its test on bake/asm-grpo f6864ed2, 108/108 tests pass on the H200) was never used to train | Pope 03:20Z; sft s373; bake s164, s176 |
 | V0 recipe (no replay) | Guard FAIL (above). Pope 05:20Z: fix the recipe (option b) | Pope 05:20Z |
-| V1 (V0 read at ckpt-300), V3 (0.5x lr), V4 (V2+V3) | V2 met the pinned rule first (guard eligible), so the others were not needed. Their JARVIS jobs never ran | Pope 05:20Z rule, 09:25Z; Dean s401 |
+| V1 (V0 read at ckpt-300), V3 (0.5x lr), V4 (V2+V3) | V2 met the pinned rule first (guard eligible), so the others were not needed. Their Slurm jobs never ran | Pope 05:20Z rule, 09:25Z; Dean s401 |
 | LoRA scaled at inference (0.75x, 0.5x) | Fail-path item only. V2 passed, so it never ran | Pope 08:30Z item 2; sft s391 |
 | Base with 3 worked examples as the baseline | Measured at .02 (+.01 [-.02,+.05]), not above .10, so the 1-shot base stays | Pope 08:30Z item 3; sft s394 |
 | pass@8 and GRPO, round 2 | Dropped by all 3 Devils (1006Z). pass@8 answers a sampling question, not transfer; GRPO has no reward signal where the model scores 0 (arith, unseen templates); the hour went to the template holdout. Code b6886811 (base.py --samples) stays on the branch, never run | Pope 10:25Z item 2; devils/2026-12-09T1006Z.md; sft s400 |
