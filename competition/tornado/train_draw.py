@@ -1,6 +1,6 @@
 """The tornado entry's training draw: TorNet TRAIN samples only, balanced TOR / WRN / NUL, with a validation slice
 held out by storm episode, rendered as Halo SFT rows in the training form that eval.py reads.
-    python competition/tornado/train_draw.py plan <out> [--per-category N] [--val N] [--seed S]   (catalog only)
+    python competition/tornado/train_draw.py plan <out> [--per-category N | TOR=N,WRN=N,NUL=N] [--val N] [--seed S]
     python competition/tornado/train_draw.py rows <out> [--workers W]   (renders <out>/plan.json's samples, writes
                                                                         <out>/config.yaml from sft-lora.yaml)
 """
@@ -30,9 +30,20 @@ def is_val_episode(episode_id: int) -> bool:
     return int(hashlib.sha256(str(episode_id).encode()).hexdigest(), 16) % VAL_MODULUS == 0
 
 
-def plan(catalog: dict[str, list], per_category: int, val_size: int, seed: int) -> dict:
-    """Train and validation filenames, `per_category` and about `val_size / 3` of each category, drawn from the
-    train partition with every storm episode that also appears in the test partition left out."""
+def category_sizes(text: str) -> dict[str, int]:
+    """`N` for N of every category, or `TOR=N,WRN=N,NUL=N` for a size per category."""
+    if "=" not in text:
+        return dict.fromkeys(CATEGORIES, int(text))
+    sizes = {name: int(n) for name, n in (part.split("=") for part in text.split(","))}
+    if sorted(sizes) != sorted(CATEGORIES):
+        raise ValueError(f"--per-category names {sorted(sizes)}, it must name each of {list(CATEGORIES)} once")
+    return sizes
+
+
+def plan(catalog: dict[str, list], per_category: int | dict[str, int], val_size: int, seed: int) -> dict:
+    """Train and validation filenames: `per_category` train samples of each category (one size for all, or one per
+    category) and about `val_size / 3` validation samples of each, drawn from the train partition with every storm
+    episode that also appears in the test partition left out."""
     rows = list(
         zip(catalog["filename"], catalog["partition"], catalog["category"], catalog["episode_id"], strict=True)
     )
@@ -41,7 +52,8 @@ def plan(catalog: dict[str, list], per_category: int, val_size: int, seed: int) 
     for name, partition, category, episode in rows:
         if partition == "train" and episode not in test_episodes:
             pools["val" if is_val_episode(episode) else "train"][category].append(name)
-    sizes = {"train": dict.fromkeys(CATEGORIES, per_category)}
+    train_sizes = per_category if isinstance(per_category, dict) else dict.fromkeys(CATEGORIES, per_category)
+    sizes = {"train": train_sizes}
     sizes["val"] = {
         c: val_size // len(CATEGORIES) + (k < val_size % len(CATEGORIES)) for k, c in enumerate(CATEGORIES)
     }
@@ -124,7 +136,7 @@ def main():
     parser = argparse.ArgumentParser(description="Draw and render the tornado entry's SFT rows.")
     parser.add_argument("mode", choices=("plan", "rows"))
     parser.add_argument("out", type=Path)
-    parser.add_argument("--per-category", type=int, default=8000)
+    parser.add_argument("--per-category", type=category_sizes, default="8000")
     parser.add_argument("--val", type=int, default=200)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--workers", type=int, default=16)

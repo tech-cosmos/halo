@@ -6,7 +6,7 @@ import json
 import pytest
 import yaml
 from eval import PROMPT
-from train_draw import CATEGORIES, RECIPE, is_val_episode, plan, run_config, sft_row
+from train_draw import CATEGORIES, RECIPE, category_sizes, is_val_episode, plan, run_config, sft_row
 
 
 def _catalog():
@@ -47,6 +47,24 @@ def test_smaller_draw_is_a_prefix_of_the_larger():
     small, large = plan(_catalog(), 100, 20, seed=0), plan(_catalog(), 200, 20, seed=0)
     assert set(small["train"]) < set(large["train"])
     assert small["val"] == large["val"]
+
+
+def test_sizes_per_category_extend_the_balanced_draw():
+    balanced = plan(_catalog(), 100, 20, seed=0)
+    sizes = {"TOR": 100, "WRN": 250, "NUL": 300}
+    drawn = plan(_catalog(), sizes, 20, seed=0)
+    assert {c: sum(n.split("/")[1].startswith(c) for n in drawn["train"]) for c in CATEGORIES} == sizes
+    assert set(balanced["train"]) < set(drawn["train"])
+    assert drawn["val"] == balanced["val"]
+    assert plan(_catalog(), dict.fromkeys(CATEGORIES, 100), 20, seed=0) == balanced
+
+
+def test_category_sizes_reads_one_size_or_one_per_category():
+    assert category_sizes("8000") == dict.fromkeys(CATEGORIES, 8000)
+    assert category_sizes("NUL=3,TOR=1,WRN=2") == {"TOR": 1, "WRN": 2, "NUL": 3}
+    for text in ("TOR=1,WRN=2", "TOR=1,WRN=2,NUL=3,XXX=4", "TOR=1,TOR=2,NUL=3"):
+        with pytest.raises(ValueError, match="each of"):
+            category_sizes(text)
 
 
 def test_draw_refuses_more_than_the_pool():

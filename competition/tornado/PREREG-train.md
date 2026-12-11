@@ -82,7 +82,7 @@ entry unless v2 beats it by the rule below. Dan's option 1 only: more rows, eval
   - A, balanced at the pool's limit: 11,328 of each category (multiple of 32), 33,984 rows (1.42x), 1,062 steps,
     ~36 min on the H100 at v1's 15.8 rows/s. Needs no code change (`--per-category 11328`).
   - B, ~4x rows, every usable tornado: TOR 11,328, WRN 42,336, NUL 42,336 = 96,000 rows (TOR 11.8% of rows; v1 33.3%,
-    test 6.3%), 3,000 steps, ~1.7 h. Needs `plan` to take a size per category (small change + test).
+    test 6.3%), 3,000 steps, ~1.7 h. `--per-category TOR=11328,WRN=42336,NUL=42336` (a size per category).
   - Repeating tornado rows to keep 96k balanced is not offered: it is more epochs on the same tornadoes, not more data.
   Recommendation: B. It is the option that adds data on the scale asked for, and AUC, the rule's measure, does not
   depend on the class prior the model learns.
