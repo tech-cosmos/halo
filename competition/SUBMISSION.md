@@ -40,7 +40,7 @@ the entry unless a v2 beats it on the same read.
 | all samples, PR AUC | 0.12952 | 0.35024 |
 | tornado vs warned storms, PR AUC | 0.229 | 0.39247 |
 | tornado vs random storms, PR AUC | 0.21403 | 0.65561 |
-| all samples, ROC AUC, base read on an H200 | 0.62558 | 0.83916 |
+| all samples, ROC AUC, base read on an H200, adapter on the H100 | 0.62558 | 0.83916 |
 | validation slice: 200 held-out train-partition samples, never selected on | 0.64842 | 0.79693 |
 
 The pass rule was written down before the read: the interval's lower bound above 0. The training data holds no test
