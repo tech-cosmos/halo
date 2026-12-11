@@ -7,6 +7,60 @@ sheet of Dec 4-6 (state/bake/facts-ft-svg.md); COORD = the team's coordination l
 named `<stamp>-<who>` are the team's sandbox run logs (not in the repository). Where FACTS and the branch differ, the
 branch is used (FACTS predates the HF org move 0acc6b1c and the H100 rerun ddf8340c).
 
+## Anchor recipe: the headline on this branch (Dec 11)
+
+The sections after this one describe the earlier recipe and its result on sets 7-9 (branch tip ddf8340c); they stay
+true for the earlier adapters. Sources here: YAML and SUB on this branch; RUNS = HF tech-cosmos-halo/halo-svg-qwen3-4b-runs
+@d2d80f41 (private); CELLS = `state/sft/logs/s544-cells.out` (script `s544-cells.py` on RUNS `read/`); RULE =
+`competition/svg/anchor-run/s544-rule.out` (e7eff065); PREREG = `competition/svg/PREREG-anchors.md`; COORD Dean s617
+VERIFIED (23:43Z Dec 11).
+
+| Field | Value | Source |
+|---|---|---|
+| Change | warm-up also holds 4,353 anchor rows, the base model's own greedy replies (tools 1,300, short 1,293, chat 1,272, math 488), 10.2% of 42,753 warm-up rows; anchors.jsonl sha256 697b14cf | YAML notes; PREREG |
+| Trained at | 834f7f8c; SVG rows hash to the earlier draws (4d8c3c0c / 677fb687 / 8f400048) | SUB |
+| Adapters | RUNS `train/anchor-s0`, `-s1`, `-s2`, adapter_model sha256 0506ebbc / 97f46c7e / 5b09e988 | RUNS |
+| Earlier adapters read beside them | sha256 1f043e22 / 6c960622 / 54be19f1, checked before the read | PREREG |
+| Hardware | one H200 (YAML `run.hardware` "H200") | YAML |
+| Eval sets | 70, 71, 72 (600 specs), read once after the anchor adapters existed; 7 specs near a training spec dropped (overlap-70-72.jsonl, sha256 c199b1e1) -> 593 clean | PREREG; RULE |
+| Budget | registered 5 H200-h, raised to 6 before any read (89b18c78); queue took 17,866 s (4.96 h) | PREREG; COORD |
+| Board clock | the board's Pope-order labels ran ~15-20 min ahead; git commit and HF upload times are the record | SUB Limits |
+
+Pass rate, mean of three seeds (4 dp; CELLS). Paired 95% bootstrap over specs.
+
+| Cell | n clean (all) | base | earlier | anchor | anchor - earlier | anchor - base |
+|---|---|---|---|---|---|---|
+| all 8 families | 593 (600) | .1990 (.2050) | .6627 (.6656) | .7504 (.7517) | +.0877 [+.0663,+.1085] (all +.0861 [+.0661,+.1078]) | +.5514 [+.5098,+.5964] |
+| trained families, seen canvases | 371 (378) | .1995 (.2090) | .8634 (.8642) | .9263 (.9250) | +.0629 [+.0404,+.0872] | +.7269 [+.6828,+.7691] |
+| trained families, held canvas 250x400 | 72 | .1944 | .8657 | .9398 | +.0741 [+.0370,+.1204] | +.7454 [+.6481,+.8380] |
+| held families symmetry + grid | 150 | .2000 | .0689 | .2244 | +.1556 [+.1044,+.2133] | +.0244 [-.0400,+.0933] |
+
+Earlier minus base on sets 70-72: all 8 clean +.4637 [+.4199,+.5093]; held families -.1311 [-.1956,-.0667] (CELLS).
+All 8 per seed, clean: anchor .745 / .749 / .757; earlier .651 / .653 / .685 (CELLS).
+
+Per family, all specs, passes as a share of 75, base / anchor s0 s1 s2 (CELLS): count .200 / .840 .720 .747;
+absolute .227 / 1.000 1.000 1.000; relative .333 / .947 .973 .973; row .093 / .787 .880 .867; z_order .187 / 1.000
+1.000 .987; composition .200 / .987 1.000 .987; symmetry .200 / .160 .173 .160; grid .200 / .253 .253 .347.
+Symmetry stays below the base on all three anchor seeds (mean .164); grid rises (mean .284).
+
+Registered rules (RULE; PREREG): (1) anchor minus earlier, all 8 clean, interval above 0: PASS +.0877 [+.0663,+.1085];
+(2) held-out families, anchor minus base, interval not wholly below 0: PASS +.0244 [-.0400,+.0933]; (3) guard, no
+area wholly below 0 on any anchor seed: PASS. Claim = the paired +.088; .670 (sets 7-9, RTX 6000 PRO) against .750
+(sets 70-72, H200) is not a gain (SUB).
+
+Guard per anchor seed (`general_check.py` with a base run in the same queue on the same H200, adapter minus base,
+paired 95%; GSM8K 300, MMLU 400, IFEval 446, BFCL 300; base side byte-identical across the three runs, 0 of 1,446
+rows differ). Source: SUB, from the queue output on the GPU host.
+
+| Adapter | math | knowledge | instructions | tools |
+|---|---|---|---|---|
+| anchor seed 0 | +.010 [-.007,+.027] | +.010 [-.007,+.028] | +.013 [-.007,+.036] | +.013 [+.003,+.027] |
+| anchor seed 1 | +.010 [-.007,+.027] | +.020 [+.007,+.035] | +.007 [-.016,+.031] | +.007 [-.010,+.023] |
+| anchor seed 2 | +.013 [-.007,+.033] | +.018 [+.003,+.035] | +.004 [-.016,+.025] | +.010 [-.003,+.027] |
+
+Open (Pope / participant): `checkpoint` and `run.command` point at the private runs repo; a clean adapter repo is an
+HF step for the participant. `generated_with` lists the base model because the anchor rows are its replies.
+
 ## Entry
 
 | Field | Value | Source |
