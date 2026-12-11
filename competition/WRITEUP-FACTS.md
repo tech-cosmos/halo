@@ -178,6 +178,9 @@ Regression guard on v2: PASS (section 6b). Open: three reads each of base and v2
   all AUC-PR +.28016 [+.22248, +.33290]. The H100 base rows give all AUC +.24110 [+.22084, +.26050] (mixed GPU types).
   Values floored at 5 places. Computed with numpy and a rank-AUC / step-AP stand-in for sklearn.metrics that reproduces
   rule.txt's v2 minus v1 to every printed digit.
+- Base points of the manifest's table: the H200 base read (base-training @6a7a7994, predictions 632c5a492c44a5f7),
+  half-up at 5 places (sft s508, Dean s581): all AUC .62558, vs_warned .58188, vs_random .65049; PR AUC all .12949,
+  vs_warned .22895, vs_random .21403. The H100 base rows (section 4) give .58189, .12951 and .22900 for the same three.
 - Every test-split read so far (training form, full test, n 31,467 unless said): base H200 (Dec 10, also the generation
   form); base H100 2,000-row check, then base H100 full and v1 H100 (Dec 10, one job); v1 H200 and v2 H200 (Dec 11, one
   job). v2 was planned after v1's test result was known (Pope 03:30Z Dec 11, about 15 h after v1's read); its rule was

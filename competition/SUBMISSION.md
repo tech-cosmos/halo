@@ -46,10 +46,10 @@ seed. So the result says the v2 recipe and checkpoint beat v1's; it does not say
 | Point | Base | Adapter v2 |
 |---|---|---|
 | all samples, ROC AUC, the headline | 0.62558 | 0.86668 |
-| tornado vs warned storms, ROC AUC | 0.58189 | 0.75964 |
+| tornado vs warned storms, ROC AUC | 0.58188 | 0.75964 |
 | tornado vs random storms, ROC AUC | 0.65049 | 0.92770 |
-| all samples, PR AUC | 0.12952 | 0.40965 |
-| tornado vs warned storms, PR AUC | 0.229 | 0.44683 |
+| all samples, PR AUC | 0.12949 | 0.40965 |
+| tornado vs warned storms, PR AUC | 0.22895 | 0.44683 |
 | tornado vs random storms, PR AUC | 0.21403 | 0.71695 |
 | all samples, ROC AUC, adapter v1 (baseline column) against v2, same H200 read | 0.83916 | 0.86668 |
 | validation slice: 200 held-out train-partition samples, never selected on | 0.64842 | 0.80108 |
