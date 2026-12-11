@@ -27,8 +27,8 @@ and the adapter is scored by the model's probability of `true`, so the result is
 
 ## Result
 
-Draft on a side branch. The regression guard on v2 passed; v1 (below in the table) stays the entry until v2 is moved
-onto the entry branch.
+v2 is the entry: it beat v1 by the rule below and its regression guard passed. v1, the earlier frozen adapter, stays in
+the table as the result v2 replaced.
 
 ROC AUC of the probability of `true`, training prompt form, of tornado samples against every other sample, on the full TorNet test
 split of 31,467 samples: 0.62558 for the base model, 0.86668 with the v2 adapter. Gain +0.24110, 95% interval +0.22085
