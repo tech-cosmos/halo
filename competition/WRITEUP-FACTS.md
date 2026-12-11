@@ -125,8 +125,8 @@ uncertainty from 200 rows. sha256 of its printed JSON on the four files: 6de8aff
   "Creative Commons Attribution 4.0 International" (the page also lists "MIT License"); github.com/mit-ll/tornet code
   is "MIT license" and states no dataset licence; the mirror jakeryderv/tornet card: `cc-by-4.0`, "This repackaging
   changes the container format only". google/gemma-4-26B-A4B-it: apache-2.0.
-- Read determinism, for `repeats`: one read a side; H100 vs H200 base reads differ by at most .00117 per sample (section 5).
-  Three reads a side on one GPU type are queued after the v2 read (Pope 04:00Z item 1).
+- Read determinism, for `repeats`: H100 vs H200 base reads differ by at most .00117 per sample (section 5).
+  Repeats (Pope 04:00Z item 1): three reads a side on H200s: base three on the second H200 sandbox (all AUC 0.62558 / 0.62558 / 0.62558, identical); v2 the chain's read on the first H200 sandbox, since lost, and two on the second (0.86668 / 0.86668 / 0.86668, identical; the same GPU type, not the same machine); HF tornado-runs repeats/ @720e0a90. AUCs here are the read script's 5-place values, spreads rounded up; inference only, one training seed (0).
 
 ## 4c. v2: 96,000 rows (Pope 03:55Z Dec 11, option B; PREREG v2 56f20cf0)
 
@@ -159,13 +159,13 @@ CSI by 4a's rule (csi.py on smoke/val-base, v2 val-final, read-h100/base-trainin
 Files (sha256, 16): v2 predictions dde5bdf811b0205e, summary 7d79ba836c60c525;
 v1 H200 summary 371b49620b4b6737; rule.txt c87654c6f783997e; v2 val-final predictions
 4f81bbc596cc6e7d; csi.py output c4e69112538daceb.
-Regression guard on v2: PASS (section 6b). Open: three reads each of base and v2 on one GPU type.
+Regression guard on v2: PASS (section 6b). Repeats: base 0.62558 / 0.62558 / 0.62558, v2 0.86668 / 0.86668 / 0.86668 (section 4b).
 
 ## 4d. How to read the v2 claim (Pope 08:25Z Dec 11, from an outside review; $0, computed on hq from the HF rows)
 
 - What the rule shows: the v2 recipe and checkpoint beat v1 on the same read. v2 differs from v1 in more than the row
   count: 4x the rows (96,000 against 24,000), 3,000 steps against 750, 11.8% tornado rows against 33%. One training seed
-  (0) each. It does not show that more data alone helps, and the spread across training seeds is untested: the queued
+  (0) each. It does not show that more data alone helps, and the spread across training seeds is untested: the
   repeats are re-reads of the same adapters, not retrains.
 - Against the TorNet paper's CNN: v2's all AUC .86668 [.84494, .88503] is below the CNN's .8742, and .8742 lies inside
   v2's interval. The inputs differ (one rendered picture of one radar view against the CNN's full radar tensors). Neither
@@ -263,7 +263,7 @@ on this GPU type, which is why each guard pairs its adapter with a base read on 
 
 ## 8. What is NOT claimed
 
-- One training seed (0): no seed-to-seed spread was measured, and `repeats: 1` in the manifest counts one read a side.
+- One training seed (0): no seed-to-seed spread was measured, and `repeats: 3` in the manifest counts reads of the same adapter.
 - Only the training prompt form was read with the adapter; the generation form was read on the base only (.6393).
 - No detector was run here beside the model: the CNN comparison in 4a uses the paper's published CSI.
 - Ranking (AUC) is the pre-registered claim. The CSI in 4a was computed afterwards from the same rows; no calibration

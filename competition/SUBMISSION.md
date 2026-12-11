@@ -95,8 +95,8 @@ jakeryderv/tornet at a48b6534, which changes the container format only.
 
 - Below the TorNet paper's CNN on CSI (0.2584 against 0.338) and on warned storms (ROC AUC 0.75964 against 0.7928).
   On all samples the CNN's 0.8742 lies inside v2's interval: no parity and no win is claimed.
-- One training seed per recipe: the spread across training seeds is untested. The queued repeats, three reads each
-  of base and v2, re-read the same adapters; they do not retrain.
+- One training seed per recipe: the spread across training seeds is untested. The repeats, three reads each
+  of base and v2, re-read the same adapters and gave identical values each side; they do not retrain.
 - Only the training prompt form was read with the adapter.
 - The claim is ranking (AUC). No calibration of the probability is claimed, and the model was not compared with a
   radar detector run on the same samples.
