@@ -89,3 +89,16 @@ warm-up held and their share of its rows.
   Nothing else changes. The running queue keeps its 5 h check; if it stops there, the same queue resumes on the
   same commit with a 6 h check and skips the finished stages. A missing read or guard fails the rule at 6 h.
 - Each set is read once. No second read of 70-72 for any model, except a byte-for-byte rerun the Dean asks for.
+
+## Outcome (Dec 11, 23:42Z, after the last guard)
+
+The queue finished at 23:42:05Z, 17,866 s (4.96 H200-hours) after the first launch, with every read and guard done.
+Source: HF `tech-cosmos-halo/halo-svg-qwen3-4b-runs` at `d2d80f41` (`read/`, `guard/`), scored by the rule script.
+All 8 families pass rate (mean of three seeds): base .205, current .666, anchor .752.
+
+1. PASS. Anchor minus current, clean specs: +.088 [+.066, +.108], n 593.
+2. PASS. Held families, anchor minus base, clean specs: +.024 [-.040, +.093], n 150 (current minus base: -.131 [-.196, -.067]).
+3. PASS. No area wholly below 0 on any seed. Seed 0: math +.010, knowledge +.010, instructions +.013, tools +.013 [+.003, +.027].
+   Seed 1: +.010, +.020 [+.007, +.035], +.007, +.007. Seed 2: +.013, +.018 [+.003, +.035], +.004, +.010. Same base side on all three (0 of 1,446 items differ).
+
+The anchor recipe replaces the entry's .670 under this rule.
