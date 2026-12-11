@@ -14,6 +14,8 @@ branch and the facts sheet differ, the branch is used (the sheet predates seed 3
 - Acceptance as pinned, on unread sets 40-47: text seen >= .910; held not significantly below v2text4800; image seen
   > .496 with the paired interval above 0; the #6 guard passes. If not met by the stop: the entry stays v2 text-only .782.
 - No #8 result belongs in this file or in the entry until that decision.
+- DECIDED by default (Pope 14:15Z Dec 11): RL stage B stopped itself at round 0 on Dec 8 (#8, 20:04Z comment), so no
+  RL model exists to pass acceptance by 17:00Z; the entry stays recipe v2 text-only .7822.
 
 ## Identity
 
@@ -168,8 +170,7 @@ Image probe spend on Modal: $112.11 without the $0.43 image build (facts sheet).
 - Colour tolerance 130 lets some wrong named colours pass (lime as green, maroon as brown, silver / light gray as
   pink); the verifier is too strict on same-colour reorder (8 of 319).
 - The regex warning is a false positive for this tokenizer (0 tokens change).
-- The manifest says "Reinforcement learning was not tried on this model". RL stage B runs under issue #8 exist (Dec 8);
-  how to word this is the participant's call. Do not quote any #8 number.
+- The manifest says "RL stage B was tried (issue #8), stopped at round 0; not used." (Pope 14:15Z Dec 11). Do not quote any #8 number.
 - The eval-only sets (GSM8K test, MMLU test, IFEval, BFCL) are read, not republished; not in `builds_on`.
 
 ## Reproduce

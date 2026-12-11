@@ -198,7 +198,7 @@ The regression check reads four eval sets and republishes none of them: GSM8K te
   the gap is all on the held-out families (40 of 150 against 59 to 66).
 - A variant with 8,608 anchor rows (v3) removed the knowledge cost on seed 2 but fell below the SVG mark fixed
   before training, so it was not taken.
-- Reinforcement learning was not tried on this model.
+- RL stage B was tried (issue #8), stopped at round 0; not used.
 - The verifier reads a colour as the nearest palette colour within an RGB distance of 130, so some wrong named
   colours pass: lime as green, maroon as brown, silver and light gray as pink. On sets 34-36 no adapter pass rests
   on that, and 4 of the base model's do (#8b4513 as brown three times, lime as green once): with exact palette
