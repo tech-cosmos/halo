@@ -40,16 +40,21 @@ pass went 0.848 -> 0.872 (+0.024, 95% interval -0.040 to +0.080) and one sample 
 <!-- The headline number without and with your change, the unit, and the conditions that fix it: GPU type and
 count, model, sequence length, batch size, seed, repeats. Then one line per measured point, slowdowns included. -->
 
-The headline is the pass rate over all eight families: the share of specs whose SVG passes every constraint, the
-number `eval.py` prints first. On eval sets 70, 71 and 72, read once after the three adapters existed, greedy, on one
-H200, the base model passes **0.199** and the three adapters **0.750** on average (seeds 0, 1, 2: 0.745, 0.749,
-0.757). The headline counts the 593 specs that are not near any training spec. The other 7 are 4 count and 3
-relative specs; on all 600 the numbers are 0.205 and 0.752.
+The score is the pass rate over all eight families: the share of specs whose SVG passes every constraint, the
+number `eval.py` prints first. The claim is the paired gain of the anchor recipe over the earlier recipe, both read
+in one queue on eval sets 70, 71 and 72, once, after the three anchor adapters existed, greedy, on one H200. The
+anchor adapters pass **0.750** on average (seeds 0, 1, 2: 0.745, 0.749, 0.757) and the earlier adapters, trained
+without anchor rows, **0.663**: **+0.088**, 95% interval +0.066 to +0.108 (paired bootstrap over the specs, mean of
+three seeds a side).
 
-The gain over the base is +0.5514, with a 95% interval of +0.5098 to +0.5964 (paired bootstrap over the 593 specs,
-seed mean minus base). The earlier adapters, trained without anchor rows, were read in the same queue, and the anchor
-adapters beat them by +0.0877 (+0.0663 to +0.1085). On the two held-out families the anchor adapters pass about as
-often as the base, +0.0244 (-0.0400 to +0.0933). The earlier adapters fell there: -0.1311 (-0.1956 to -0.0667).
+The base model passes 0.199, and the anchor adapters beat it by +0.551 (+0.510 to +0.596).
+These numbers count the 593 specs that are not near any training spec; the other 7 (4 count, 3 relative) were listed
+before the read. On all 600 specs: anchor 0.752, earlier 0.666, base 0.205, a gain of +0.086 (+0.066 to +0.108).
+
+Registered rule 2 asks only that the anchor adapters' interval against the base on the two held-out families not
+lie wholly below 0, and it does not: +0.024 (-0.040 to +0.093). The interval shows no gain, and the result splits by family. Symmetry falls
+below the base on all three anchor seeds (0.164 against 0.200; 0.160, 0.173, 0.160) and grid rises (0.284 against
+0.200; 0.253, 0.253, 0.347). The earlier adapters fell on both: -0.131 (-0.196 to -0.067).
 
 | Pass rate, sets 70-72, one H200 (adapters = mean of three seeds) | base | earlier adapters | anchor adapters |
 |---|---|---|---|
@@ -57,14 +62,23 @@ often as the base, +0.0244 (-0.0400 to +0.0933). The earlier adapters fell there
 | trained families, seen canvases (378 specs) | 0.209 | 0.864 | 0.925 |
 | trained families, held-out canvas 250x400 (72 specs) | 0.194 | 0.866 | 0.940 |
 | held-out families symmetry and grid (150 specs) | 0.200 | 0.069 | 0.224 |
+| held-out family symmetry (75 specs) | 0.200 | 0.076 | 0.164 |
+| held-out family grid (75 specs) | 0.200 | 0.062 | 0.284 |
 
-Each anchor adapter also took a check on general skills against the base on the same items: GSM8K 300, MMLU 400,
-IFEval 446 and BFCL 300, paired 95%. No interval lies wholly below 0, and the smallest difference is +0.004.
+Each anchor adapter also took a check on general skills against the base on the same items (`general_check.py`,
+adapter minus base, paired 95%). No interval lies wholly below 0:
+
+| Guard, adapter minus base | GSM8K (300) | MMLU (400) | IFEval (446) | BFCL (300) |
+|---|---|---|---|---|
+| anchor seed 0 | +0.010 (-0.007, +0.027) | +0.010 (-0.007, +0.028) | +0.013 (-0.007, +0.036) | +0.013 (+0.003, +0.027) |
+| anchor seed 1 | +0.010 (-0.007, +0.027) | +0.020 (+0.007, +0.035) | +0.007 (-0.016, +0.031) | +0.007 (-0.010, +0.023) |
+| anchor seed 2 | +0.013 (-0.007, +0.033) | +0.018 (+0.003, +0.035) | +0.004 (-0.016, +0.025) | +0.010 (-0.003, +0.027) |
 
 The earlier adapters were scored on sets 7, 8 and 9 once their recipe was fixed, on one RTX 6000 PRO. The base
 passed 0.152 and the adapters 0.670 on average (0.675, 0.655, 0.680), a gain of +0.5183 (+0.4750 to +0.5617), and
-the held-out families fell by 0.0800 (-0.1356 to -0.0289). Adding the anchor rows changed the recipe after that read, so the headline
-moved to sets no model had seen. Sets 0, 1 and 2 were read during development: 0.162 and 0.665.
+the held-out families fell by 0.0800 (-0.1356 to -0.0289). Adding the anchor rows changed the recipe after that read, so the reported
+sets moved to sets no model had seen. 0.670 on sets 7-9 and 0.750 on sets 70-72 come from different sets and GPUs
+and are not a gain; the paired +0.088 above is. Sets 0, 1 and 2 were read during development: 0.162 and 0.665.
 
 | Earlier adapters, one RTX 6000 PRO | base, sets 7-9 | adapters, sets 7-9 | base, sets 0-2 | adapters, sets 0-2 |
 |---|---|---|---|---|
@@ -109,6 +123,11 @@ The eval specs are generated on the fly: `eval_specs(N, 25)` gives 25 specs for 
 seed. Decoding is greedy. The anchor adapters were trained at 834f7f8c; each run checked that its SVG rows hash to the
 earlier recipe's (the earlier seed-0 adapter was trained at d86cd79c, seeds 1 and 2 at fa61ccfb).
 
+`competition/svg/anchor-run/` holds the anchor run as it ran: the queue on the GPU host (`s521-q-anchors.sh`,
+sha256 a409204c, with its 5-hour budget line), the overlap list builder (`s521-overlap70.py`, 0954e85c; run it with
+`PYTHONPATH=competition/svg`), the registered rule (`s521-rule.py`, 0e5b2964) and the rule's output on the reads
+(`s544-rule.out`, e7eff065).
+
 With `VLLM_SERVER_URL` set, `eval.py` takes its answers from that vLLM server instead of loading the model
 (`--served-name` names a LoRA module; without the variable nothing changes). Every reported number was generated
 in the image, not through a server. The server path was run once, on the earlier adapters, on vLLM 0.32.0 installed in its own venv on the
@@ -145,11 +164,15 @@ in 39.4 minutes there.
 
 ## Limits
 
-- On the two held-out families the anchor adapters pass about as often as the base (+0.0244, 95% interval -0.0400
-  to +0.0933): the training does not carry to the unseen mirror and lattice relations. Without the anchor rows the
-  adapters fell there (sets 70-72: -0.1311, -0.1956 to -0.0667).
+- On the two held-out families the anchor adapters' interval against the base is not wholly below 0 (+0.024, 95%
+  interval -0.040 to +0.093), which is all registered rule 2 asks; it shows no gain there. Symmetry falls below the
+  base on all three anchor seeds (0.164 against 0.200) while grid rises (0.284 against 0.200). Without the anchor
+  rows the adapters fell on both (sets 70-72: -0.131, -0.196 to -0.067).
 - The headline moved from sets 7-9 on an RTX 6000 PRO to sets 70-72 on an H200: the anchor rows changed the recipe
-  after sets 7-9 had been read. The base model was scored once on sets 70-72.
+  after sets 7-9 had been read. The base model was scored once on sets 70-72. The registered budget was 5
+  H200-hours; it was raised to 6 before any read (commit 89b18c78), and the queue took 4.96.
+- The order of events is fixed by the git commit times and the HF upload times. The time labels on our internal
+  coordination board ran about 15 to 20 minutes ahead of the clock.
 - The eval is our own generator and verifier and measures this task only. A separate check
   on math, knowledge, instruction following and tool calls looked for regressions against the base.
 - Eval sets 0, 1 and 2 were scored during development, dev set 3 chose between recipes, sets 7, 8 and 9 were
