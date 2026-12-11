@@ -109,3 +109,4 @@ jakeryderv/tornet at a48b6534, which changes the container format only.
 <!-- Filled once per participant, after reading the Competition Terms and the README of this branch. -->
 
 - Rules read and accepted by: @tech-cosmos, 2026-12-01
+- Rules read and accepted by: @rrrozhd, 2026-12-11
