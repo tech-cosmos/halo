@@ -43,6 +43,10 @@ falling below the base?
   canvas and masked task, each number within 2 verifier tolerances) is built from the three seeds' SVG warm-up specs and
   every spec of sets 70-72 is marked clean or not; the list and its count are committed before the first read. Rules 1
   and 2 are computed on the clean specs only (all of them if none overlaps). The full sets are reported beside them.
+- The list is `overlap-70-72.jsonl` (sha256 c199b1e1), built on CPU by rebuilding each seed's warm-up `train.jsonl`
+  as `rounds.py` does and checking its full sha256 against the entry's (4d8c3c0c / 677fb687 / 8f400048, all three equal).
+  Index: 115,182 trained specs. Not clean: 7 of 600 (exact 6, near 1): count 4, relative 3; both held-out families clean.
+  Rule 1 reads 593 specs, rule 2 all 150. The queue stops unless the file is byte-equal to this commit's.
 
 ## Read
 
