@@ -148,7 +148,8 @@ v1 07:24:39-08:00:12Z), n 31,467, the same ids. Result: V2 REPLACES V1.
 | PR AUC all | .35023 | .40965 | +.05942 [+.03677, +.08073] |
 
 v1's H200 read gives all AUC .83916, the same as its H100 read (.83916). Beside the rule, v2 minus
-the H100 base rows: all AUC +.24110 [+.22084, +.26050].
+the H200 base read (HF base-training @6a7a7994, the same GPU type; a separate job, Dec 10): all AUC +.24110
+[+.22085, +.26050]; against the H100 base rows (mixed GPU types) +.24110 [+.22084, +.26050] (section 4d).
 CSI by 4a's rule (csi.py on smoke/val-base, v2 val-final, read-h100/base-training, v2 tuned-v2-training): v2 threshold
 .2227, val CSI .4939, test CSI .2584 [.2154, .3023] (1,190 / 2,614 / 801); minus base
 +.1847 [+.1514, +.2199]. Still below the CNN's .338.
@@ -156,6 +157,41 @@ Files (sha256, 16): v2 predictions dde5bdf811b0205e, summary 7d79ba836c60c525;
 v1 H200 summary 371b49620b4b6737; rule.txt c87654c6f783997e; v2 val-final predictions
 4f81bbc596cc6e7d; csi.py output c4e69112538daceb.
 Open: the regression guard on v2 (running, Pope 08:15Z order) and three reads each of base and v2 on one GPU type.
+
+## 4d. How to read the v2 claim (Pope 08:25Z Dec 11, from an outside review; $0, computed on hq from the HF rows)
+
+- What the rule shows: the v2 recipe and checkpoint beat v1 on the same read. v2 differs from v1 in more than the row
+  count: 4x the rows (96,000 against 24,000), 3,000 steps against 750, 11.8% tornado rows against 33%. One training seed
+  (0) each. It does not show that more data alone helps, and the spread across training seeds is untested: the queued
+  repeats are re-reads of the same adapters, not retrains.
+- Against the TorNet paper's CNN: v2's all AUC .86668 [.84494, .88503] is below the CNN's .8742, and .8742 lies inside
+  v2's interval. The inputs differ (one rendered picture of one radar view against the CNN's full radar tensors). Neither
+  parity nor a win over the CNN is claimed. By view: vs_warned v2 .75964 [.72293, .79224], the CNN's .7928 above the
+  interval (below the CNN); vs_random v2 .92770 [.91466, .93926], above the CNN's .9206 point but with .9206 inside the
+  interval (no win claimed). On CSI v2 is below it (.2584 against .338, section 4c).
+- v2 minus base on one GPU type: the H200 base read (Dan's eval at fd8262c1 = eval.py at 6fa08419, a separate job on
+  Dec 10, predictions 632c5a492c44a5f7) against the v2 H200 read, same 31,467 ids in the same order, `metrics.compare`
+  seed 0: all AUC +.24110 [+.22085, +.26050]; vs_warned +.17776 [+.14864, +.20480]; vs_random +.27721 [+.25709, +.29717];
+  all AUC-PR +.28016 [+.22248, +.33290]. The H100 base rows give all AUC +.24110 [+.22084, +.26050] (mixed GPU types).
+  Values floored at 5 places. Computed with numpy and a rank-AUC / step-AP stand-in for sklearn.metrics that reproduces
+  rule.txt's v2 minus v1 to every printed digit.
+- Every test-split read so far (training form, full test, n 31,467 unless said): base H200 (Dec 10, also the generation
+  form); base H100 2,000-row check, then base H100 full and v1 H100 (Dec 10, one job); v1 H200 and v2 H200 (Dec 11, one
+  job). v2 was planned after v1's test result was known (Pope 03:30Z Dec 11, about 15 h after v1's read); its rule was
+  fixed before any v2 row was trained or read (PREREG 56f20cf0).
+- Same-radar time overlap (optional check): a test scan counts as near when a training row's scan comes from the same
+  radar site with its last frame within 24 h of the test scan's last frame (catalog.parquet e150bdd2aba70cf3, plan.json
+  of each run). Dropping the near scans and recomputing on the rest, `metrics.compare` seed 0:
+
+| Test scans dropped: near ... | Dropped | Kept (TOR) | v2 minus v1 all AUC [95%] | v2 minus H200 base all AUC [95%] |
+|---|---|---|---|---|
+| nothing (the rule) | 0 | 31,467 (1,991) | +.02751 [+.02114, +.03465] | +.24110 [+.22085, +.26050] |
+| v1's rows | 2,283 | 29,184 (1,871) | +.02688 [+.02025, +.03411] | +.24153 [+.22091, +.26340] |
+| v2's rows (also v1 or v2) | 2,600 | 28,867 (1,850) | +.02751 [+.02065, +.03460] | +.24060 [+.22111, +.26285] |
+| any train-partition scan | 2,692 | 28,775 (1,849) | +.02748 [+.02074, +.03423] | +.24033 [+.21984, +.26149] |
+
+  The review counted 2,634 such scans by its own definition, not given; none of these counts matches it. The difference
+  does not move outside the rule's interval on any of them. Values floored at 5 places; output sha256 4553dca87793fe5d.
 
 ## 5. H100 against H200
 
