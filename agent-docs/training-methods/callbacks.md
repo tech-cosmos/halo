@@ -15,7 +15,7 @@ Scripts assemble them in `configure_balancing_and_build_callbacks(...)` (`halo/e
 | `BalancingBiasCallback` | DeepSeek-V3 bias update, plus `moe/*` | a `bias_update` mode |
 | `TorchProfilerCallback` | Per-rank traces, memory timeline | `enable_torch_profiler: true` ([Debugging](../reference/debugging.md)) |
 | `PhaseTimerCallback` | The `reduce` and `optimizer` phases and the step boundary of the on-policy GRPO [phase times](async-grpo/monitoring.md#phase-times) | `log_phase_times: true`, registered by the trainer |
-| `GradientCheckpointingPlanCallback` | Relaxes gradient checkpointing to what the memory budget needs | `gradient_checkpointing_plan: auto` |
+| `GradientCheckpointingPlanCallback` | Relaxes gradient checkpointing to what the memory budget needs | `gradient_checkpointing_plan: auto` or eligible looped SFT |
 | `VariableSchedulerCallback` | Schedules a model attribute | Added by SMPO (`use_margin_schedule`) and offline GRPO (`initial_min_log_prob`) |
 | `MtpAcceptanceGate` | Fails a head fit whose held-out acceptance fell | `mtp_train_scope: head_only` with `mtp_min_acceptance_gain` set ([MTP heads](../optimization/mtp-heads.md#acceptance)) |
 | `TokenMixCheckpointCallback` | Writes the token mix's fingerprint into each checkpoint's `trainer_state.json` for the resume check | Added by `scripts/training/sft.py` on a `token_sources` run ([Pre-training](pretraining.md#training-from-datatrove-token-folders)) |
@@ -124,6 +124,8 @@ The contract is checked on the enabled tree, not the class declaration: a rename
 `bias_update` requires the EP layers (`ep_group_size > 1 or use_grouped_gemm`), so `expert_parallel_size=1` still qualifies with grouped GEMM on. Without those EP layers, and on a dense model, an explicit `bias_update` raises rather than balancing nothing, except on routers with a native buffer (Zaya). `bias_update_transient` is refused under pipeline parallelism.
 
 ### GradientCheckpointingPlanCallback
+
+`gradient_checkpointing_plan: loop` applies to single-GPU text SFT with reentrant checkpointing, one microbatch per step and ordinary padded rows without rounding. It leaves other runs and explicit checkpoint intervals alone. Step 2 must reach the configured batch size and maximum length at every layer, with every expected call and replay present. The plan always checkpoints repeated layers. It can keep single-pass activations if the full step peak plus the largest replay allocation per single-pass layer fits the budget, including any tighter process memory limit. A residual may keep the checkpoint input alive, so the prediction credits no freed inputs. The record includes the pass counts. An interrupted loop plan forces full checkpointing on relaunch.
 
 `gradient_checkpointing_plan: auto` (`halo/callbacks/gradient_checkpointing_plan.py`, policy math in `halo/models/gradient_checkpointing_plan.py`) starts every launch fully checkpointed and measures its step 2, the first at the steady-state footprint (step 1 allocates the optimizer moments and runs the JIT warm-ups). From that one step it predicts the peak of every lighter policy (no checkpointing, then `every_n_layers` 8, 4, 3 and 2, each checkpointing more layers than the last) and applies the lightest whose prediction fits 85% of device memory (75% under EP, whose dropless routing moves the hot rank's receive count between steps).
 

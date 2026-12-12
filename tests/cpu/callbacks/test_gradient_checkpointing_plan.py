@@ -34,6 +34,7 @@ from halo.callbacks.gradient_checkpointing_plan import (
     step_memory_across_ranks,
 )
 from halo.checkpoint.format import RUN_PLAN_FILE
+from halo.configs.sft import SFTScriptArguments
 from halo.distributed.parallelism_config import ParallelismConfig
 from halo.entrypoints import script as script_entry
 from halo.entrypoints.script import ScriptContext, configure_balancing_and_build_callbacks
@@ -55,6 +56,7 @@ from halo.models.gradient_checkpointing_plan import (
     reject_unplannable_run,
     resolve_policy,
 )
+from halo.models.introspection.loops import layer_passes
 from halo.models.moe.router_aux_gradient import install_router_aux_gradient
 from tests.common.gloo import run_gloo_ranks
 from tests.common.repo import load_script_module
@@ -850,6 +852,88 @@ def test_the_builder_needs_a_gpu(tmp_path):
         )
 
 
+def test_loop_policy_prices_every_single_use_layer_without_subtracting_aliased_inputs():
+    passes = (1, 3, 3, 1)
+    # The two single-use layers retain 11 bytes each, even if the input also survives.
+    assert resolve_policy(_memory(), 4, 122, passes=passes) == ("loop", 122)
+    assert resolve_policy(_memory(), 4, 121, passes=passes) == (1, 100)
+    assert resolve_policy(_memory(), 4, 200, 1, passes=passes) == (1, 100)
+
+
+@pytest.mark.parametrize("length", [7, 8])
+def test_loop_plan_needs_full_passes_and_preserves_gradients_and_restart_floor(tmp_path, length):
+    torch.manual_seed(1)
+    model = tiny_family_model(TINY_MOE_FAMILIES["inkling2_loop_text"]).train()
+    for name, parameter in model.named_parameters():
+        parameter.requires_grad_("self_attn.q_proj.linear" in name)
+    model.enable_input_require_grads()
+    enable_scoped_gradient_checkpointing(model, gradient_checkpointing_kwargs={"use_reentrant": True})
+    layers = plan_layers(model)
+    funcs = [layer._gradient_checkpointing_func for layer in layers]
+    config = SFTConfig(
+        output_dir=str(tmp_path),
+        bf16=False,
+        use_cpu=True,
+        gradient_checkpointing=True,
+        gradient_checkpointing_kwargs={"use_reentrant": True},
+        per_device_train_batch_size=1,
+        max_length=8,
+    )
+    config.use_cpu = False
+    build = functools.partial(
+        build_gradient_checkpointing_plan_callback,
+        config,
+        model,
+        ParallelismConfig(),
+        _PlainTrainer,
+        packed_rows=False,
+        multimodal_rows=False,
+        loop_only=True,
+    )
+    with (
+        mock.patch.object(torch.cuda, "is_available", return_value=True),
+        mock.patch.object(torch.cuda, "current_device", return_value=0),
+        mock.patch.object(torch.cuda, "get_device_properties", return_value=SimpleNamespace(total_memory=1000)),
+        mock.patch.object(torch.cuda, "get_per_process_memory_fraction", return_value=0.5),
+        mock.patch.object(plan_callback, "detect_gpu_model", return_value="test"),
+    ):
+        assert build(packed_rows=True) is None
+        assert build(multimodal_rows=True) is None
+        with mock.patch.dict(config.gradient_checkpointing_kwargs, every_n_layers=2):
+            assert build() is None
+        callback = build()
+    assert callback.total_device_bytes == 500
+    passes = layer_passes(model.config)
+    assert callback.context.passes == passes and 1 in passes and max(passes) > 1
+    callback.reader = MemoryReader(iter(range(1000)).__next__, lambda: 100, lambda: 100, lambda: None, lambda: 0)
+    ids = torch.arange(3, 3 + length).unsqueeze(0)
+
+    def step():
+        model.zero_grad(set_to_none=True)
+        loss = model(input_ids=ids, labels=ids, use_cache=False).loss
+        loss.backward()
+        return loss.detach(), [p.grad.clone() for p in model.parameters() if p.requires_grad]
+
+    state = _State(2)
+    callback.on_step_begin(config, state, None, model=model)
+    callback.on_step_begin(config, state, None, model=model)
+    loss, grads = step()
+    callback.on_step_end(config, state, None, model=model)
+    assert funcs == [layer._gradient_checkpointing_func for layer in layers]
+    if length < config.max_length:
+        assert callback.plan is None and all(layer.gradient_checkpointing for layer in layers)
+        return
+    assert [layer.gradient_checkpointing for layer in layers] == [count > 1 for count in passes]
+    assert grads and any(g.count_nonzero() for g in grads)
+    new_loss, new_grads = step()
+    torch.testing.assert_close((new_loss, new_grads), (loss, grads), rtol=0, atol=0)
+    fingerprint = callback.plan.fingerprint
+    assert restore_recompute_floor(str(tmp_path), fingerprint, len(layers)) == 1
+    assert restore_recompute_floor(str(tmp_path), {**fingerprint, "layer_passes": []}, len(layers)) == 0
+    callback.on_train_end(config, state, None)
+    assert restore_recompute_floor(str(tmp_path), fingerprint, len(layers)) == 0
+
+
 def test_the_script_hands_the_plan_the_rows_its_caller_names():
     context = ScriptContext(
         parallelism_config=ParallelismConfig(),
@@ -867,13 +951,16 @@ def test_the_script_hands_the_plan_the_rows_its_caller_names():
         assert configure_balancing_and_build_callbacks(
             args, "config", "model", context, packed_rows=True, multimodal_rows=True
         ) == ["plan"]
-        assert build.call_args.kwargs == {"packed_rows": True, "multimodal_rows": True}
+        assert build.call_args.kwargs == {"packed_rows": True, "multimodal_rows": True, "loop_only": False}
         # A script that names no rows (every trainer but SFT) hands the plan unpacked text rows, which it refuses.
         configure_balancing_and_build_callbacks(args, "config", "model", context)
-        assert build.call_args.kwargs == {"packed_rows": False, "multimodal_rows": False}
+        assert build.call_args.kwargs == {"packed_rows": False, "multimodal_rows": False, "loop_only": False}
         args.gradient_checkpointing_plan = "off"
         assert configure_balancing_and_build_callbacks(args, "config", "model", context) == []
         assert build.call_count == 2
+        build.return_value = None
+        assert configure_balancing_and_build_callbacks(SFTScriptArguments(), "config", "model", context) == []
+        assert build.call_args.kwargs["loop_only"]
 
 
 class _Stop(Exception):

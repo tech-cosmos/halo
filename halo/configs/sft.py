@@ -3,7 +3,7 @@ training and datatrove token sources."""
 
 from collections.abc import Mapping
 from dataclasses import MISSING, dataclass, field, fields
-from typing import Any, ClassVar, get_args
+from typing import Any, ClassVar, Literal, get_args
 
 from halo.config_validation import (
     ValidatedConfig,
@@ -327,6 +327,14 @@ class SFTScriptArguments(
 ):
     PROJECT_NAME: ClassVar[str] = "sft-tuning"
 
+    gradient_checkpointing_plan: Literal["off", "auto", "loop"] = field(
+        default="loop",
+        metadata={
+            "help": "loop: on one GPU, measure a fully checkpointed step of a looped text decoder and keep "
+            "single-pass activations if they fit. Otherwise leave checkpointing unchanged. "
+            "auto: plan a layer interval for packed, non-looped text. off: keep the configured policy."
+        },
+    )
     # SFT does not generate during eval by default (the preference/GRPO trainers do).
     generate_eval_examples: bool = field(default=False, metadata={"help": "Generate text examples during evaluation."})
     train_on_last_assistant_only: bool = field(
@@ -336,6 +344,11 @@ class SFTScriptArguments(
             "Requires train_on_completions_only=True."
         },
     )
+
+    def __post_init__(self) -> None:
+        if self.mtp_train_scope == "head_only" and self.gradient_checkpointing_plan == "loop":
+            self.gradient_checkpointing_plan = "off"
+        super().__post_init__()
 
     def _validate_fields(self) -> None:
         super()._validate_fields()
