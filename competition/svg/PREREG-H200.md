@@ -112,3 +112,10 @@ keep the RTX 6000 PRO and re-read there with run.command.
   Dean-OK'd control queue of `PREREG-4800.md` with the seed as a variable, plus seed 0's draw, the two caps and the
   stop on a failed guard. The config gate was checked against the drawn configs of seeds 1 and 2 on halo-gpu. It
   starts when the Dean has read it, and it reads nothing of sets 90-92.
+- Dec 12 17:25Z: final-read queue and rule written, not launched, before any read of sets 90-92: `s618-q-h200-final.sh`
+  (sha256 7bd81f20), rule `s618-rule-h200.py` (sha256 86ca8aea; the queue refuses a rule with another hash), launched
+  through `s618-launch-h200-final.sh` and `s618-holder-h200-final.sh`. They are the Dean-OK'd final read of
+  `PREREG-4800.md` with the `v2-H200` seeds in place of the 4,800 seeds and no control arm. On synthetic reads, the new
+  rule prints the same F1, F1-pair, F2 and F2-canvas numbers as the old one, and its outcome line gives PASS, NOT-WORSE
+  and WORSE on inputs built for each. The queue starts only after the training queue's SH2_DONE with three guards
+  passed, the outside review and the Dean's OK.
