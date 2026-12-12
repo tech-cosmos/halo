@@ -144,3 +144,7 @@ put on the RTX 6000 PRO row.
   86ca8aea (rules on the clean ids; the queue refuses a rule with another hash), launcher `s618-launch-h200-final.sh`
   234db7eb, holder `s618-holder-h200-final.sh` 308f9712. The final read starts only after the training queue's SH2_DONE
   with the three `v2-H200` guards passed and the Dean's OK.
+- Dec 12 18:34Z: seed 1 trained on the H200 in 4,568 s (cap 16,200 s), 2,400 steps at 1.83 s/step. Steps 1-2 loss
+  .3995/.3378, grad_norm 4.03/2.23; median grad_norm over steps 1-300 .307; 0.4% of the 2,400 logged steps clipped.
+  Adapter `checkpoint-2400` sha256 2117fa62, HF runs `prereg-h200/train/v2-H200-seed1` @16bc886a. Dev-3, reported with
+  no rule: seen .952, held .693. Guard `v2-H200-s1` started 18:34:47Z.
