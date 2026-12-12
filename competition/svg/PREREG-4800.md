@@ -122,6 +122,34 @@ pilot.
 The final read must end before the Dec 13 17:00Z freeze, so the continuation starts only if its projection
 ends by Dec 13 15:00Z; otherwise it does not start and the pilot is reported as it stands.
 
+## Continuation as amended after the outside review (Dec 12, before any guard or read of sets 90-92)
+
+The Pope's outside review of the pilot (09:19Z) held it with caveats and asked for these tightenings, written before any
+further GPU read. They replace steps 1-3 above where the two differ, and add to them otherwise; nothing is loosened.
+
+- Order on halo-gpu, one card (H200): (1) the guard of `v2text4800-seed0`, whose run also reads the base side on the
+  H200: a kill switch, cap 1.5 H200-hours; if it fails, everything stops and is reported. (2) Train seed 1, then guard
+  it. (3) Train seed 2, then guard it. A seed that fails its guard stops the queue (F3 has failed). Cap 8 H200-hours
+  for the two trainings. (4) Then one queue with every read of sets 90-92; no output of 90-92 is looked at before.
+  Cap 3 H200-hours for the two seed guards and the final read together.
+- Guard: the entry's `general_check.py run --adapter <checkpoint-4800>` with `general_check.py`, `general_tasks.py`,
+  `textgen.py`, `sample.py`, `generator.py` and `verifier.py` byte-equal to 7db2a12b, original rule (no area whose
+  interval lies wholly below 0). Each guard run scores the base and the adapter in one process; the base side of
+  every guard run is compared item by item with the first one's and the count of differing items is reported.
+- Final rule on the clean specs of sets 90-92, all of which must hold:
+  - F1 as above: mean of the three 4,800 seeds minus mean of v2 seeds 0-2, point at least +.020, lower end above 0.
+  - F1-fresh: mean of 4,800 seeds 1-2 minus mean of v2 seeds 1-2 (seeds whose 4,800 run has not been read before),
+    point at least +.020, lower end above 0.
+  - F1-pair: each matched pair, 4,800 seed N minus v2 seed N for N = 0, 1, 2: point at least +.010.
+  - F2 as above (held families pooled), and symmetry and grid each reported on its own with its interval.
+  - F2-canvas: held canvas 250x400, mean of 4,800 seeds minus mean of v2 seeds, point at least -.010 and the
+    interval not wholly below 0.
+  - F3: every 4,800 seed passes the guard.
+- Reported if it passes: the three-seed 4,800 mean on sets 90-92 on the H200, beside v2 and base from the same queue,
+  with the paired delta, the fresh-seeds delta and a training card per seed. Never claimed: a new number minus .782 as
+  the lift, .874 or +.104 as the headline, any pooling with sets 80-85, held-family generalization, or an H200 number
+  on the RTX row. If only one more seed is done by the freeze, the entry stays .782 and the pilot is reported beside it.
+
 ## The card
 
 The entry is ranked on the RTX 6000 PRO, and run.command is the judges' rerun on that card. halo-gpu is an H200. Every
@@ -181,3 +209,5 @@ three 4,800 adapters and the base there with run.command. An H200 number is neve
     measured time fits what is left.
   - Cards: seed 0 trained on a Modal H100, seeds 1-2 on the H200, the v2 seeds on the RTX 6000 PRO. Disclosed beside
     any result.
+- Dec 12 09:30Z: the training queue set at 09:20Z had not started (it waited for the GPU behind another job) and was
+  stopped, so that the guards run first as the amendment above orders. Nothing of seeds 1-2 was trained or read.
