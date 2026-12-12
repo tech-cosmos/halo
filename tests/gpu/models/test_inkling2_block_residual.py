@@ -68,32 +68,43 @@ def check_matches_upstream_in_no_more_memory(num_queries: int) -> None:
     assert toolkit[3] <= upstream[3], f"the toolkit residual peaks at {toolkit[3]:.2f} GiB, upstream {upstream[3]:.2f}"
 
 
-def check_message_gate() -> None:
-    """Compare a shared, strided message and its gradients before and after the load-time warm-up."""
+def check_message_gate(width: int) -> None:
+    """Compare both warmed strides, a skipped layout and repacked saved tensors against eager."""
     apply_inkling2_patches()
-    config = SimpleNamespace(hidden_size=2304, loop_gate_rank=64, rms_norm_eps=1e-6)
+    config = SimpleNamespace(hidden_size=width, loop_gate_rank=64, rms_norm_eps=1e-6)
     gate = Inkling2LoopMessageGate(config).to(DEV, torch.bfloat16)
-    x = torch.randn(2, 31, config.hidden_size, device=DEV)
+    x = torch.randn(2, 31, width, device=DEV)
     x[..., ::2] = 0.0
     x.requires_grad_()
-    stack = torch.randn(2, 31, 4, config.hidden_size, device=DEV, requires_grad=True)
-    probe = torch.randn_like(x)
+    stack = torch.randn(2, 31, 4, width, device=DEV)
+    stack[..., ::2] = -0.0
+    message = stack[:, :, 1]
+    probe = torch.randn(2, width, 31, device=DEV).transpose(1, 2)
     probe[..., ::3] = 0.0
-    # The projection backward can erase a signed zero, so check its incoming gradient too.
+    # The projection backward can erase a signed zero, so check both incoming gradients.
     projections = []
-    gate.forget_gate_proj.register_forward_hook(lambda module, args, out: projections.append(out))
+    for projection in (gate.forget_gate_proj, gate.message_gate_proj):
+        projection.register_forward_hook(lambda module, args, out: projections.append(out))
 
-    def values(fused):
-        y = gate(x, stack[:, :, 1])
+    def values(m, fused):
+        y = gate(x, m)
         assert ("MessageGateMixBackward" in type(y.grad_fn).__name__) == fused
-        inputs = (x, stack, projections.pop(), *gate.parameters())
+        inputs = (x, m, *projections, *gate.parameters())
+        projections.clear()
         return (y, *torch.autograd.grad(y, inputs, probe))
 
-    eager = values(False)
+    def compare(reference, actual):
+        for expected, result in zip(reference, actual, strict=True):
+            # An equality comparison alone misses a lost sign bit on a zero gradient.
+            assert torch.equal(expected.contiguous().view(torch.uint8), result.contiguous().view(torch.uint8))
+
+    messages = (message, message.contiguous(), stack[:, :, :2].flatten(2)[..., ::2])
+    eager = [values(m.requires_grad_(), False) for m in messages]
     warm_registered_kernels(gate)
-    for reference, actual in zip(eager, values(True), strict=True):
-        # An equality comparison alone misses a lost sign bit on a zero gradient.
-        assert torch.equal(reference.contiguous().view(torch.uint8), actual.contiguous().view(torch.uint8))
+    for m, reference in zip(messages, eager, strict=True):
+        compare(reference, values(m, m.stride(-1) == 1))
+    with torch.autograd.graph.saved_tensors_hooks(torch.Tensor.contiguous, lambda t: t):
+        compare(eager[0], values(message, True))
 
 
 @gpu_test_main(exact_world_size=1, prefix="inkling2_block_residual", partial_state=False)
@@ -101,7 +112,8 @@ def run(ctx) -> dict:
     checks: dict[str, bool] = {}
     record_check(checks, "one_query", lambda: check_matches_upstream_in_no_more_memory(1))
     record_check(checks, "three_queries", lambda: check_matches_upstream_in_no_more_memory(3))
-    record_check(checks, "message_gate", check_message_gate)
+    record_check(checks, "message_gate", lambda: check_message_gate(2304))
+    record_check(checks, "message_gate_odd_width", lambda: check_message_gate(257))
     return {"checks": checks}
 
 

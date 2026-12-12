@@ -13,7 +13,7 @@ import torch.nn.functional as F
 import transformers.models.inkling2.modeling_inkling2 as inkling2_modeling
 import transformers.models.inkling2_loop.modeling_inkling2_loop as inkling2_loop_modeling
 
-from halo.kernels.message_gate import MessageGateMix, warm_message_gate
+from halo.kernels.message_gate import MessageGateMix, supports_message_gate_layout, warm_message_gate
 from halo.models.attention.inkling2_relative_flex import INKLING2_RELATIVE_FLEX
 from halo.models.gradient_checkpointing import patch_layer_forward
 from halo.models.introspection.param_roles import FP32_INTERLAYER_RESIDUAL_ATTR
@@ -90,16 +90,7 @@ def _message_gate_forward(self, hidden_states: torch.Tensor, message: torch.Tens
     width = hidden_states.shape[-1]
     if (
         getattr(self, "message_mix_layout", None) == (hidden_states.device, width)
-        and forget.dtype == gain.dtype == torch.bfloat16
-        and hidden_states.ndim == 3
-        and hidden_states.numel()
-        and hidden_states.shape == message.shape == forget.shape == gain.shape
-        and hidden_states.is_contiguous()
-        and forget.is_contiguous()
-        and gain.is_contiguous()
-        and message.stride(-1) == 1
-        and message.stride(-2) in (width, 4 * width)
-        and (message.size(0) == 1 or message.stride(0) == message.size(1) * message.stride(1))
+        and supports_message_gate_layout(hidden_states, message, forget, gain)
     ):
         return MessageGateMix.apply(hidden_states, message, forget, gain)
     return (1 - forget.float().tanh()) * hidden_states + gain.float().tanh() * message
