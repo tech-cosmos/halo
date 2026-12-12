@@ -182,10 +182,11 @@ None of the six is in a file the change touches.
   row, then raised that the split lost every row); the filter raises on an id or mask column that is not a list of
   integers and runs in one process whatever `num_proc` says; under fork `datasets` fingerprints the map by Halo's cache
   name; a callable reduced for a forked worker and unpickled outside its pool raises.
-- Fresh-clone run time of this row's command: not measured. The Gemma 4 row's took 52 s cold / 29 s warm on head, 65 s
-  / 40 s on base (log 1206T092152-bake-6f091b5755.log); `run.minutes` is 1 from that.
-  It stays that estimate (Pope 16:45Z Dec 11): this is a 16-CPU row and the Daytona CPU boxes cap at 4 cores, so a
-  timing there would be less faithful than the estimate. The manifest notes say so.
+- Fresh-clone run time of this row's command, from the TOKMIN lines of log 1212T053401-tok-b50d488ef2.log (head
+  b50d488e, whose halo/, scripts/ and tests/ equal this commit's): 61.9 s cold (empty caches, no HF token), 35.6 s and
+  35.9 s warm; base_commit 70.8 s cold, 44.7 s warm twice. It ran on halo-gpu, an H200 node with 24 vCPUs (Xeon
+  Platinum 8592+), alone on the box, not on the headline's machine. `run.minutes` is 1 from that. The Gemma 4 row's
+  timing (52 s cold / 29 s warm, log 1206T092152-bake-6f091b5755.log) is no longer used.
 - The same code was earlier entered in an opt-gemma manifest (6f091b57); that branch is now the step-time entry, so the
   tokenization code is entered in opt-mistral only.
 - Gemma 4 shows the larger gain (1.842) on this code; the track is opt-mistral by the user's choice (Pope 18:15Z Dec 8).
