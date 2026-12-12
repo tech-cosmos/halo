@@ -1,0 +1,108 @@
+# Pre-registration of the filed ft-mistral recipe retrained on a Hopper card
+
+Written before any read named here. Branch `ft/svg-ministral-h200`, from `ft/svg-ministral-4800` at 7a6b7721. The
+entry (recipe v2, .7822 on sets 34-36, RTX 6000 PRO) is not touched by anything on this branch. Ordered by the Pope on
+Dec 12 at 17:05Z, after the 4,800-step continuation ended on a failed guard (`PREREG-4800.md`, log). No number from the
+4,800-step arms is used to choose anything here.
+
+## Question
+
+The filed v2 seeds trained on the RTX 6000 PRO. At the base weights and on the same rows they log gradient norms 4-12x
+higher than Hopper cards do (seed 1, steps 1-2: 18.1 / 26.4 on the RTX against 4.06 / 2.23 on the H200), and with
+clipping at 1.0, 54-66% of their steps were clipped. A judge who reruns `run.command` on a Hopper card trains where
+clipping rarely fires, and so gets a different adapter from ours. How does recipe v2, as filed, score when trained on
+the H200, against the filed adapters, on sets nobody has read?
+
+This is not the Dec 8 stage-B run (GRPO from v2 seed 0, stopped at round 0) and not the 4,800-step continuation. It is
+the filed SFT recipe, unchanged, on another card.
+
+## Arms
+
+- `v2-H200` seeds 0, 1, 2: recipe v2 trained on halo-gpu (one NVIDIA H200). Each seed uses the `config.yaml` that
+  `rounds.py` draws for it with `mixed4800.sh`'s text mode at 0f12584f (`DRAW_ONLY=1`), the same draw as the filed
+  seed: sha256 4d8c3c0c / 677fb687 / 8f400048, and anchors f19cc44d (the stored file, sha256 checked, never
+  regenerated). The queue checks 2,400 steps, batch 8 x accumulation 2, seed and data seed N, LR 5e-5, cosine,
+  `warmup_steps` 5, max length 2,048, LoRA r 32 / alpha 64. Only `output_dir` changes. `scripts/training/sft.py` runs
+  from the 0f12584f worktree, whose `halo/` and `scripts/training/` equal the filed seeds' 12c2b7e4. Each run goes in one
+  piece and saves once, at step 2,400; the filed seeds were trained in chunks resumed from checkpoints.
+- Filed v2 seeds 0, 1, 2 (the headline seeds), `tech-cosmos-halo/halo-svg-ministral-3-8b-lora` @e1b82e65, sha256
+  52c55d26 / df6ef04e / d450c315. Trained on the RTX 6000 PRO.
+- Base: `mistralai/Ministral-3-8B-Instruct-2512-BF16` @fb3313d2 with the fixed-date template, as in the entry.
+- A sha that differs from these stops the queue before any read.
+
+## Order and caps (one card, halo-gpu, H200)
+
+1. Train seed 1, then guard it; train seed 2, then guard it; train seed 0, then guard it. Seed 0's draw runs on the CPU
+   while seed 1 trains. A seed that fails its guard stops the queue: no further seed trains and the final read does not
+   run.
+2. Dev set 3 is read at checkpoint 2,400 of each seed (filed seeds: .880 / .904 / .888 seen). Reported, no rule.
+3. Then one queue with every read of sets 90-92. It starts only after the outside review of this text and the Dean's
+   OK. No output of sets 90-92 is looked at before the rule's one look.
+
+Caps: training (draws, training runs and dev-3 reads) 4.5 H200-hours, the three guards 1.2 H200-hours, the final read
+3 H200-hours. Before a seed starts, its projection (the measured rate of the seeds before it, else 1.85 s per step) must
+fit what is left of the cap, or the queue stops. The final read must end before the Dec 13 17:00Z freeze, and no read
+starts after 16:30Z.
+
+## Guard
+
+The entry's `general_check.py run --adapter <checkpoint-2400>`, with `general_check.py`, `general_tasks.py`,
+`textgen.py`, `sample.py`, `generator.py` and `verifier.py` byte-equal to 7db2a12b. Each run scores the base and the
+adapter in one process on the H200. Rule unchanged: a seed fails if any area's 95% interval lies wholly below 0. The
+base side of each run is compared item by item with the base side of the 4,800-s0 guard (same card, same files), and
+the count of differing items is reported.
+
+## Final read
+
+Sets 90-92: `eval.py --seed 90 ... 92`, 25 specs per family, 600 specs, never scored by any model in this project.
+Seven models in one queue on the H200: base, filed v2 seeds 0-2, `v2-H200` seeds 0-2. `eval.py` as the entry's
+run.command calls it (greedy, its defaults), each read once. Before any read, the queue stops unless `eval.py`,
+`verifier.py`, `svg_subset.py`, `generator.py`, `sample.py`, `textgen.py` and `overlap.py` are byte-identical to
+5be87879. Rules read the clean specs of `overlap-80-92.jsonl` (sha256 1cb98d0d, committed before any read): 598 of
+600, unchanged, since the `v2-H200` seeds train on the filed seeds' draws. Statistics as the entry: paired bootstrap
+over specs, `random.Random(0)`, 2,000 draws, 95%, the mean of the seeds per spec. Outputs go to the private
+`tech-cosmos-halo/halo-svg-ministral-3-8b-runs` under `prereg-h200/` as they land.
+
+## Rule
+
+Gates copied from `PREREG-4800.md` as amended at 922b0240, with `v2-H200` in place of the 4,800 seeds. F1-fresh is
+dropped: no `v2-H200` seed has been read before, so it would repeat F1.
+
+- F1: mean of `v2-H200` seeds 0-2 minus mean of filed seeds 0-2, all 8 families: point at least +.020, lower end above 0.
+- F1-pair: `v2-H200` seed N minus filed seed N, for N = 0, 1, 2: each point at least +.010.
+- F2: held families (symmetry + grid pooled), mean minus mean: point at least -.010, interval not wholly below 0.
+  Symmetry and grid are each reported on their own with their interval.
+- F2-canvas: held canvas 250x400 on the trained families, mean minus mean: point at least -.010, interval not wholly
+  below 0.
+- F3: every `v2-H200` seed passes the guard.
+
+Outcomes, fixed now:
+
+- PASS, all of F1-F3 hold: the `v2-H200` seeds are a candidate to replace the filed adapters. The user decides.
+- WORSE: any seed fails the guard, or the F1, F2 or F2-canvas interval lies wholly below 0. The filed adapters stay,
+  and the entry text says that the recipe retrained on a Hopper card trains differently, and that it scored lower or
+  failed the guard, with the numbers.
+- NOT-WORSE, anything else: the filed adapters stay, and the entry text says that a Hopper retrain was checked, with
+  how it scored.
+- A training, guard or read that does not finish by the freeze: the filed adapters stay, and the text says how far
+  the check got.
+
+Reported in every outcome: all cells (all 8, trained families on seen canvases, held canvas, held families, per
+family) per model, the per-seed pair differences, `v2-H200` and filed seeds each minus base, dev set 3 per seed, the
+guard areas per seed, and each seed's training card (card, image, attention kernel as logged, clipped-step share, grad
+norm at steps 1-2 and the median over steps 1-300).
+
+## The card
+
+Every read here runs on the H200, so the paired comparison is between two training cards, read on one card. The entry
+is ranked on the RTX 6000 PRO. An H200 number is never quoted on the RTX row. If the outcome is PASS and the user
+replaces the adapters, the user also chooses the row: move `run.hardware` to H200 with the headline on sets 90-92, or
+keep the RTX 6000 PRO and re-read there with run.command.
+
+## Stops
+
+- A sha that differs, a gate that fails or a read that fails: stop and report, no rerun without the Dean.
+- A training run that stopped part way is not resumed without the Dean.
+- A missing read or guard fails its rule.
+
+## Log
