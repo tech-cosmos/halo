@@ -24,12 +24,12 @@ Six changes. Five keep every bit of the run; the sixth keeps the forward bits an
 
 | # | Commits | Files | What it does | Where it acts | Bits |
 |---|---|---|---|---|---|
-| 1 | d9b3b5a5 | `halo/trainers/distributed_trainer.py`, `halo/trainers/parallelism/grad_clipping.py` | The EP grad clip ran accelerate's recursive unwrap twice per step (a full module walk) and read `param.data` on every FSDP2 parameter (a DTensor dispatch). The top-level model is now memoized per model object, and DTensor-ness is read with `isinstance(param, DTensor)`. Host work after backward, while the GPU idles. | Any GPU, EP/TP clip | identical (same buckets, same grads) |
+| 1 | d9b3b5a5 | `halo/trainers/distributed_trainer.py`, `halo/trainers/parallelism/grad_sync.py` | The EP grad clip ran accelerate's recursive unwrap twice per step (a full module walk) and read `param.data` on every FSDP2 parameter (a DTensor dispatch). The top-level model is now memoized per model object, and DTensor-ness is read with `isinstance(param, DTensor)`. Host work after backward, while the GPU idles. | Any GPU, EP/TP clip | identical (same buckets, same grads) |
 | 2 | 085fbc74 | `halo/optimizers/adamw_bf16.py` | AdamWBF16 launched its Triton kernel once per bf16 tensor on sm_90 (627 launches a step on this row). It now uses the multi-tensor launch already used on sm_100/sm_103. | Hopper only. No change on B200/B300 (base already does it) | identical |
-| 3 | 00f65add, 6b83b848 | `halo/trainers/parallelism/grad_sync.py`, `halo/optimizers/adamw_bf16.py` | With one EP group the sweep divided every expert gradient in place (60 `div_` launches, about 10.7 ms/step on GPU). A power-of-two divisor is now folded into AdamWBF16's per-parameter grad scale, and the clip divides the expert norm² by divisor². Halving commutes with rounding. Any other divisor or optimizer keeps `div_`. | Any GPU, single EP group, power-of-two divisor | identical (subnormal grads aside) |
+| 3 | 00f65add, 6b83b848 | `halo/trainers/parallelism/grad_sync.py`, `halo/optimizers/adamw_bf16.py`, `halo/trainers/parallelism/grad_clipping.py` | With one EP group the sweep divided every expert gradient in place (60 `div_` launches, about 10.7 ms/step on GPU). A power-of-two divisor is now folded into AdamWBF16's per-parameter grad scale, and the clip divides the expert norm² by divisor². Halving commutes with rounding. Any other divisor or optimizer keeps `div_`. | Any GPU, single EP group, power-of-two divisor | identical (subnormal grads aside) |
 | 4 | f6aac4d6, 1465eb06, 56d102c9, de85e6ac | `halo/kernels/rotary.py` (new), `halo/model_loading/liger/*` | Upstream Liger's Gemma 4 `rope` flag patches nothing (transformers rotates one tensor at a time; Liger's kernel takes the q/k pair), so the row ran eager RoPE: about 5 launches forward and 9 backward per call, about 840 a step. One Triton launch each way now, rounding each product and sum where eager does, fp contraction off, -0/+0 as eager. CPU tensors keep the eager function. | Any GPU, Gemma 4 | identical |
-| 5 | 59148a29, c5fa6ac7, 9fd77ec4 | `halo/models/attention/sdpa_flex_sliding.py` | Gemma 4's head_dim-512 global layers (5 of 30) run matmul attention while 16 heads × S² × 6 B ≤ 2 GiB (`MATMUL_GLOBAL_BUDGET_BYTES`). Past it they ran mem-efficient SDPA, the only SDPA kernel above head_dim 256, whose backward at head_dim 512 is slow (about 71 of 82.5 ms fwd+bwd per layer at 8k, RTX PRO 6000). An unmasked causal call past the budget now keeps that forward kernel and its logsumexp, and recomputes the backward over query chunks with fp32 scores. | Any GPU, Gemma 4, unmasked global calls past the budget | forward identical; gradients differ (closer to fp64 than SDPA's) |
-| 6 | 9857264b, 51d94d6b | `halo/models/attention/sdpa_flex_sliding.py` | FlexAttention backward of the head_dim-256 sliding layers on sm_90 with `bwd_num_warps=8` over the default tiles: same summation order. | Hopper only. No change on B200/B300 (base already tunes sm_100) | identical |
+| 5 | 59148a29, c5fa6ac7, 9fd77ec4 | `halo/models/attention/sdpa_flex_sliding.py` | Gemma 4's head_dim-512 global layers (5 of 30) run matmul attention while 16 heads × S² × 6 B ≤ 2 GiB (`MATMUL_GLOBAL_BUDGET_BYTES`). Past it they ran mem-efficient SDPA, the only SDPA kernel above head_dim 256, whose backward at head_dim 512 is slow (about 71 of 82.5 ms fwd+bwd per layer at 8k, RTX PRO 6000). An unmasked causal call past the budget now keeps that forward kernel and its logsumexp, and recomputes the backward over query chunks with fp32 scores. | Any GPU, any model routed to `sdpa_flex_sliding` (Gemma 4 on this row): unmasked causal calls SDPA would run on its mem-efficient kernel alone (a head wider than flash, or any head with flash SDPA off), past the budget | forward identical; gradients differ (closer to fp64 than SDPA's) |
+| 6 | 9857264b, 51d94d6b | `halo/models/attention/sdpa_flex_sliding.py` | FlexAttention backward of the head_dim-256 sliding layers on sm_90 with `bwd_num_warps=8` over the default tiles: same summation order. | Hopper only, any model routed to `sdpa_flex_sliding`, bf16/fp16 head_dim-256 flex calls. No change on B200/B300 (base already tunes sm_100) | identical |
 
 Which row points change 5 (kit rows are exactly `seq` tokens with no padding, so global layers get no mask): score
 bytes per row 1k 100.7 MB, 2k 402.7 MB, 4k 1,610.6 MB, 8k 6,442 MB against 2 GiB. It fires at 4k from batch 2, at 2k
@@ -158,6 +158,22 @@ Gain 1.0915 (+9.15%), geometric mean over the 5 points both sides fit, all 5 out
 
 - Item 5 is not bit-identical in the backward. Its forward is SDPA's own kernel; gradients are closer to fp64 than
   SDPA's. Every judged point that takes it passed all 7 checks; 16k and 32k have never run.
+- Items 5 and 6 key on the `sdpa_flex_sliding` routing, not on Gemma 4: any model it serves (sliding-window layers or a
+  head wider than flash) takes them where their gates hold. Item 5's gate also holds at any head dim when flash SDPA is
+  off.
+- Also in the diff, not named in the table above (Pope 06:14Z Dec 12; source `git diff 85b2d556 5cd02e82`):
+  - `find_grad_deferring_optimizer` (`grad_clipping.py`, 00f65add): the existing `defer_grad_scale` lookup moved into a
+    helper that `grad_sync.py` imports too. Behavior-preserving refactor.
+  - New refusals in `halo/kernels/rotary.py` (`_expanded_trig`): on CUDA the fused rotary raises `ValueError` when
+    cos/sin broadcast beyond x, their dtype differs from x's, x has more than 4 dims or an odd head dim, or cos/sin
+    require grad. Eager would have run those calls; with Liger rope on they now fail loud.
+  - `LigerFamilySpec` raises `ValueError` if both `rope` and `single_tensor_rope` are set, and `single_tensor_rope`
+    counts as a role for `delegates_to_upstream`.
+  - The Gemma 4 Liger `rope` default flips to on (`applier.py` toolkit default for a `single_tensor_rope` spec) and
+    upstream Liger's `rope` is withheld (`upstream_off`). Every Gemma 4 run with Liger on takes item 4 unless it sets
+    `rope: false`.
+  - `causal` is computed above the `mem_efficient_only` branch in `flex_sliding_attention` (`sdpa_flex_sliding.py`),
+    a reorder with no effect.
 - Items 2 and 6 act on Hopper only. On B200/B300 the base already does both, so they change nothing there.
 - 16k and 32k do not fit 2x B200 on either side (the row's own note: 225 GiB at 16k on B300). On 2x B200 they come
   out as "does not fit on the base and head" under "Not measured".
