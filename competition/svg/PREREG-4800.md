@@ -290,3 +290,11 @@ three 4,800 adapters and the base there with run.command. An H200 number is neve
   higher. Clipping at 1.0 and Adam's scaling hide the size of a gradient but not its direction. Sources: v2 seeds 0-2
   `trainer_state.json` at `halo-svg-ministral-3-8b-lora` e1b82e65, 4800-s0 at the runs repo e9c1e263, seed 1's
   `train.log` on the H200.
+- Dec 12 13:23:36Z: `v2text4800-seed1` trained on the H200 at 0f12584f (draw 677fb687, anchors f19cc44d, config
+  b4630af5), 10,802 s for the stage, train_runtime 8,793 s, train_loss .1277. Dev set 3, seen pass at checkpoint
+  2,400 / 3,600 / 4,800: .880 / .904 / .968, so it clears the .85 sanity mark. Checkpoint-4800 adapter sha256 e58671a4;
+  uploaded to the runs repo under `prereg4800/train/v2text4800-seed1`, revision c948eb48.
+- Dec 12 13:42:53Z: the guard of `v2text4800-seed1` PASSES, 1,157 s, guard files as for seed 0. Adapter minus base, by
+  area: math -.007 [-.020, +.007] n 300; knowledge -.013 [-.030, +.003] n 400; instructions +.029 [-.009, +.070]
+  n 446; tools +.027 [+.003, +.053] n 300. No interval lies wholly below 0. Rows under `prereg4800/guard/4800-s1`,
+  revision c7d53e34. Seed 2 started at 13:42:53Z with 15,956 s of the training cap left.
