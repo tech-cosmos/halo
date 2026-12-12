@@ -195,10 +195,6 @@ def test_gptoss_glu_combine_name_follows_the_switch(monkeypatch):
     assert layer._glu_combine_name() == "eager"
 
 
-if __name__ == "__main__":
-    raise SystemExit(pytest.main([__file__, "-v"]))
-
-
 # Off the Mini's own caps (4, 25), so a cap read from the wrong softcap or a default shows.
 INKLING2_GATE_CAP, INKLING2_UP_CAP = 0.5, 0.3
 INKLING2_LAYERS = (
@@ -268,3 +264,7 @@ def test_softcapped_resolver_latches_only_the_function_it_computes():
     assert resolve_softcapped_glu_mul(impostor) is None
     assert resolve_softcapped_glu_mul(ACT2FN["silu"]) is None
     assert resolve_softcapped_glu_mul("not-callable") is None
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-v"]))
