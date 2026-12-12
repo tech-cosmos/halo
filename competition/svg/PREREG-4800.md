@@ -153,3 +153,16 @@ three 4,800 adapters and the base there with run.command. An H200 number is neve
   base-model fetch hit "No space left on device" 24 s in, with 12 GB free on halo-gpu's disk. No read had started.
   The Dean removed an unused model cache (74 GB free after). Try 3 took the GPU 07:50:29Z and began the first read,
   base on set 80, at 07:50:50Z; its 4.5 h clock starts at 07:50:31Z.
+- Dec 12 09:04:33Z, try 3 ended `P48_DONE` after 4,442 s, 1.23 H200-h of the 4.5 h cap. All 36 reads uploaded to the
+  runs repo under `prereg4800/read/`, repo head 5f3021c7. The rule script, sha 91b8640f, first stopped on "the reads
+  and the overlap list hold different specs": it compared the 1,200 specs read with all 1,800 ids of the overlap list,
+  which also holds sets 90-92. It printed no cell. The one fix keeps the list's rows of sets 80-85 (sha df14d552);
+  nothing else in it changed. Outcome, clean specs, 4,800 seed 0 minus:
+  - P1a, mean of v2 seeds 0-2: +.104 [+.086, +.124], n 1,188. PASS.
+  - P1b, v2 seed 0: +.091 [+.069, +.114], n 1,188. PASS.
+  - P2, held families, mean of v2 seeds 0-2: +.214 [+.160, +.269], n 300. PASS.
+  - Reported: v2 seed 1 +.111 [+.088, +.135], seed 2 +.110 [+.088, +.135], seed 3 +.122 [+.099, +.144]; held families
+    minus base +.407 [+.340, +.480]. Pass on all 8 families, clean: base .265, v2 seeds 0-3 .783 / .763 / .763 / .752,
+    4,800 seed 0 .874, first of the five adapters.
+  - P3 is the Dec 8 guard, not rerun. The pilot rule passes. Seeds 1-2 at 4,800 steps and the final read on sets 90-92
+    are not approved; they wait on the Pope and the user.
