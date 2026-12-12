@@ -54,6 +54,7 @@ logger = info_logger(__name__)
 # The process step measured: the first allocates optimizer moments lazily and runs every JIT warm-up, so the second is
 # the first at the steady-state footprint (a resume counts from its own start).
 MEASURE_STEP = 2
+MAX_LOOP_PROBES = 8
 # Fixed-point scale of a rank's reserved-to-allocated ratio in the int64 world reduction.
 RESERVED_RATIO_SCALE = 10**6
 
@@ -363,7 +364,7 @@ class GradientCheckpointingPlanCallback(TrainerCallback):
 
     def on_step_begin(self, args, state, control, model=None, **kwargs):
         self._steps_begun += 1
-        if self.plan is None and self._steps_begun >= MEASURE_STEP:
+        if self.plan is None and MEASURE_STEP <= self._steps_begun < MEASURE_STEP + MAX_LOOP_PROBES:
             self._probe = StepMemoryProbe(model, self.reader, looped=bool(self.context.passes))
 
     def on_pre_optimizer_step(self, args, state, control, **kwargs):
@@ -375,23 +376,20 @@ class GradientCheckpointingPlanCallback(TrainerCallback):
             return
         probe, self._probe = self._probe, None
         reading = probe.close()
-        passes = self.context.passes
-        if passes:
-            batch, width = args.per_device_train_batch_size, args.max_length
-            if self.context.packed_rows:
-                batch, width = 1, batch * width
-            costs = reading and probe.resolve_loop_costs(
-                passes, batch, width, args.gradient_accumulation_steps, reading.peak
-            )
-            if costs is None:
-                if self._steps_begun == MEASURE_STEP:
-                    logger.info("Incomplete checkpoint probe. Keeping full checkpointing and retrying next step.")
-                return
         # Joined before the reduce: a rank raising alone would strand its peers in it.
         reject_across_ranks(
             None if reading is not None else "no checkpointed layer recomputed in the measured step",
             "The checkpointing plan's measurement",
         )
+        passes = self.context.passes
+        if passes:
+            batch, width = args.per_device_train_batch_size, args.max_length
+            if self.context.packed_rows:
+                batch, width = 1, batch * width
+            costs = probe.resolve_loop_costs(passes, batch, width, args.gradient_accumulation_steps, reading.peak)
+            if costs is None:
+                self._log_loop_probe("Incomplete checkpoint probe.")
+                return
         world = step_memory_across_ranks(reading)
         budget = plan_budget_bytes(world, self.total_device_bytes, self.context.ep_group_size)
         retained = []
@@ -401,8 +399,7 @@ class GradientCheckpointingPlanCallback(TrainerCallback):
             if not self.floor_index:
                 retained, predicted = resolve_retained_layers(peak, retained_bytes, passes, budget)
                 if not retained and peak > world.peak:
-                    if self._steps_begun == MEASURE_STEP:
-                        logger.info("No layer fits the projected peak. Retrying with the next checkpointed step.")
+                    self._log_loop_probe("No layer fits the projected peak.")
                     return
         else:
             every_n, predicted = resolve_policy(world, self.context.num_layers, budget, self.floor_index)
@@ -438,6 +435,13 @@ class GradientCheckpointingPlanCallback(TrainerCallback):
         self._original_checkpoints.clear()
         if self.plan is not None:
             save_gradient_checkpointing_plan(args.output_dir, replace(self.plan, finished=True))
+
+    def _log_loop_probe(self, reason: str) -> None:
+        attempt = self._steps_begun - MEASURE_STEP + 1
+        if attempt == MAX_LOOP_PROBES:
+            logger.info(f"{reason} Keeping full checkpointing after {attempt} attempts.")
+        elif attempt == 1:
+            logger.info(f"{reason} Retrying with the next checkpointed step.")
 
 
 def build_gradient_checkpointing_plan_callback(

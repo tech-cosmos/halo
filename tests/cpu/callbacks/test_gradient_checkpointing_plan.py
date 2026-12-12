@@ -863,6 +863,51 @@ def test_loop_policy_charges_all_passes_of_each_retained_layer():
     assert resolve_retained_layers(100, [1, 6], (1, 3), 106) == ([1], 106)
 
 
+@pytest.fixture
+def loop_probe(tmp_path):
+    model = tiny_family_model(TINY_MOE_FAMILIES["inkling2_loop_text"]).train()
+    model.enable_input_require_grads()
+    enable_scoped_gradient_checkpointing(model, gradient_checkpointing_kwargs={"use_reentrant": True})
+    passes = layer_passes(model.config)
+    context = dataclasses.replace(_CLEAN, looped_layers=True, num_layers=len(passes), passes=passes)
+    args = SimpleNamespace(
+        output_dir=str(tmp_path), per_device_train_batch_size=1, max_length=8, gradient_accumulation_steps=1
+    )
+    readings = iter([90, *([95, 96] * sum(passes))] * 8)
+    reader = MemoryReader(readings.__next__, lambda: 100, lambda: 100, mock.Mock(), lambda: 0)
+    callback = GradientCheckpointingPlanCallback(context, total_device_bytes=127, reader=reader)
+    callback.on_step_begin(args, _State(0), None, model=model)
+    callback.on_step_end(args, _State(1), None, model=model)
+    return model, callback, args
+
+
+def test_loop_plan_rejects_a_step_without_recomputation(loop_probe):
+    model, callback, args = loop_probe
+    layers = plan_layers(model)
+    funcs = [layer._gradient_checkpointing_func for layer in layers]
+    callback.on_step_begin(args, _State(1), None, model=model)
+    with pytest.raises(RuntimeError, match="no checkpointed layer recomputed"):
+        callback.on_step_end(args, _State(2), None, model=model)
+    assert funcs == [layer._gradient_checkpointing_func for layer in layers]
+
+
+@pytest.mark.parametrize("accumulation", [1, 2])
+def test_loop_plan_stops_probing_short_or_incomplete_steps(loop_probe, accumulation, caplog):
+    model, callback, args = loop_probe
+    args.gradient_accumulation_steps = accumulation
+    # A single short microbatch projects to 130 bytes against 107, or leaves accumulation incomplete.
+    ids = torch.arange(3, 7).unsqueeze(0)
+    for step in range(2, 11):
+        callback.on_step_begin(args, _State(step - 1), None, model=model)
+        model(input_ids=ids, labels=ids, use_cache=False).loss.backward()
+        model.zero_grad(set_to_none=True)
+        callback.on_step_end(args, _State(step), None, model=model)
+    assert callback.reader.reset_peak.call_count == 8
+    assert "Keeping full checkpointing after 8 attempts" in caplog.text
+    assert all(layer.gradient_checkpointing for layer in plan_layers(model))
+    assert callback.plan is None
+
+
 @pytest.mark.parametrize(
     ("widths", "packed", "fraction", "saved"),
     [((8,), False, 0.4, 0), ((8,), False, 0.5, 7), ((7,), False, 0.5, 1), ((7, 8), True, 0.5, 1)],

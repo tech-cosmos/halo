@@ -127,7 +127,9 @@ The contract is checked on the enabled tree, not the class declaration: a rename
 
 On a looped text decoder, single-GPU SFT with reentrant gradient checkpointing can use more memory to skip replays. Set `gradient_checkpointing_plan: "off"` to keep recomputing every pass. The loop plan leaves explicit checkpoint intervals alone. It needs a positive `max_length` and padded or packed text without padding to a multiple.
 
-From step 2, the plan measures a fully checkpointed step. It retries if a microbatch, layer call or replay is missing, or if extrapolating from short rows leaves no room for a layer. The maximum width is `max_length` for padded rows and `per_device_train_batch_size` × `max_length` for the [flattened packed batch](../data/collators.md). Attention can grow quadratically, so the plan scales the peak above the allocation at step entry by the square of the ratio of maximum to shortest observed width.
+Starting at step 2, the plan measures up to eight fully checkpointed steps. If no layer recomputes during a measured step, training stops with an error. The plan retries partial measurements and projections from short rows that leave no room for a layer. If all eight attempts fail, it logs the reason and keeps full checkpointing for the rest of the run.
+
+The maximum width is `max_length` for padded rows and `per_device_train_batch_size` × `max_length` for the [flattened packed batch](../data/collators.md). Attention can grow quadratically, so the plan scales the peak above the allocation at step entry by the square of the ratio of maximum to shortest observed width.
 
 Each layer costs the sum of its replay allocations, scaled the same way from that microbatch's width. Gradient accumulation frees each graph before the next microbatch, so the plan takes the largest projected cost per layer. It keeps the most calls that fit alongside the projected peak, breaking ties in favor of lower memory use. Each retained call keeps its graph behind the reentrant backward boundary to preserve the order of gradient additions. Training ends by restoring the original checkpoint functions.
 
