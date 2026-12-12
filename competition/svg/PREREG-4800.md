@@ -149,3 +149,7 @@ three 4,800 adapters and the base there with run.command. An H200 number is neve
   root on `PYTHONPATH`, and `sample.py` lives in `competition/svg/`. No set 80-85 output exists, so the relaunch is
   not a second look. The fix is that one line of the queue (`PYTHONPATH=$PWD/competition/svg` for that command),
   proven in the image (log 1212T074425-sft-60881159d6). The 4.5 h clock restarts at the relaunch; try 1 used 7 s.
+- Dec 12 07:47:47Z, try 2 (at 74bf6474, the fix in): gates and all five adapter shas passed again, then the
+  base-model fetch hit "No space left on device" 24 s in, with 12 GB free on halo-gpu's disk. No read had started.
+  The Dean removed an unused model cache (74 GB free after). Try 3 took the GPU 07:50:29Z and began the first read,
+  base on set 80, at 07:50:50Z; its 4.5 h clock starts at 07:50:31Z.
