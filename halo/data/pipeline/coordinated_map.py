@@ -9,10 +9,12 @@ import os
 import shutil
 import types
 import uuid
+import weakref
 from collections.abc import Callable
 from typing import Any
 
 import datasets
+import multiprocess
 import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
@@ -41,6 +43,9 @@ logger = logging.getLogger(__name__)
 
 # Where :func:`scratch_dataset_maps` redirects coordinated operations, for its block.
 _scratch_cache_dir: str | None = None
+
+# The live multi-worker map callables by cache name, for a forked worker to find in the memory it inherited.
+_forkable_map_callables = weakref.WeakValueDictionary()
 
 # The rows TRL's ``pack_dataset`` packs as one unit: its batched map leaves ``batch_size`` at the datasets default.
 _PACK_BATCH_ROWS = inspect.signature(Dataset.map).parameters["batch_size"].default
@@ -137,20 +142,37 @@ def _load_map_callable(payload: bytes, cache_key: str) -> Callable:
     return ForkingPickler.loads(payload)
 
 
+def _inherited_map_callable(cache_key: str) -> Callable:
+    """The bare callable a forked worker inherited from the process that built its :class:`_PickledOnceCallable`."""
+    try:
+        return _forkable_map_callables[cache_key]._fn
+    except KeyError:
+        raise RuntimeError(
+            f"No map callable is registered under {cache_key!r} in this process: it was reduced for a forked pool "
+            f"worker but unpickled in a process that did not fork from its builder. Run the map in a pool of the "
+            f"default multiprocess context."
+        ) from None
+
+
 class _PickledOnceCallable:
-    """A multi-worker map callable that pickles itself once: ``datasets`` pickles the callable into each task serially,
-    about a second each for a captured tokenizer. ``cache_key`` rides along so the fingerprint ``datasets`` takes of
-    the bytes, which hold no helper's source, changes with the cache name."""
+    """A multi-worker map callable that pickles itself at most once: ``datasets`` pickles the callable into each task
+    serially, about a second each for a captured tokenizer. Under the fork start method it is not pickled at all, the
+    workers reading it from the memory they inherit. ``cache_key`` rides along so the fingerprint ``datasets`` takes
+    of the reduction, which holds no helper's source, changes with the cache name."""
 
     def __init__(self, fn: Callable, fn_kwargs: dict | None, cache_key: str):
         self._fn = functools.partial(fn, **fn_kwargs) if fn_kwargs else fn
         self._cache_key = cache_key
         self._payload: bytes | None = None
+        # Registered before the map forks its pool, so every worker inherits the entry.
+        _forkable_map_callables[cache_key] = self
 
     def __call__(self, *args, **kwargs):
         return self._fn(*args, **kwargs)
 
     def __reduce__(self):
+        if multiprocess.get_start_method() == "fork":
+            return _inherited_map_callable, (self._cache_key,)
         if self._payload is None:
             # The pickler the pool's task queue uses, so a worker rebuilds what a per-task pickle would carry.
             self._payload = bytes(ForkingPickler.dumps(self._fn))
