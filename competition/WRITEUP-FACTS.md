@@ -181,10 +181,13 @@ Image probe spend on Modal: $112.11 without the $0.43 image build (facts sheet).
   /tmp/svg/adapters && for s in 34 35 36; do python competition/svg/eval.py --seed $s --out /tmp/svg/eval/base-$s;
   for k in 0 1 2; do python competition/svg/eval.py --model /tmp/svg/adapters/seed$k --seed $s --out
   /tmp/svg/eval/seed$k-$s; done; done` (needs a read token while the repos are private).
-- Train: `python competition/svg/anchors.py --out <anchors dir>`, then `python competition/svg/rounds.py --out <run
-  dir> --seed 0 --train-split train-wide --warmup-steps 2400 --rounds 0 --eval-sets --anchors <anchors dir>/anchors.jsonl`.
+- Train: `hf download tech-cosmos-halo/halo-svg-ministral-3-8b-data anchors/anchors.jsonl --repo-type dataset --revision 82020be8ee35128126fdd898e1ba3643f1e31eb6 --local-dir <data dir>`, then
+  `echo "f19cc44dc2f3301706b6bb5ec2b837be25b27c897de7ee5ecdae7512b9d2cc9e  <data dir>/anchors/anchors.jsonl" | sha256sum -c`, then `python competition/svg/rounds.py --out <run
+  dir> --seed 0 --train-split train-wide --warmup-steps 2400 --rounds 0 --eval-sets --anchors <data dir>/anchors/anchors.jsonl`.
+  The anchors file is shipped, not regenerated: anchors.py made it on an RTX PRO 6000 (byte-equal rebuild there, check 1),
+  and on an H200 it gave a different file, sha dd76f3a9, 4,263 rows (sft s587 Dec 12, halo-gpu /scratch/svg/p48g/anchors-h200-dd76f3a9).
 - Rebuild SVG rows: `python competition/svg/build_dataset.py --publish <empty dir> --out <run dir> --seed 0
-  --train-split train-wide --warmup-steps 2400 --rounds 0 --eval-sets` (anchor rows come from anchors.py only).
+  --train-split train-wide --warmup-steps 2400 --rounds 0 --eval-sets` (anchor rows come only from the pinned anchors.jsonl, which anchors.py generated).
 
 ## Where sources differ or are stale
 

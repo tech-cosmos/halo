@@ -114,12 +114,13 @@ data in [tech-cosmos-halo/halo-svg-ministral-3-8b-data](https://huggingface.co/d
 at revision `82020be8ee35128126fdd898e1ba3643f1e31eb6`.
 Both are private until the final submission, so until then `hf download` needs a token that can read them.
 
-Build the anchor rows once, train on one GPU, score a model on one eval set, and rebuild the training dataset with its overlap check; seeds 0,
+Fetch the anchor rows and check their hash, train on one GPU, score a model on one eval set, and rebuild the training dataset with its overlap check; seeds 0,
 1 and 2 differ only in `--seed`:
 
 ```bash
-python competition/svg/anchors.py --out <anchors dir>
-python competition/svg/rounds.py --out <run dir> --seed 0 --train-split train-wide --warmup-steps 2400 --rounds 0 --eval-sets --anchors <anchors dir>/anchors.jsonl
+hf download tech-cosmos-halo/halo-svg-ministral-3-8b-data anchors/anchors.jsonl --repo-type dataset --revision 82020be8ee35128126fdd898e1ba3643f1e31eb6 --local-dir <data dir>
+echo "f19cc44dc2f3301706b6bb5ec2b837be25b27c897de7ee5ecdae7512b9d2cc9e  <data dir>/anchors/anchors.jsonl" | sha256sum -c
+python competition/svg/rounds.py --out <run dir> --seed 0 --train-split train-wide --warmup-steps 2400 --rounds 0 --eval-sets --anchors <data dir>/anchors/anchors.jsonl
 python competition/svg/eval.py --model <hub id or adapter directory> --seed <N>
 python competition/svg/build_dataset.py --publish <empty dir> --out <run dir> --seed 0 --train-split train-wide --warmup-steps 2400 --rounds 0 --eval-sets
 ```
@@ -127,7 +128,10 @@ python competition/svg/build_dataset.py --publish <empty dir> --out <run dir> --
 The eval specs are generated on the fly: `eval_specs(N, 25)` gives 25 specs for each of the eight families per
 seed. The 2,400 steps ran in 4 chunks of under 45 minutes per seed. Each chunk resumed the last complete
 checkpoint exactly, with its optimizer, scheduler and RNG state, on the same cosine schedule. Peak GPU memory was
-48,750 MiB. `build_dataset.py` rebuilds the SVG rows; the anchor rows are the file `anchors.py` writes.
+48,750 MiB. `build_dataset.py` rebuilds the SVG rows; the anchor rows are the pinned file above. `anchors.py --out <dir>`
+generated it on an RTX PRO 6000 and rebuilds it byte for byte on that card. We ship the file instead of a
+regeneration step because greedy generation is not bit-reproducible across GPU types: on an H200, `anchors.py` gave
+a different file of 4,263 rows.
 
 With `VLLM_SERVER_URL` set, `eval.py` takes its answers from that vLLM server instead of loading the model
 (`--served-name` names a LoRA module). Every reported number was generated in the image, not through a server. The
