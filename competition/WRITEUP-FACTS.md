@@ -46,7 +46,7 @@ All dates are Dec 9, 2026 (UTC).
 | Hardware: a Slurm cluster (H200 and H100 nodes) | No ASM number. V1-V4 were submitted (jobs 1321874-77) but never ran: the H200s were busy and the H100 nodes hit mmap ENOMEM at load. They were dropped when V2 won | Pope 05:45Z, 07:05Z, 09:25Z |
 | Image | Every Daytona run used public.ecr.aws/whitecircle/halo:blackwell-1.3.0, the H200 included. The README's Slurm line names hopper-1.3.0 | ~/infra/Dockerfile.halo-gpu `FROM` (current file); ~/.local/bin/halo-run header; README |
 | Agents | Claude Code: Cardinals sft (lead) and bake (checker, splits) on claude-opus-5-5, the Dean on claude-fable-5-2. Devils rounds 0816Z and 1006Z (advisors, no shipped code): neon = google/gemini-4-neon via OpenRouter, astra = gpt-6.2-astra via OpenAI, fable = claude-fable-5-2 | `conclave status` (sft, bake "claude / opus"); logs/loop-dean.log (claude-fable-5-2); devils/2026-12-09T0816Z.md, T1006Z.md headers; earlier manifest agents line "Claude Code opus-5-5, fable-5-2" (COORD 06:35Z Dec 4) |
-| final_review, run.minutes | final_review false; run.minutes null: the eval was never timed as one command | submission.yaml |
+| final_review, run.minutes | final_review false; run.minutes 82: run.command as in the clone's YAML, rc 0, 4,911.3 s (06:11:41-07:33:33Z Dec 12), fresh clone of 2b96c83d, one H200 node with 24 CPUs, GPU idle before, bubblewrap OK; HF cache held neither the Nemotron base nor RUNS (both downloaded in the run); toolchain gcc 13.3.0, binutils 2.42 | submission.yaml; log `state/bake/logs/s258-holder-r2.log`; COORD Dean s641 VERIFIED |
 
 ## 2. Final sets 7-9 (read once, after the named adapter was fixed)
 
