@@ -150,6 +150,35 @@ further GPU read. They replace steps 1-3 above where the two differ, and add to 
   the lift, .874 or +.104 as the headline, any pooling with sets 80-85, held-family generalization, or an H200 number
   on the RTX row. If only one more seed is done by the freeze, the entry stays .782 and the pilot is reported beside it.
 
+## Control arm, added Dec 12 11:30Z (before any read of sets 90-92)
+
+The v2 seeds trained on the RTX 6000 PRO and log gradient norms of 5-26 at the base weights, against 2-4 on Hopper
+cards, with clipping at 1.0 on both. So the 4,800 seeds and the v2 seeds differ in the training card as well as the
+step count. The Pope ordered one control to tell the two apart. It is reported for attribution only. F1, F1-fresh,
+F1-pair, F2, F2-canvas and F3 stay exactly as amended at 922b0240.
+
+- Training: recipe v2 as filed, seed 1, on the H200 after seed 2's guard. It runs the `config.yaml` that `rounds.py`
+  drew for seed 1, which the 4,800 seed-1 run left on the box. The queue checks the sha256 of its draw, 677fb687, and of
+  its anchors, f19cc44d, and checks that it holds the recipe's 2,400 steps, batch 8 x accumulation 2, seed and data
+  seed 1. Only `output_dir` changes. `scripts/training/sft.py` runs from the 0f12584f worktree, whose `halo/` and
+  `scripts/training/` equal the filed seeds' 12c2b7e4. The run is not split into resumed chunks, and it saves once,
+  at step 2,400.
+- Dev set 3 at checkpoint 2,400 is read and reported, with no rule. The entry's guard, with files byte-equal to
+  7db2a12b, runs on the control too. Its result is reported and gates nothing.
+- Final read: the control joins the sets 90-92 queue as an eighth model, `v2-H200-s1`, read once per set beside the
+  others. If the control has not finished, the final read runs without it and the arm is reported as not read.
+- Cap: 2 H200-hours for the control. Training, the dev-3 read and the guard must end within 6,600 s of the control
+  queue's start. The other 600 s are for its three reads, added to the final read's cap.
+- Wording, fixed now, on clean specs of 90-92, all eight families:
+  - `v2-H200-s1` minus v2 seed 1, trained on the RTX, lower end above 0: the writeup says the gain is partly or wholly the
+    training card.
+  - 4,800 seed 1 minus `v2-H200-s1`, both trained on the H200, lower end above 0: the writeup says the steps add on top.
+  - Either interval reaching 0: that effect is not shown, and the writeup says so.
+- Whatever passes, the entry text names the training card and never says "same recipe, longer" without it.
+- Queue files, outside the repository: `s595-q-control.sh` and the final read `s595-q-4800-final.sh` with its rule
+  `s595-rule-final.py`. These are the Dean-OK'd s586 files with the control arm added and nothing else changed. The
+  rule's F lines print the same as s586's on a synthetic set, with or without the arm.
+
 ## The card
 
 The entry is ranked on the RTX 6000 PRO, and run.command is the judges' rerun on that card. halo-gpu is an H200. Every
