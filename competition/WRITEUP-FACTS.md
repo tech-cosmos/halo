@@ -14,8 +14,8 @@ side, every check the kit runs; a ratio "outside noise" is the kit's own judgmen
 | Data | the kit's UltraChat rows (`HuggingFaceH4/ultrachat_200k`, `train_sft`) |
 | Base | `85b2d5569cf63d621ebe72243f0675e353854675` (whitecircle/halo competition) |
 | Measured head | `51d94d6bb33107c90492ec447d29b05b81c188e4`, tree `ec70b7f564e5f54a3bd9453c722630134ad43e38` |
-| Branch | `alt/opt-gemma-steptime` = base + 13 step-time commits; this file sits on top and changes no code |
-| Diff vs base | 26 files, +952/-74. No file of the tokenization entry (E1: `halo/data/**` and its tests) |
+| Branch | `alt/opt-gemma-combined` f27f36d4 = the step-time branch (base + 13 step-time commits) merged with work's data-preparation changes; the competition files sit on top and change no code |
+| Diff vs base | Outside `competition/`: 35 files, +1270/-124. Step time: 26 files, +952/-74. Data preparation: 9 files, +318/-50, the opt-mistral entry's code byte for byte; the two sets share no file |
 | Hardware | Filed result: Modal 2x NVIDIA B200 (183 GB), image `halo:blackwell-1.3.0` (user decision, Pope 17:50Z Dec 9). Second-hardware result, not filed: 2x NVIDIA H200 NVL (139.8 GiB each), JARVIS Slurm job 1321848, image `halo:hopper-1.3.0` under Apptainer. Other Hopper numbers: HF Jobs 2x H200 |
 
 ## What changed and why it is faster
@@ -154,6 +154,39 @@ wall 4,166 s. Block printed, 7/7 checks on every repeat. Dean s387 reran `compar
 Gain 1.0915 (+9.15%), geometric mean over the 5 points both sides fit, all 5 outside noise. Peak memory equal within
 0.1 GiB. Step-1 gradient norm equal to the base's at 2k and 4k; at 1k inside the base's own range.
 
+## Second phase: data preparation
+
+The three text-bake changes of the opt-mistral entry (branch `work`), the same code byte for byte: 9 files under
+`halo/data/`, `tests/cpu/data/` and `agent-docs/data/`, +318/-50 over the step-time branch. Merged with no code
+conflict. What they do and the data-side disclosures: the opt-mistral entry's SUBMISSION.md and `notes`.
+
+| Row | Base | Head | Unit | Gain | Checks on every repeat |
+|---|---|---|---|---|---|
+| `gemma4-26b-a4b-data-processing-cpu16` | 2,797.0 | 5,177.1 | rows/s | 1.8509 | inputs, batch_digests, cold_launches, whole_launch |
+| `gemma4-26b-a4b-tokenization-cpu16` | 3,028,452.8 | 5,733,356.0 | text-tokens/s | 1.8932 | inputs, batch_digests, cold_launches, whole_launch |
+
+- Judged by `compare.py run <row> --base 85b2d556 --repeats 3` at f27f36d4, 3 interleaved repeats a side,
+  one discarded warm-up launch a side; `modified` false, kit not modified.
+  Hardware: CPU only: 16 map workers pinned to CPUs 0-15 of a 24-CPU H200 sandbox; the row uses no GPU.
+  Result files: `competition/results/<row>/result.json`, the files Dean s648 checked and printed the report blocks from.
+- The opt-mistral entry's `notes` list both rows from its own runs on the 16 CPUs of an RTX PRO 6000 node, a
+  different host, so the absolute rates differ.
+- No step-time path touched (Dean s646, s648): the data files act while the dataset is prepared, before step 1; the
+  sft-ep2 row times optimizer steps after it and its `batch_digests` check confirms the batches. The B200 result above
+  was not re-measured on f27f36d4.
+- Tests at f27f36d4: ruff clean; CPU tests 946 passed, 24 skipped; GPU `test_rotate_half_rotary` 16/16,
+  `test_sdpa_flex_sliding` 25/25, `test_adamw_bf16` 14/14 (Dean s648 rerun with the checkout on PYTHONPATH, and HF
+  Jobs h200 6b1d176d).
+- The organizers weight each phase's gain by its share of baseline runtime (admin, Discord, Dec 11); we report both
+  phases and do not combine them.
+
+Reproduce (CPU only, no GPU):
+
+```bash
+python scripts/benchmarks/reference/compare.py run gemma4-26b-a4b-data-processing-cpu16 --base 85b2d5569cf63d621ebe72243f0675e353854675 --repeats 3
+python scripts/benchmarks/reference/compare.py report <root>/results/gemma4-26b-a4b-data-processing-cpu16
+```
+
 ## Disclosures
 
 - Item 5 is not bit-identical in the backward. Its forward is SDPA's own kernel; gradients are closer to fp64 than
@@ -204,6 +237,7 @@ On Modal 2x B200: `competition/steptime-fullrow/modal_fullrow.py` and its RUNBOO
 
 1. What it is: six changes to Halo's SFT step on Gemma 4 26B-A4B with EP2
 2. Result: the kit's result block from the 2x B200 full-row run (section "Filed result"); the 2x H200 NVL run as a second-hardware result
+   and the data-preparation row as the second phase (section "Second phase")
 3. The changes, one paragraph each (the table above)
 4. Bit-identity: five identical, item 5's gradients
 5. Where it applies: GPU generation, model family, parallelism mode (items 1 and 3 for other EP rows)
