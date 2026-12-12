@@ -248,7 +248,7 @@ three 4,800 adapters and the base there with run.command. An H200 number is neve
   82020be8 (`anchors/anchors.jsonl`, sha256 checked). The queue restarts from seed 1's training with this file, gated
   on its sha256; nothing else changes. Guard `4800-s0` stands and is not rerun. The 8 h training clock counts the 880 s
   the failed regeneration took and not the idle time after it.
-- Dec 12 11:40Z, the grad-norm gap (Pope 10:53Z): the 4,800 runs train with the YAML and `halo/` of
+- Dec 12 11:27Z, the grad-norm gap (Pope 10:53Z): the 4,800 runs train with the YAML and `halo/` of
   v2. They differ in `max_steps` (4,800 against 2,400: a cosine twice as long), saves every 600 steps
   with optimizer state against every 100 without, and v2's three resumes. None reaches steps 1-2: at
   lr 0 both see the untouched base weights and the same rows. Seed 0: loss .3676 vs .3672, grad norm 11.0 vs 2.2.
