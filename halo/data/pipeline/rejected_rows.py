@@ -3,6 +3,9 @@
 import logging
 from typing import Any
 
+import numpy as np
+import pyarrow as pa
+import pyarrow.compute as pc
 from datasets import Dataset, DatasetDict
 
 from halo.runtime.ranks import is_local_main_process
@@ -61,6 +64,31 @@ def is_valid_example(row: dict[str, Any], filter_field: str = "input_ids") -> bo
         return False
     mask = row.get("attention_mask")
     return mask is None or any(mask)
+
+
+def _integer_list_column(rows: pa.Table, name: str) -> pa.Array:
+    column = rows.column(name).combine_chunks()
+    kind = column.type
+    if not (pa.types.is_list(kind) or pa.types.is_large_list(kind)) or not pa.types.is_integer(kind.value_type):
+        raise TypeError(
+            f"Column {name!r} is {kind}, not a list of integer ids: filter it row by row with is_valid_example."
+        )
+    return column
+
+
+def valid_token_rows(rows: pa.Table, filter_field: str = "input_ids") -> np.ndarray:
+    """:func:`is_valid_example` over an Arrow batch of token rows, as a boolean mask, without reading a row into Python:
+    a non-null, non-empty ``filter_field`` and an ``attention_mask``, where present and not null, with a nonzero
+    value. A column that is not a list of integers raises."""
+    ids = _integer_list_column(rows, filter_field)
+    keep = pc.fill_null(pc.greater(pc.list_value_length(ids), 0), False).to_numpy(zero_copy_only=False, writable=True)
+    if "attention_mask" in rows.column_names:
+        mask = _integer_list_column(rows, "attention_mask")
+        nonzero = pc.fill_null(pc.not_equal(pc.list_flatten(mask), 0), False)
+        any_set = mask.is_null().to_numpy(zero_copy_only=False, writable=True)
+        any_set[pc.filter(pc.list_parent_indices(mask), nonzero).to_numpy()] = True
+        keep &= any_set
+    return keep
 
 
 def dataset_total_size(dataset: Dataset | DatasetDict) -> int:
