@@ -34,6 +34,7 @@ from halo.callbacks.gradient_checkpointing_plan import (
     step_memory_across_ranks,
 )
 from halo.checkpoint.format import RUN_PLAN_FILE
+from halo.configs.sft import SFTScriptArguments
 from halo.distributed.parallelism_config import ParallelismConfig
 from halo.entrypoints import script as script_entry
 from halo.entrypoints.script import ScriptContext, configure_balancing_and_build_callbacks
@@ -54,7 +55,9 @@ from halo.models.gradient_checkpointing_plan import (
     refusal_reasons,
     reject_unplannable_run,
     resolve_policy,
+    resolve_retained_layers,
 )
+from halo.models.introspection.loops import layer_passes
 from halo.models.moe.router_aux_gradient import install_router_aux_gradient
 from tests.common.gloo import run_gloo_ranks
 from tests.common.repo import load_script_module
@@ -850,6 +853,161 @@ def test_the_builder_needs_a_gpu(tmp_path):
         )
 
 
+def test_loop_policy_charges_all_passes_of_each_retained_layer():
+    passes = (1, 3, 3, 1)
+    costs = [10, 24, 33, 12]
+    assert resolve_retained_layers(100, costs, passes, 134) == ([0, 1], 134)
+    assert resolve_retained_layers(100, costs, passes, 123) == ([0, 3], 122)
+    assert resolve_retained_layers(100, costs, passes, 109) == ([], 100)
+    # Saving the cheap single call first would leave too little for the three-pass layer.
+    assert resolve_retained_layers(100, [1, 6], (1, 3), 106) == ([1], 106)
+
+
+@pytest.fixture
+def loop_probe(tmp_path):
+    model = tiny_family_model(TINY_MOE_FAMILIES["inkling2_loop_text"]).train()
+    model.enable_input_require_grads()
+    enable_scoped_gradient_checkpointing(model, gradient_checkpointing_kwargs={"use_reentrant": True})
+    passes = layer_passes(model.config)
+    context = dataclasses.replace(_CLEAN, looped_layers=True, num_layers=len(passes), passes=passes)
+    args = SimpleNamespace(
+        output_dir=str(tmp_path), per_device_train_batch_size=1, max_length=8, gradient_accumulation_steps=1
+    )
+    readings = iter([90, *([95, 96] * sum(passes))] * 8)
+    reader = MemoryReader(readings.__next__, lambda: 100, lambda: 100, mock.Mock(), lambda: 0)
+    callback = GradientCheckpointingPlanCallback(context, total_device_bytes=127, reader=reader)
+    callback.on_step_begin(args, _State(0), None, model=model)
+    callback.on_step_end(args, _State(1), None, model=model)
+    return model, callback, args
+
+
+def test_loop_plan_rejects_a_step_without_recomputation(loop_probe):
+    model, callback, args = loop_probe
+    layers = plan_layers(model)
+    funcs = [layer._gradient_checkpointing_func for layer in layers]
+    callback.on_step_begin(args, _State(1), None, model=model)
+    with pytest.raises(RuntimeError, match="no checkpointed layer recomputed"):
+        callback.on_step_end(args, _State(2), None, model=model)
+    assert funcs == [layer._gradient_checkpointing_func for layer in layers]
+
+
+@pytest.mark.parametrize("accumulation", [1, 2])
+def test_loop_plan_stops_probing_short_or_incomplete_steps(loop_probe, accumulation, caplog):
+    model, callback, args = loop_probe
+    args.gradient_accumulation_steps = accumulation
+    # A single short microbatch projects to 130 bytes against 107, or leaves accumulation incomplete.
+    ids = torch.arange(3, 7).unsqueeze(0)
+    for step in range(2, 11):
+        callback.on_step_begin(args, _State(step - 1), None, model=model)
+        model(input_ids=ids, labels=ids, use_cache=False).loss.backward()
+        model.zero_grad(set_to_none=True)
+        callback.on_step_end(args, _State(step), None, model=model)
+    assert callback.reader.reset_peak.call_count == 8
+    assert "Keeping full checkpointing after 8 attempts" in caplog.text
+    assert all(layer.gradient_checkpointing for layer in plan_layers(model))
+    assert callback.plan is None
+
+
+@pytest.mark.parametrize(
+    ("widths", "packed", "fraction", "saved"),
+    [((8,), False, 0.4, 0), ((8,), False, 0.5, 7), ((7,), False, 0.5, 1), ((7, 8), True, 0.5, 1)],
+)
+def test_loop_plan_prices_max_length_and_preserves_gradients_and_floor(tmp_path, widths, packed, fraction, saved):
+    torch.manual_seed(1)
+    model = tiny_family_model(TINY_MOE_FAMILIES["inkling2_loop_text"]).train()
+    for name, parameter in model.named_parameters():
+        parameter.requires_grad_("self_attn.q_proj.linear" in name)
+    model.enable_input_require_grads()
+    enable_scoped_gradient_checkpointing(model, gradient_checkpointing_kwargs={"use_reentrant": True})
+    layers = plan_layers(model)
+    funcs = [layer._gradient_checkpointing_func for layer in layers]
+    config = SFTConfig(
+        output_dir=str(tmp_path),
+        bf16=False,
+        use_cpu=True,
+        gradient_checkpointing=True,
+        gradient_checkpointing_kwargs={"use_reentrant": True},
+        per_device_train_batch_size=2 if packed else 1,
+        max_length=4 if packed else 8,
+        gradient_accumulation_steps=len(widths),
+    )
+    config.use_cpu = False
+    build = functools.partial(
+        build_gradient_checkpointing_plan_callback,
+        config,
+        model,
+        ParallelismConfig(),
+        _PlainTrainer,
+        packed_rows=packed,
+        multimodal_rows=False,
+        loop_only=True,
+    )
+    with (
+        mock.patch.object(torch.cuda, "is_available", return_value=True),
+        mock.patch.object(torch.cuda, "current_device", return_value=0),
+        mock.patch.object(torch.cuda, "get_device_properties", return_value=SimpleNamespace(total_memory=254)),
+        mock.patch.object(torch.cuda, "get_per_process_memory_fraction", return_value=fraction),
+        mock.patch.object(plan_callback, "detect_gpu_model", return_value="test"),
+    ):
+        assert build(multimodal_rows=True) is None
+        with mock.patch.dict(config.gradient_checkpointing_kwargs, every_n_layers=2):
+            assert build() is None
+        callback = build()
+    assert callback.total_device_bytes == int(254 * fraction)
+    passes = layer_passes(model.config)
+    assert callback.context.passes == passes and 1 in passes and max(passes) > 1
+    # 90 persistent bytes, 10 transient and one byte per replay. A packed pair flattens to [1, <=8].
+    readings = iter([90, *([95, 96] * sum(passes) * len(widths))] * 2)
+    callback.reader = MemoryReader(readings.__next__, lambda: 100, lambda: 100, lambda: None, lambda: 0)
+
+    def step(lengths):
+        model.zero_grad(set_to_none=True)
+        for length in lengths:
+            ids = torch.arange(3, 3 + length).unsqueeze(0)
+            loss = model(input_ids=ids, labels=ids, use_cache=False).loss
+            loss.backward()
+        return loss.detach(), [p.grad.clone() for p in model.parameters() if p.requires_grad]
+
+    state = _State(1)
+    callback.on_step_begin(config, state, None, model=model)
+    loss, grads = step([8])
+    callback.on_step_end(config, state, None, model=model)
+    state.global_step += 1
+    if min(widths) < 8:
+        callback.on_step_begin(config, state, None, model=model)
+        step([4] * len(widths))
+        callback.on_step_end(config, state, None, model=model)
+        assert callback.plan is None and funcs == [layer._gradient_checkpointing_func for layer in layers]
+        state.global_step += 1
+    callback.on_step_begin(config, state, None, model=model)
+    step(widths)
+    callback.on_step_end(config, state, None, model=model)
+    assert all(layer.gradient_checkpointing for layer in layers)
+    # At width 7 the projected peak is 90 + ceil(10 * 64/49) = 104 of 107 bytes.
+    # One single-pass layer costs 2, a three-pass layer costs 4. At width 8 seven calls fit.
+    retained = callback.plan.retained_layers
+    assert sum(passes[i] for i in retained) == saved
+    assert len(grads) == len(layers) and any(g.count_nonzero() for g in grads)
+    calls = []
+    handles = [
+        layer.self_attn.register_forward_pre_hook(lambda module, args, i=i: calls.append(i))
+        for i, layer in enumerate(layers)
+    ]
+    new_loss, new_grads = step([8])
+    for handle in handles:
+        handle.remove()
+    for i, count in enumerate(passes):
+        assert calls.count(i) == count * (1 if i in retained else 2)
+    assert new_loss.item() == loss.item()
+    torch.testing.assert_close(new_grads, grads, rtol=0, atol=0)
+    fingerprint = callback.plan.fingerprint
+    assert restore_recompute_floor(str(tmp_path), fingerprint, len(layers)) == 1
+    assert restore_recompute_floor(str(tmp_path), {**fingerprint, "layer_passes": []}, len(layers)) == 0
+    callback.on_train_end(config, state, None)
+    assert restore_recompute_floor(str(tmp_path), fingerprint, len(layers)) == 0
+    assert funcs == [layer._gradient_checkpointing_func for layer in layers]
+
+
 def test_the_script_hands_the_plan_the_rows_its_caller_names():
     context = ScriptContext(
         parallelism_config=ParallelismConfig(),
@@ -867,13 +1025,16 @@ def test_the_script_hands_the_plan_the_rows_its_caller_names():
         assert configure_balancing_and_build_callbacks(
             args, "config", "model", context, packed_rows=True, multimodal_rows=True
         ) == ["plan"]
-        assert build.call_args.kwargs == {"packed_rows": True, "multimodal_rows": True}
+        assert build.call_args.kwargs == {"packed_rows": True, "multimodal_rows": True, "loop_only": False}
         # A script that names no rows (every trainer but SFT) hands the plan unpacked text rows, which it refuses.
         configure_balancing_and_build_callbacks(args, "config", "model", context)
-        assert build.call_args.kwargs == {"packed_rows": False, "multimodal_rows": False}
+        assert build.call_args.kwargs == {"packed_rows": False, "multimodal_rows": False, "loop_only": False}
         args.gradient_checkpointing_plan = "off"
         assert configure_balancing_and_build_callbacks(args, "config", "model", context) == []
         assert build.call_count == 2
+        build.return_value = None
+        assert configure_balancing_and_build_callbacks(SFTScriptArguments(), "config", "model", context) == []
+        assert build.call_args.kwargs["loop_only"]
 
 
 class _Stop(Exception):

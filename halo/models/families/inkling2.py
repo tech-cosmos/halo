@@ -13,9 +13,11 @@ import torch.nn.functional as F
 import transformers.models.inkling2.modeling_inkling2 as inkling2_modeling
 import transformers.models.inkling2_loop.modeling_inkling2_loop as inkling2_loop_modeling
 
+from halo.kernels.message_gate import MessageGateMix, supports_message_gate_layout, warm_message_gate
 from halo.models.attention.inkling2_relative_flex import INKLING2_RELATIVE_FLEX
 from halo.models.gradient_checkpointing import patch_layer_forward
 from halo.models.introspection.param_roles import FP32_INTERLAYER_RESIDUAL_ATTR
+from halo.models.kernel_warmups import register_kernel_warmup
 from halo.models.segment_markers import positions_restart
 from halo.models.upstream.upstream_guard import takes_legacy_cache_names, verify_upstream_parameters
 
@@ -59,11 +61,21 @@ def _block_attention_residual_forward(self, block_states, partial_block_states):
     return (weights.transpose(-1, -2) @ stacked_states).unbind(-2)
 
 
-def _gate_projection(linear: nn.Module, inputs: torch.Tensor) -> torch.Tensor:
-    """``linear`` through its own call, which FSDP2's unshard hooks and a PEFT adapter wrap, on input at its weight's
-    dtype: fp32 where the run keeps the pin (fp32 masters), the run dtype where it casts it, which upstream's fp32
-    input would not meet."""
-    return linear(inputs.to(linear.weight.dtype)).float()
+def _warm_message_gates(model: nn.Module) -> None:
+    if not torch.cuda.is_available():
+        return
+    warmed = set()
+    for gate in model.modules():
+        if not isinstance(gate, inkling2_loop_modeling.Inkling2LoopMessageGate):
+            continue
+        weight = gate.forget_gate_proj.weight
+        # Some trainers place the model on the local GPU after finalization.
+        device = weight.device if weight.is_cuda else torch.device("cuda", torch.cuda.current_device())
+        width = gate.forget_gate_proj.out_features
+        if (device, width) not in warmed:
+            warm_message_gate(width, device)
+            warmed.add((device, width))
+        gate.message_mix_layout = (device, width)
 
 
 def _message_gate_forward(self, hidden_states: torch.Tensor, message: torch.Tensor) -> torch.Tensor:
@@ -72,9 +84,14 @@ def _message_gate_forward(self, hidden_states: torch.Tensor, message: torch.Tens
     hidden_states, message = hidden_states.float(), message.float()
     gate_hidden_states = torch.cat([self.norm(hidden_states), self.norm(message)], dim=-1)
     gate_hidden_states = self.down_proj(gate_hidden_states.to(self.down_proj.weight.dtype)).float()
-    forget_gate = torch.tanh(_gate_projection(self.forget_gate_proj, gate_hidden_states))
-    message_gate = torch.tanh(_gate_projection(self.message_gate_proj, gate_hidden_states))
-    return (1 - forget_gate) * hidden_states + message_gate * message
+    # Keep the module calls for FSDP hooks and PEFT adapters.
+    forget = self.forget_gate_proj(gate_hidden_states.to(self.forget_gate_proj.weight.dtype))
+    gain = self.message_gate_proj(gate_hidden_states.to(self.message_gate_proj.weight.dtype))
+    layout = (hidden_states.device, hidden_states.shape[-1])
+    warmed = getattr(self, "message_mix_layout", None) == layout
+    if warmed and supports_message_gate_layout(hidden_states, message, forget, gain):
+        return MessageGateMix.apply(hidden_states, message, forget, gain)
+    return (1 - forget.float().tanh()) * hidden_states + gain.float().tanh() * message
 
 
 def _message_attention_residual_forward(self, block_states, partial_block_states, loop_layer_idx):
@@ -327,6 +344,7 @@ def _patch_module(modeling, prefix: str, decoder_layers: tuple[str, ...]) -> Non
 
 def apply_inkling2_patches() -> None:
     """Inkling 2's and Inkling-2-Mini's modules, each patched once."""
+    register_kernel_warmup(_warm_message_gates)
     _patch_module(inkling2_modeling, "Inkling2", ("SlidingDecoderLayer", "FullDecoderLayer"))
     message_residual = inkling2_loop_modeling.Inkling2LoopMessageAttentionResidual
     message_gate = inkling2_loop_modeling.Inkling2LoopMessageGate
