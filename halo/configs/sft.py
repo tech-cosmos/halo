@@ -330,8 +330,9 @@ class SFTScriptArguments(
     gradient_checkpointing_plan: Literal["off", "auto", "loop"] = field(
         default="loop",
         metadata={
-            "help": "loop: on one GPU, measure a fully checkpointed step of a looped text decoder and keep "
-            "layer activations that fit across all passes. Otherwise leave checkpointing unchanged. "
+            "help": "loop (SFT default): on one GPU, measure a full-size checkpointed step of a looped text "
+            "decoder and keep layer activations that fit across all passes. This can change gradients and later "
+            "losses through rounding. MTP head_only sets loop to off. Other ineligible runs keep their policy. "
             "auto: plan a layer interval for packed, non-looped text. off: keep the configured policy."
         },
     )

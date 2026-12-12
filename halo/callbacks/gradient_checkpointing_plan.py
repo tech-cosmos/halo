@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import functools
 import json
-import logging
 import os
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
@@ -19,6 +18,7 @@ from halo.checkpoint.atomic import staged_file
 from halo.checkpoint.format import RUN_PLAN_FILE
 from halo.distributed.parallelism_config import ParallelismConfig
 from halo.hardware import detect_gpu_model
+from halo.log import info_logger
 from halo.models.gradient_checkpointing import in_backward_pass
 from halo.models.gradient_checkpointing_plan import (
     PLAN_OFF_REMEDY,
@@ -49,7 +49,7 @@ from halo.runtime.consensus import (
 from halo.runtime.filesystem import is_fs_save_rank
 from halo.runtime.ranks import get_global_world_size, is_global_main_process
 
-logger = logging.getLogger(__name__)
+logger = info_logger(__name__)
 
 # The process step measured: the first allocates optimizer moments lazily and runs every JIT warm-up, so the second is
 # the first at the steady-state footprint (a resume counts from its own start).
@@ -336,7 +336,7 @@ class GradientCheckpointingPlanCallback(TrainerCallback):
         reading = probe.close()
         passes = self.context.passes
         if passes and not probe.has_full_passes(passes):
-            logger.info("Checkpointing plan kept every layer. The probe missed a full-size forward or replay.")
+            logger.info("Checkpointing plan retained layers []. The probe missed a full-size forward or replay.")
             return
         # Joined before the reduce: a rank raising alone would strand its peers in it.
         reject_across_ranks(
@@ -356,7 +356,7 @@ class GradientCheckpointingPlanCallback(TrainerCallback):
         agree_plan(self.plan)
         apply_checkpointing_policy(model, every_n, retained_layers=retained)
         save_gradient_checkpointing_plan(args.output_dir, self.plan)
-        if is_global_main_process():
+        if passes or is_global_main_process():
             gib = 2**30
             floor = ""
             if self.floor_index:
@@ -386,8 +386,13 @@ def build_gradient_checkpointing_plan_callback(
     multimodal_rows: bool,
     loop_only: bool = False,
 ) -> GradientCheckpointingPlanCallback | None:
-    """COLLECTIVE: the callback, floored by the record in ``output_dir`` and budgeted on the world's smallest device.
-    Raises ``ValueError`` with every reason the run cannot take a plan, and on every rank when fingerprints differ."""
+    """COLLECTIVE: build a plan or refuse an unsupported interval policy. Ineligible loop runs keep their policy.
+
+    One GPU keeps per-layer readings local without changing collective scheduling.
+    One microbatch makes the probe count one forward's passes and observe their simultaneous footprint.
+    Reentrant checkpoints replay the whole layer with the training graph enabled.
+    Flat padded SFT without rounding bounds the observed shape by batch size and max_length.
+    """
     if loop_only and (
         parallelism_config.world_size != 1
         or not is_looped(model.config)

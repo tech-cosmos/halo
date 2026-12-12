@@ -863,8 +863,8 @@ def test_loop_policy_charges_all_passes_of_each_retained_layer():
     assert resolve_retained_layers(100, [1, 6], (1, 3), 106) == ([1], 106)
 
 
-@pytest.mark.parametrize("length", [7, 8])
-def test_loop_plan_needs_full_passes_and_preserves_gradients_and_restart_floor(tmp_path, length):
+@pytest.mark.parametrize(("length", "fraction"), [(7, 0.5), (8, 0.4), (8, 0.5)])
+def test_loop_plan_needs_full_passes_and_preserves_gradients_and_restart_floor(tmp_path, length, fraction):
     torch.manual_seed(1)
     model = tiny_family_model(TINY_MOE_FAMILIES["inkling2_loop_text"]).train()
     for name, parameter in model.named_parameters():
@@ -897,7 +897,7 @@ def test_loop_plan_needs_full_passes_and_preserves_gradients_and_restart_floor(t
         mock.patch.object(torch.cuda, "is_available", return_value=True),
         mock.patch.object(torch.cuda, "current_device", return_value=0),
         mock.patch.object(torch.cuda, "get_device_properties", return_value=SimpleNamespace(total_memory=254)),
-        mock.patch.object(torch.cuda, "get_per_process_memory_fraction", return_value=0.5),
+        mock.patch.object(torch.cuda, "get_per_process_memory_fraction", return_value=fraction),
         mock.patch.object(plan_callback, "detect_gpu_model", return_value="test"),
     ):
         assert build(packed_rows=True) is None
@@ -905,7 +905,7 @@ def test_loop_plan_needs_full_passes_and_preserves_gradients_and_restart_floor(t
         with mock.patch.dict(config.gradient_checkpointing_kwargs, every_n_layers=2):
             assert build() is None
         callback = build()
-    assert callback.total_device_bytes == 127
+    assert callback.total_device_bytes == int(254 * fraction)
     passes = layer_passes(model.config)
     assert callback.context.passes == passes and 1 in passes and max(passes) > 1
     callback.reader = MemoryReader(iter(range(1000)).__next__, lambda: 100, lambda: 100, lambda: None, lambda: 0)
@@ -925,6 +925,9 @@ def test_loop_plan_needs_full_passes_and_preserves_gradients_and_restart_floor(t
     assert funcs == [layer._gradient_checkpointing_func for layer in layers]
     if length < config.max_length:
         assert callback.plan is None and all(layer.gradient_checkpointing for layer in layers)
+        return
+    if fraction == 0.4:
+        assert callback.plan.retained_layers == [] and all(layer.gradient_checkpointing for layer in layers)
         return
     # 107 bytes of budget, 100 at full checkpointing and a byte per call. Seven calls fit.
     retained = [i for i, layer in enumerate(layers) if not layer.gradient_checkpointing]

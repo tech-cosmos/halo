@@ -125,7 +125,7 @@ The contract is checked on the enabled tree, not the class declaration: a rename
 
 ### GradientCheckpointingPlanCallback
 
-`gradient_checkpointing_plan: loop` applies to single-GPU text SFT with reentrant checkpointing, one microbatch per step and ordinary padded rows without rounding. It leaves other runs and explicit checkpoint intervals alone. Step 2 must reach the configured batch size and maximum length at every layer, with every expected call and replay present.
+`gradient_checkpointing_plan: loop` applies to single-GPU text SFT with reentrant checkpointing, one microbatch per step and ordinary padded rows without rounding. It leaves other runs and explicit checkpoint intervals alone. Step 2 must reach the configured batch size and maximum length at every layer, with every expected call and replay present. If the longest row in a padded batch falls short, the plan logs an empty list and keeps full checkpointing. Only SFT supplies the bounded text batches this policy needs.
 
 Each layer has one checkpointing flag. The plan sums the retained allocations of all its replays. It skips the most calls whose combined allocation plus the fully checkpointed peak fits the budget, including any tighter process memory limit. For the same number of calls, it picks the layers that need less memory. A residual may keep the checkpoint input alive, so the prediction credits no freed inputs. Removing a checkpoint boundary after the loop can change the addition order of gradients through shared residuals. Use `off` to keep the original boundaries. The record includes the pass counts and the indices of the layers that keep activations. An interrupted loop plan forces full checkpointing on relaunch.
 
