@@ -89,7 +89,11 @@ def _message_gate_forward(self, hidden_states: torch.Tensor, message: torch.Tens
     gain = self.message_gate_proj(gate_hidden_states.to(self.message_gate_proj.weight.dtype))
     layout = (hidden_states.device, hidden_states.shape[-1])
     warmed = getattr(self, "message_mix_layout", None) == layout
-    if warmed and supports_message_gate_layout(hidden_states, message, forget, gain):
+    if (
+        warmed
+        and not torch.compiler.is_compiling()
+        and supports_message_gate_layout(hidden_states, message, forget, gain)
+    ):
         return MessageGateMix.apply(hidden_states, message, forget, gain)
     return (1 - forget.float().tanh()) * hidden_states + gain.float().tanh() * message
 

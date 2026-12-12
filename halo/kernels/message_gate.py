@@ -75,14 +75,22 @@ class MessageGateMix(torch.autograd.Function):
         ctx.grid = (x.numel() // width, triton.cdiv(width, _TILE))
         ctx.save_for_backward(x, m, f, g)
         layout = (width, m.stride(-2), _TILE)
-        _mix[ctx.grid](x, m, f, g, y, None, None, None, None, None, *layout, enable_fp_fusion=False)
+        with torch.cuda.device(x.device):
+            _mix[ctx.grid](x, m, f, g, y, None, None, None, None, None, *layout, enable_fp_fusion=False)
         return y
 
     @staticmethod
     def backward(ctx, dy):
         x, m, f, g = ctx.saved_tensors
         # Saved-tensor hooks can restore a strided message as a contiguous tensor or repack any input.
-        if torch.is_grad_enabled() or not supports_message_gate_layout(x, m, f, g):
+        if (
+            torch.is_grad_enabled()
+            or torch.compiler.is_compiling()
+            or dy.dtype != torch.float32
+            or dy.device != x.device
+            or dy.shape != x.shape
+            or not supports_message_gate_layout(x, m, f, g)
+        ):
             u, v = f.float().tanh(), g.float().tanh()
             return (
                 dy * (1 - u),
@@ -92,15 +100,17 @@ class MessageGateMix(torch.autograd.Function):
             )
         grads = torch.empty_like(x), torch.empty_like(x), torch.empty_like(f), torch.empty_like(g)
         layout = (x.shape[-1], m.stride(-2), _TILE)
-        _mix[ctx.grid](x, m, f, g, None, dy.contiguous(), *grads, *layout, enable_fp_fusion=False)
+        with torch.cuda.device(x.device):
+            _mix[ctx.grid](x, m, f, g, None, dy.contiguous(), *grads, *layout, enable_fp_fusion=False)
         return grads
 
 
 def warm_message_gate(width: int, device: torch.device) -> None:
     """Compile both directions for a contiguous message and a view into the four messages."""
-    x = torch.zeros(1, 2, width, dtype=torch.float32, device=device, requires_grad=True)
-    f = torch.zeros_like(x, dtype=torch.bfloat16)
-    for stride in (width, _MESSAGE_COUNT * width):
-        m = torch.zeros(1, 2, stride, dtype=x.dtype, device=device)[..., :width]
-        y = MessageGateMix.apply(x, m, f, f)
-        torch.autograd.grad(y, x, torch.ones_like(y))
+    with torch.cuda.device(device), torch.inference_mode(False), torch.enable_grad():
+        x = torch.zeros(1, 2, width, dtype=torch.float32, device=device, requires_grad=True)
+        f = torch.zeros_like(x, dtype=torch.bfloat16)
+        for stride in (width, _MESSAGE_COUNT * width):
+            m = torch.zeros(1, 2, stride, dtype=x.dtype, device=device)[..., :width]
+            y = MessageGateMix.apply(x, m, f, f)
+            torch.autograd.grad(y, x, torch.ones_like(y))

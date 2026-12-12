@@ -5,12 +5,13 @@ transformers 5.24 runs as the eager attention, and peaks no higher in its forwar
 
 import time
 from types import SimpleNamespace
+from unittest import mock
 
 import torch
 from transformers.models.inkling2.modeling_inkling2 import Inkling2BlockAttentionResidual
 from transformers.models.inkling2_loop.modeling_inkling2_loop import Inkling2LoopMessageGate
 
-from halo.kernels.message_gate import MessageGateMix, supports_message_gate_layout
+from halo.kernels.message_gate import MessageGateMix, supports_message_gate_layout, warm_message_gate
 from halo.models.families.inkling2 import (
     UPSTREAM_BLOCK_ATTENTION_RESIDUAL_FORWARD,
     _block_attention_residual_forward,
@@ -101,7 +102,11 @@ def check_message_gate(width: int) -> None:
 
     messages = (message, message.contiguous(), stack[:, :, :2].flatten(2)[..., ::2])
     eager = [values(m.requires_grad_(), False) for m in messages]
+    with torch.inference_mode():
+        warm_message_gate(width, x.device)
     warm_registered_kernels(gate)
+    with mock.patch.object(torch.compiler, "is_compiling", return_value=True):
+        compare(eager[0], values(message, False))
     for m, reference in zip(messages, eager, strict=True):
         compare(reference, values(m, m.stride(-1) == 1))
     with torch.autograd.graph.saved_tensors_hooks(torch.Tensor.contiguous, lambda t: t):
@@ -122,6 +127,10 @@ def check_message_gate(width: int) -> None:
         return (*first, *second)
 
     reference = (1 - f.float().tanh()) * x + g.float().tanh() * message
+    for dy in (probe.bfloat16(), probe[:1]):
+        expected = torch.autograd.grad(reference, inputs, dy.float().expand_as(x), retain_graph=True)
+        with torch.no_grad():
+            compare(expected, MessageGateMix.backward(SimpleNamespace(saved_tensors=inputs), dy))
     compare(derivatives(reference), derivatives(MessageGateMix.apply(*inputs)))
 
 

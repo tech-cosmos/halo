@@ -16,7 +16,10 @@ from transformers import TrainingArguments
 from halo.callbacks.balancing import configure_moe_balancing
 from halo.callbacks.early_stop import StopsTrainingEarly
 from halo.callbacks.factory import build_run_callbacks, reorder_integration_callbacks_last
-from halo.callbacks.gradient_checkpointing_plan import build_gradient_checkpointing_plan_callback
+from halo.callbacks.gradient_checkpointing_plan import (
+    GradientCheckpointingPlanCallback,
+    build_gradient_checkpointing_plan_callback,
+)
 from halo.config_validation import differs_from_default
 from halo.configs.parallelism_arguments import (
     parallelism_config_from_args,
@@ -296,7 +299,12 @@ def run_trainer(
         for line in extra_start_log or ():
             logger.info(f"  {line}")
 
-    trainer.train(resume_from_checkpoint=context.resume_checkpoint)
+    try:
+        trainer.train(resume_from_checkpoint=context.resume_checkpoint)
+    finally:
+        for callback in trainer.callback_handler.callbacks:
+            if isinstance(callback, GradientCheckpointingPlanCallback):
+                callback.restore_checkpoints()
 
     trainer.cleanup_ep()
 

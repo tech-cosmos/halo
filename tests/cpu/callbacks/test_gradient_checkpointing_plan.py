@@ -38,12 +38,18 @@ from halo.configs.sft import SFTScriptArguments
 from halo.distributed.parallelism_config import ParallelismConfig
 from halo.entrypoints import script as script_entry
 from halo.entrypoints.script import ScriptContext, configure_balancing_and_build_callbacks
-from halo.models.gradient_checkpointing import enable_scoped_gradient_checkpointing
+from halo.models.gradient_checkpointing import (
+    counts_toward_expert_load,
+    enable_scoped_gradient_checkpointing,
+    in_backward_pass,
+    scoped_checkpoint_func,
+)
 from halo.models.gradient_checkpointing_plan import (
     CHECKPOINTING_OFF,
     DENSE_BUDGET_FRACTION,
     GradientCheckpointingPlan,
     PlanContext,
+    RetainedLayer,
     StepMemory,
     apply_checkpointing_policy,
     candidate_policies,
@@ -869,7 +875,7 @@ def loop_probe(tmp_path):
     model.enable_input_require_grads()
     enable_scoped_gradient_checkpointing(model, gradient_checkpointing_kwargs={"use_reentrant": True})
     passes = layer_passes(model.config)
-    context = dataclasses.replace(_CLEAN, looped_layers=True, num_layers=len(passes), passes=passes)
+    context = dataclasses.replace(_CLEAN, looped_layers=True, packed_rows=False, num_layers=len(passes), passes=passes)
     args = SimpleNamespace(
         output_dir=str(tmp_path), per_device_train_batch_size=1, max_length=8, gradient_accumulation_steps=1
     )
@@ -881,14 +887,89 @@ def loop_probe(tmp_path):
     return model, callback, args
 
 
-def test_loop_plan_rejects_a_step_without_recomputation(loop_probe):
+def test_loop_plan_retries_a_step_without_recomputation(loop_probe, caplog):
     model, callback, args = loop_probe
     layers = plan_layers(model)
     funcs = [layer._gradient_checkpointing_func for layer in layers]
     callback.on_step_begin(args, _State(1), None, model=model)
+    callback.on_step_end(args, _State(2), None, model=model)
+    assert "No checkpointed layer recomputed" in caplog.text
+    assert callback.plan is None
+    callback.on_step_begin(args, _State(2), None, model=model)
+    assert callback.reader.reset_peak.call_count == 2
+    callback.on_train_end(args, _State(2), None)
+    assert funcs == [layer._gradient_checkpointing_func for layer in layers]
+
+
+def test_interval_plan_still_requires_a_recompute(loop_probe):
+    model, loop, args = loop_probe
+    callback = GradientCheckpointingPlanCallback(_CLEAN, total_device_bytes=127, reader=loop.reader)
+    for step in range(2):
+        callback.on_step_begin(args, _State(step), None, model=model)
     with pytest.raises(RuntimeError, match="no checkpointed layer recomputed"):
         callback.on_step_end(args, _State(2), None, model=model)
+
+
+@pytest.mark.parametrize("planned", [False, True])
+def test_interrupted_training_restores_checkpoints_and_keeps_the_floor(loop_probe, planned, tmp_path):
+    model, callback, args = loop_probe
+    layers = plan_layers(model)
+    funcs = [layer._gradient_checkpointing_func for layer in layers]
+
+    def train(resume_from_checkpoint):
+        callback.on_step_begin(args, _State(1), None, model=model)
+        if planned:
+            ids = torch.arange(3, 11).unsqueeze(0)
+            model(input_ids=ids, labels=ids, use_cache=False).loss.backward()
+            callback.on_step_end(args, _State(2), None, model=model)
+            assert callback.plan.retained_layers
+        assert funcs != [layer._gradient_checkpointing_func for layer in layers]
+        raise RuntimeError("interrupted")
+
+    trainer = SimpleNamespace(model=model, train=train, callback_handler=SimpleNamespace(callbacks=[callback]))
+    context = ScriptContext(ParallelismConfig(), 0, None, "model", _PlainTrainer)
+    with pytest.raises(RuntimeError, match="interrupted"):
+        script_entry.run_trainer(trainer, context, method_name="SFT")
     assert funcs == [layer._gradient_checkpointing_func for layer in layers]
+    record = tmp_path / RUN_PLAN_FILE
+    assert record.exists() == planned
+    if planned:
+        assert not json.loads(record.read_text())["finished"]
+
+
+def test_loop_floor_skips_the_probe_and_finishes_the_record(loop_probe):
+    model, loop, args = loop_probe
+    fingerprint = {"layer_passes": list(loop.context.passes)}
+    context = dataclasses.replace(loop.context, fingerprint=fingerprint)
+    save_gradient_checkpointing_plan(args.output_dir, GradientCheckpointingPlan(1, fingerprint, retained_layers=[0]))
+    floor = restore_recompute_floor(args.output_dir, fingerprint, context.num_layers)
+    callback = GradientCheckpointingPlanCallback(
+        context, total_device_bytes=127, reader=loop.reader, floor_index=floor
+    )
+    for step in range(3):
+        callback.on_step_begin(args, _State(step), None, model=model)
+        callback.on_step_end(args, _State(step + 1), None, model=model)
+    loop.reader.reset_peak.assert_not_called()
+    callback.on_train_end(args, _State(3), None)
+    assert restore_recompute_floor(args.output_dir, fingerprint, context.num_layers) == 0
+
+
+def test_retained_backward_skips_unused_outputs_and_counts_the_forward_once():
+    calls = []
+
+    def layer(x):
+        calls.append((counts_toward_expert_load(), in_backward_pass()))
+        return x.square(), x.detach(), None, x.sqrt()
+
+    x = torch.tensor([0.0, 2.0], requires_grad=True)
+    y, constant, missing, unused = scoped_checkpoint_func(RetainedLayer.apply)(layer, x)
+    assert missing is None and not constant.requires_grad and unused.requires_grad
+    y.sum().backward()
+    # Sending a materialized zero through the unused sqrt would give 0 / 0 at the first element.
+    torch.testing.assert_close(x.grad, 2 * x)
+    assert calls == [(True, False)]
+    assert RetainedLayer.apply(lambda t: None, x) is None
+    assert not RetainedLayer.supports_output({"hidden": x})
 
 
 @pytest.mark.parametrize("accumulation", [1, 2])
@@ -909,10 +990,10 @@ def test_loop_plan_stops_probing_short_or_incomplete_steps(loop_probe, accumulat
 
 
 @pytest.mark.parametrize(
-    ("widths", "packed", "fraction", "saved"),
-    [((8,), False, 0.4, 0), ((8,), False, 0.5, 7), ((7,), False, 0.5, 1), ((7, 8), True, 0.5, 1)],
+    ("widths", "fraction", "saved"),
+    [((8,), 0.4, 0), ((8,), 0.5, 7), ((7,), 0.5, 1), ((7, 8), 0.5, 1)],
 )
-def test_loop_plan_prices_max_length_and_preserves_gradients_and_floor(tmp_path, widths, packed, fraction, saved):
+def test_loop_plan_prices_max_length_and_preserves_gradients_and_floor(tmp_path, widths, fraction, saved):
     torch.manual_seed(1)
     model = tiny_family_model(TINY_MOE_FAMILIES["inkling2_loop_text"]).train()
     for name, parameter in model.named_parameters():
@@ -927,8 +1008,8 @@ def test_loop_plan_prices_max_length_and_preserves_gradients_and_floor(tmp_path,
         use_cpu=True,
         gradient_checkpointing=True,
         gradient_checkpointing_kwargs={"use_reentrant": True},
-        per_device_train_batch_size=2 if packed else 1,
-        max_length=4 if packed else 8,
+        per_device_train_batch_size=1,
+        max_length=8,
         gradient_accumulation_steps=len(widths),
     )
     config.use_cpu = False
@@ -938,7 +1019,7 @@ def test_loop_plan_prices_max_length_and_preserves_gradients_and_floor(tmp_path,
         model,
         ParallelismConfig(),
         _PlainTrainer,
-        packed_rows=packed,
+        packed_rows=False,
         multimodal_rows=False,
         loop_only=True,
     )
@@ -949,6 +1030,7 @@ def test_loop_plan_prices_max_length_and_preserves_gradients_and_floor(tmp_path,
         mock.patch.object(torch.cuda, "get_per_process_memory_fraction", return_value=fraction),
         mock.patch.object(plan_callback, "detect_gpu_model", return_value="test"),
     ):
+        assert build(packed_rows=True) is None
         assert build(multimodal_rows=True) is None
         with mock.patch.dict(config.gradient_checkpointing_kwargs, every_n_layers=2):
             assert build() is None
@@ -956,7 +1038,7 @@ def test_loop_plan_prices_max_length_and_preserves_gradients_and_floor(tmp_path,
     assert callback.total_device_bytes == int(254 * fraction)
     passes = layer_passes(model.config)
     assert callback.context.passes == passes and 1 in passes and max(passes) > 1
-    # 90 persistent bytes, 10 transient and one byte per replay. A packed pair flattens to [1, <=8].
+    # 90 persistent bytes, 10 transient and one byte per replay.
     readings = iter([90, *([95, 96] * sum(passes) * len(widths))] * 2)
     callback.reader = MemoryReader(readings.__next__, lambda: 100, lambda: 100, lambda: None, lambda: 0)
 

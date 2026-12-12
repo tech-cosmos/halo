@@ -120,22 +120,29 @@ class StepMemoryProbe:
         self._checkpoint_funcs = {layer: layer._gradient_checkpointing_func for layer in plan_layers(model)}
         self._start = reader.allocated() if looped else None
         self._batches: list[_LoopMicrobatch] = []
-        for index, (layer, checkpoint) in enumerate(self._checkpoint_funcs.items()):
-            layer._gradient_checkpointing_func = self._measuring(checkpoint, index)
+        reader.reset_peak()
         self._early_stop = torch.utils.checkpoint.set_checkpoint_early_stop(False)
         self._early_stop.__enter__()
-        reader.reset_peak()
+        try:
+            for index, (layer, checkpoint) in enumerate(self._checkpoint_funcs.items()):
+                layer._gradient_checkpointing_func = self._measuring(checkpoint, index)
+        except BaseException:
+            self.restore()
+            raise
 
     def mark_backward_end(self) -> None:
         """Take the peak of the step's forwards and backwards, before the optimizer step allocates its own."""
         self._backward_peak = self._reader.peak()
 
-    def close(self) -> StepMemory | None:
-        """Restore the checkpoint functions; the step's reading, or None when no layer recomputed (nothing
-        checkpointed)."""
+    def restore(self) -> None:
+        """Remove the probe without reading the allocator on an interrupted step."""
         for layer, checkpoint in self._checkpoint_funcs.items():
             layer._gradient_checkpointing_func = checkpoint
         self._early_stop.__exit__(None, None, None)
+
+    def close(self) -> StepMemory | None:
+        """Restore the checkpoint functions and return the reading, or None when no layer recomputed."""
+        self.restore()
         if not self._recompute:
             return None
         peak = self._reader.peak()
@@ -187,12 +194,13 @@ class StepMemoryProbe:
                 if not self._batches or self._in_backward_recompute:
                     self._batches.append(_LoopMicrobatch(len(self._checkpoint_funcs), shape))
                 current = self._batches[-1]
-                if shape == current.shape:
-                    current.forwards[index] += 1
             self._in_backward_recompute = False
             if args and isinstance(args[0], torch.Tensor):
                 self._layer_input = args[0].untyped_storage().nbytes()
-            return function(*args, **kwargs)
+            output = function(*args, **kwargs)
+            if self._start is not None and shape == current.shape and RetainedLayer.supports_output(output):
+                current.forwards[index] += 1
+            return output
         if not self._in_backward_recompute:
             self._head_phase_peak = max(self._head_phase_peak, self._reader.peak())
             self._in_backward_recompute = True
@@ -358,6 +366,9 @@ class GradientCheckpointingPlanCallback(TrainerCallback):
         self.floor_index = floor_index
         self.reader = reader
         self.plan: GradientCheckpointingPlan | None = None
+        if context.passes and floor_index:
+            # The unfinished record already forces full checkpointing until this run finishes.
+            self.plan = GradientCheckpointingPlan(1, context.fingerprint)
         self._steps_begun = 0
         self._probe: StepMemoryProbe | None = None
         self._original_checkpoints: dict[torch.nn.Module, Callable] = {}
@@ -376,16 +387,17 @@ class GradientCheckpointingPlanCallback(TrainerCallback):
             return
         probe, self._probe = self._probe, None
         reading = probe.close()
+        passes = self.context.passes
+        if passes and reading is None:
+            self._log_loop_probe("No checkpointed layer recomputed in the measured step.")
+            return
         # Joined before the reduce: a rank raising alone would strand its peers in it.
         reject_across_ranks(
             None if reading is not None else "no checkpointed layer recomputed in the measured step",
             "The checkpointing plan's measurement",
         )
-        passes = self.context.passes
         if passes:
             batch, width = args.per_device_train_batch_size, args.max_length
-            if self.context.packed_rows:
-                batch, width = 1, batch * width
             costs = probe.resolve_loop_costs(passes, batch, width, args.gradient_accumulation_steps, reading.peak)
             if costs is None:
                 self._log_loop_probe("Incomplete checkpoint probe.")
@@ -395,12 +407,11 @@ class GradientCheckpointingPlanCallback(TrainerCallback):
         retained = []
         if passes:
             peak, retained_bytes = costs
-            every_n, predicted = 1, peak
-            if not self.floor_index:
-                retained, predicted = resolve_retained_layers(peak, retained_bytes, passes, budget)
-                if not retained and peak > world.peak:
-                    self._log_loop_probe("No layer fits the projected peak.")
-                    return
+            every_n = 1
+            retained, predicted = resolve_retained_layers(peak, retained_bytes, passes, budget)
+            if not retained and peak > world.peak:
+                self._log_loop_probe("No layer fits the projected peak.")
+                return
         else:
             every_n, predicted = resolve_policy(world, self.context.num_layers, budget, self.floor_index)
         self.plan = GradientCheckpointingPlan(every_n, self.context.fingerprint, retained_layers=retained)
@@ -418,7 +429,7 @@ class GradientCheckpointingPlanCallback(TrainerCallback):
             gib = 2**30
             floor = ""
             if self.floor_index:
-                interval = 1 if passes else candidate_policies(self.context.num_layers)[self.floor_index]
+                interval = candidate_policies(self.context.num_layers)[self.floor_index]
                 floor = f", floored at every_n_layers={interval}"
             if passes:
                 floor += f", retaining layers {retained}"
@@ -430,11 +441,18 @@ class GradientCheckpointingPlanCallback(TrainerCallback):
             )
 
     def on_train_end(self, args, state, control, **kwargs):
+        self.restore_checkpoints()
+        if self.plan is not None:
+            save_gradient_checkpointing_plan(args.output_dir, replace(self.plan, finished=True))
+
+    def restore_checkpoints(self) -> None:
+        """Restore the model and checkpoint scope without marking an interrupted run finished."""
+        if self._probe is not None:
+            self._probe.restore()
+            self._probe = None
         for layer, checkpoint in self._original_checkpoints.items():
             layer._gradient_checkpointing_func = checkpoint
         self._original_checkpoints.clear()
-        if self.plan is not None:
-            save_gradient_checkpointing_plan(args.output_dir, replace(self.plan, finished=True))
 
     def _log_loop_probe(self, reason: str) -> None:
         attempt = self._steps_begun - MEASURE_STEP + 1
@@ -458,14 +476,14 @@ def build_gradient_checkpointing_plan_callback(
 
     One GPU keeps per-layer readings local without changing collective scheduling.
     Reentrant checkpoints replay the whole layer with the training graph enabled.
-    Flat SFT without rounding bounds each microbatch by batch size times max_length.
+    Padded SFT without rounding bounds each row by max_length.
     """
     if loop_only and (
         parallelism_config.world_size != 1
         or not is_looped(model.config)
         or not torch.cuda.is_available()
         or training_config.use_cpu
-        or (training_config.padding_free and not packed_rows)
+        or training_config.padding_free
         or training_config.pad_to_multiple_of
         or (training_config.max_length or 0) <= 0
         or not (training_config.gradient_checkpointing_kwargs or {}).get("use_reentrant")

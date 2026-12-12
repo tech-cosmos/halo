@@ -76,25 +76,37 @@ class RetainedLayer(torch.autograd.Function):
     """
 
     @staticmethod
+    def supports_output(result) -> bool:
+        """Keep the real checkpoint for layers outside the flat tensor output contract."""
+        return isinstance(result, torch.Tensor) or (
+            isinstance(result, tuple)
+            and any(isinstance(x, torch.Tensor) for x in result)
+            and all(x is None or isinstance(x, torch.Tensor) for x in result)
+        )
+
+    @staticmethod
     def forward(ctx, function, *inputs):
         ctx.leaves = detach_variable(inputs)
         with torch.enable_grad():
             result = function(*ctx.leaves)
-        single = isinstance(result, torch.Tensor)
-        ctx.outputs = (result,) if single else tuple(result)
+        single = not isinstance(result, tuple)
+        ctx.outputs = (result,) if single else result
         detached = tuple(x.detach() if isinstance(x, torch.Tensor) else x for x in ctx.outputs)
+        ctx.set_materialize_grads(False)
+        pairs = zip(ctx.outputs, detached, strict=True)
+        ctx.mark_non_differentiable(*(d for x, d in pairs if isinstance(x, torch.Tensor) and not x.requires_grad))
         return detached[0] if single else detached
 
     @staticmethod
     def backward(ctx, *grads):
-        pairs = [
-            (y, g) for y, g in zip(ctx.outputs, grads, strict=True) if isinstance(y, torch.Tensor) and y.requires_grad
-        ]
-        if not pairs:
-            raise RuntimeError("A retained layer has no differentiable output. Check which inputs require gradients.")
-        outputs, gradients = zip(*pairs, strict=True)
-        torch.autograd.backward(outputs, gradients)
-        return (None, *(x.grad if isinstance(x, torch.Tensor) else None for x in ctx.leaves))
+        try:
+            pairs = [(y, g) for y, g in zip(ctx.outputs, grads, strict=True) if g is not None and y.requires_grad]
+            if pairs:
+                outputs, gradients = zip(*pairs, strict=True)
+                torch.autograd.backward(outputs, gradients)
+            return (None, *(x.grad if isinstance(x, torch.Tensor) else None for x in ctx.leaves))
+        finally:
+            ctx.outputs = ctx.leaves = None
 
 
 def refusal_reasons(ctx: PlanContext) -> list[str]:
@@ -125,6 +137,8 @@ def refusal_reasons(ctx: PlanContext) -> list[str]:
         reasons.append(
             "auto_find_batch_size answers an OOM by halving the batch mid-run, under a plan measured for the full one"
         )
+    if ctx.packed_rows and ctx.passes:
+        reasons.append("packed rows: equal token counts can hide different document lengths and attention costs")
     if not ctx.packed_rows and not ctx.passes:
         reasons.append(
             "the collator does not pack the rows, so micro-batches vary in token count and the measured step need "
