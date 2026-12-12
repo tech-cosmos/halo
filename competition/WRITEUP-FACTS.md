@@ -1,4 +1,4 @@
-# Facts for the step-time entry writeup (opt-inkling)
+# Facts for the opt-inkling entry writeup
 
 Facts and plain descriptions, with sources, for the people who write SUBMISSION.md. Nothing here is prose for the
 submission. "In-job" means base and head ran interleaved in one job with the kit's `compare.py run`, 3 launches a
@@ -9,8 +9,9 @@ the team's run-log folder, with the first 16 hex characters of their sha256; the
 
 | | |
 |---|---|
-| Track | opt-inkling, category step-time (`optimization.category: sft-step-time`) |
-| Row | `inkling2-mini-sft-lora-1gpu` (rows.yaml: `scripts/training/sft.py`, python, nproc 1, LoRA r16 on the text attention, EP1, reentrant gradient checkpointing, unit tokens) |
+| Track | opt-inkling, category data-processing (`optimization.category: data-processing`), main row `inkling2-small-data-processing-cpu16`; step time on `inkling2-mini-sft-lora-1gpu` is an additional phase |
+| Main row choice | The organizers said on Dec 11 (Discord #support, admin) that LoRA reference rows cannot be a main row. The kit's Inkling step-time rows are both LoRA (`inkling2-mini-sft-lora-1gpu`, `inkling2-small-sft-lora-ep4`), so the main row is a CPU row. Of the two, data-processing times the whole bake; tokenization times the tokenize stage inside it, so it supports the main row and is not a second phase. The step-time result is reported for completeness; whether it is scored is the organizers' call |
+| Step-time row | `inkling2-mini-sft-lora-1gpu` (rows.yaml: `scripts/training/sft.py`, python, nproc 1, LoRA r16 on the text attention, EP1, reentrant gradient checkpointing, unit tokens) |
 | Model | `thinkingmachines/Inkling-2-Mini` @ `fcd43a4241eb71e9f56f5f4d4bb125438cc613d9` |
 | Data | the kit's UltraChat rows (`HuggingFaceH4/ultrachat_200k`, `train_sft`, revision `8049631c405ae6576f93f445c6b8166f76f5505a`) |
 | Base | `85b2d5569cf63d621ebe72243f0675e353854675` (whitecircle/halo competition) |
@@ -61,7 +62,7 @@ Microbenchmark, fwd+bwd of the combine alone (log `1210T204419-bake-b46b28823e.l
 Why it matters on this row: at 4096x1 the eager combine costs an estimated 169 ms a step (48 layers × (1.04 ms fwd +
 2.48 ms bwd) in a microbenchmark), about 11% of the base's 1.53 s step. Estimate, not a profile reading.
 
-## Judged result
+## Additional phase, step time: judged result
 
 `compare.py run inkling2-mini-sft-lora-1gpu --base 85b2d556` then `compare.py report`, on the H200, out dir
 `/scratch/reference/results/bake-full` on the sandbox. The run was split over several launches into one out dir;
@@ -102,7 +103,7 @@ loss_mean. Update record 240/240 parameters on every point, as the first base re
   function it computes.
 - Ruff check and format clean on the touched files (log `1210T203221-bake-b46b28823e.log`).
 
-## Second phase: data preparation
+## Main row: data preparation
 
 The three text-bake changes of the opt-mistral entry (branch `work`), the same code byte for byte: 9 files under
 `halo/data/`, `tests/cpu/data/` and `agent-docs/data/`, +318/-50 over `opt/inkling-swiglu` 4682226f. Merged with no
@@ -131,6 +132,9 @@ code conflict. What they do and the data-side disclosures: the opt-mistral entry
   `tests/gpu/kernels/test_fused_glu.py` is unchanged by the merge and did not run in these CPU-only jobs.
 - The organizers weight each phase's gain by its share of baseline runtime (admin, Discord, Dec 11); we report both
   phases and do not combine them.
+- `run.command` is `compare.py measure inkling2-small-data-processing-cpu16`, one launch of one tree. `run.minutes: 1`:
+  the head's warm-up launch took 37.2 s from launch to exit in job `6b1d227683f78225c4a0e323` (in result.json),
+  plus the first download of the tokenizer and the sample; the command was not timed on its own.
 
 Reproduce (CPU only, no GPU):
 
@@ -148,7 +152,7 @@ python scripts/benchmarks/reference/compare.py report <root>/results/inkling2-sm
 - Memory: unchanged at every point (no memory claim).
 - The full `tests/cpu/conventions` suite has no recorded run on this head; the 186-test CPU run in
   `1210T203221-bake-b46b28823e.log` does not record which files it covered.
-- `minutes: 1.41` is the wall time of `run.command` alone (84.4 s, rc 0) in a fresh clone of cf9d4128 on one H200,
+- The step-time phase's `minutes: 1.41` (`extra.additional_phase_minutes`) is the wall time of `run.command` alone (84.4 s, rc 0) in a fresh clone of cf9d4128 on one H200,
   with the model already cached on the scratch volume, so it excludes the download; the launch read 2,974.9 tok/s/GPU
   (`1211T030504-bake-cf9d4128ce.log`, `2b8982ed20848a7f`). It was timed on the head only, not on the base.
 
