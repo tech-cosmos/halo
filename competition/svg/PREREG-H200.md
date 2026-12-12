@@ -161,3 +161,12 @@ put on the RTX 6000 PRO row.
   n300; knowledge -.013 [-.033, +.005] n400; instructions +.029 [-.011, +.070] n446; tools +.017 [-.007, +.040] n300.
   No area wholly below 0. HF runs `prereg-h200/guard/v2-H200-s2` @afdd2b53. Seed-0 draw done (4d8c3c0c, anchors
   f19cc44d); seed 0 started training at 20:29:29Z, 1.83 s/step, 7,061 s of the train cap left.
+- Dec 12 21:45Z: seed 0 trained in 4,571 s of training (13,710 s of the 16,200 s train cap spent, the wait for its draw
+  included), H200, code 0f12584f. Steps 1-2 loss .3676/.4192, grad_norm 2.188/2.078; median grad_norm over steps 1-300
+  .309; 0.5% of the 2,400 logged steps clipped. Adapter `checkpoint-2400` sha256 7dcd4e31, HF runs
+  `prereg-h200/train/v2-H200-seed0` @525f4cf4. Dev-3, reported with no rule: seen .944, held .653.
+- Dec 12 22:05Z: guard `v2-H200-s0` PASS (guards spent 3,472 s of the 4,320 s cap), base side equal to the 4,800-s0
+  guard's on all 1,446 items. Math -.013 [-.033, +.003] n300; knowledge -.010 [-.028, +.007] n400; instructions +.043
+  [+.002, +.083] n446; tools +.013 [-.010, +.040] n300. No area wholly below 0. HF runs `prereg-h200/guard/v2-H200-s0`
+  @56fd61d5. SH2_DONE 22:05:15Z: all three `v2-H200` seeds trained and passed their guards. The final read waits on
+  the Dean's OK.
