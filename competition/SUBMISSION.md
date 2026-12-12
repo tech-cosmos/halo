@@ -109,18 +109,21 @@ the anchor rows, every read and every guard; the earlier adapters are in
 training data in [tech-cosmos-halo/halo-svg-qwen3-4b-data](https://huggingface.co/datasets/tech-cosmos-halo/halo-svg-qwen3-4b-data).
 All three are private until the final submission, so until then `hf download` needs a token that can read them.
 
-Build the anchor rows (once, on the GPU), train (one GPU; seeds 0, 1 and 2 differ only in `--seed`), score a model
+Fetch the anchor rows and check their hash, train (one GPU; seeds 0, 1 and 2 differ only in `--seed`), score a model
 on one eval set, and rebuild the SVG training dataset with its overlap check against every eval and dev set:
 
 ```bash
-python competition/svg/anchors.py --out <anchor dir> --seed 0
-python competition/svg/rounds.py --out <run dir> --seed 0 --train-split train-wide --warmup-steps 2400 --rounds 0 --eval-sets --anchors <anchor dir>/anchors.jsonl
+hf download tech-cosmos-halo/halo-svg-qwen3-4b-runs anchors/anchors.jsonl --revision d2d80f4178d1614e255492213831e6597bd41faf --local-dir <runs dir>
+echo "697b14cf60aed3e8812f99191cd069ba0fac655d990469126106192a7500a919  <runs dir>/anchors/anchors.jsonl" | sha256sum -c
+python competition/svg/rounds.py --out <run dir> --seed 0 --train-split train-wide --warmup-steps 2400 --rounds 0 --eval-sets --anchors <runs dir>/anchors/anchors.jsonl
 python competition/svg/eval.py --model <hub id or adapter directory> --seed <N>
 python competition/svg/build_dataset.py --publish <empty dir> --out <run dir> --seed 0 --train-split train-wide --warmup-steps 2400 --rounds 0 --eval-sets
 ```
 
 The eval specs are generated on the fly: `eval_specs(N, 25)` gives 25 specs for each of the eight families per
-seed. Decoding is greedy. The anchor adapters were trained at 834f7f8c; each run checked that its SVG rows hash to the
+seed. Decoding is greedy. The anchor rows are the file `anchors.py --out <dir> --seed 0` wrote once on the H200
+before training. We ship that file instead of a regeneration step because greedy generation is not bit-reproducible
+across GPU types. The anchor adapters were trained at 834f7f8c; each run checked that its SVG rows hash to the
 earlier recipe's (the earlier seed-0 adapter was trained at d86cd79c, seeds 1 and 2 at fa61ccfb).
 
 `competition/svg/anchor-run/` holds the anchor run as it ran: the queue on the GPU host (`s521-q-anchors.sh`,
