@@ -2,13 +2,15 @@
 
 Written before any read named here. Branch `ft/svg-ministral-4800`, from `ft/svg-ministral` at 5be87879. The
 entry (recipe v2, .7822 on sets 34-36, RTX 6000 PRO) is not touched by anything on this branch. Ordered by the Pope
-on Dec 12 (05:51Z board line); no GPU runs until the Pope's outside review and the Dean's OK.
+on Dec 12 (05:51Z board line); no GPU runs until the Pope's outside review and the Dean's OK. Amended on Dec 12
+after the outside review (Pope 06:02Z, fixes 1-7), still before any read. Only the pilot is approved.
 
 ## Question
 
 Recipe v2 trains 2,400 steps. Dan's issue #6 control trained the same recipe for 4,800 steps (the same seed-0 draw
 4d8c3c0c and anchors f19cc44d, one cosine over 4,800 steps, 1.8 passes). On dev set 3 it read seen-canvas pass .928
-against v2 seed 0's .880 (on different cards), and its guard passed under the original rule. Does doubling the
+against v2 seed 0's .880. Those two reads ran on different cards (.928 on Dan's Modal H100, .880 on the RTX 6000 PRO)
+and are not a paired comparison. Its guard passed under the original rule (on the RTX 6000 PRO). Does doubling the
 steps raise the pass rate over the filed adapters on sets nobody has read?
 
 This is not the Dec 8 stage-B run (#8). Stage B was GRPO from v2 seed 0 and from the mixed 4,800 adapter, and
@@ -26,21 +28,44 @@ the filed SFT recipe with a longer schedule, and its adapter already exists.
 - Base: `mistralai/Ministral-3-8B-Instruct-2512-BF16` @fb3313d2 with the fixed-date template, as in the entry.
 - A sha that differs from these stops the queue before any read.
 
+## What else differs between the two trainings
+
+Checked on Dec 12 at $0, before any read:
+
+- Code: the filed seeds 0-2 trained at 12c2b7e4 (seed 3 at 09726bc0), the 4,800 run at 0f12584f. 12c2b7e4 is an
+  ancestor of 0f12584f, and nothing under `halo/`, `scripts/training/`, `jinja-templates/`, `examples/`, `pyproject.toml`
+  or `uv.lock` changed between them. In `competition/svg/` the changes add `--mode image|mixed`; with `--mode text`
+  (the 4,800 run's) the rows, the anchors (second dataset) and the config `rounds.py` writes are the recipe's.
+- Config: `mixed4800.sh` reads the recipe's drawn `config.yaml` (it refuses one that is not batch 8 x accumulation 2,
+  2,400 steps) and changes `max_steps` 2,400 -> 4,800, `save_steps` -> 600, `save_only_model` -> false (a resumable
+  checkpoint) and `output_dir`. LR 5e-5, cosine, `warmup_steps` 5 (fixed, not a ratio), seed and data seed 0, max length
+  2,048 are the same. So the cosine is twice as long, and the run sees the draw 1.8 times where v2 seed 0 sees 0.9 of it.
+- Files shipped with the adapters: `adapter_config.json` (8955063f), `chat_template.jinja` (7926c8d2, the fixed-date
+  template) and `tokenizer_config.json` (421c79ac) are byte-equal between v2 seed 0 and `v2text4800-seed0`.
+- Run: v2 seed 0 trained on the RTX 6000 PRO in chunks resumed from checkpoints; the 4,800 run on one Modal H100.
+  Step-1 loss .3676 (v2 seed 0) and .3672 (4,800), the same first batch on two cards. These card and chunking
+  differences are disclosed beside any result; nothing else differs.
+
 ## How one 4,800 seed is compared with three filed seeds
 
 The filed seeds spread on sets 34-36 from .748 (seed 3) to .788 (seed 0), so one seed's gap of +.020 over the
 three-seed mean sits inside seed-to-seed spread. A paired interval over specs does not see that spread. So the
 seed-0 pilot can only decide whether to train two more 4,800 seeds; it cannot move the headline on its own.
 
-- Pilot rule P1 (primary): on the clean specs of sets 80-85, per spec, `v2text4800-seed0` minus the mean of v2
-  seeds 0-2. Passes if the point is at least +.020 and the lower end of the paired 95% interval is above 0.
-- P2: held families (symmetry + grid), the same difference, interval not wholly below 0. (Seed 3's shortfall was
-  all on these two families.)
-- P3: guard clean. Already read once on Dec 8 (log 1208T054422-sft-7db2a12bae, the entry's guard at 7db2a12b, RTX
-  6000 PRO): PASS under the original rule, math +.010 [-.003,+.027], knowledge 400 +.000 [-.018,+.020],
-  instructions +.004 [-.031,+.040], tools +.027 [+.003,+.050], pooled 1,900 -.0021 [-.0116,+.0074]. Not rerun.
-- Reported beside it, with no rule: `v2text4800-seed0` minus v2 seed 0 alone (same draw, same seed: the cleanest
-  view of the step count), and its rank among the four filed single seeds.
+- Pilot rule P1 (primary), on the clean specs of sets 80-85, two gates that must both hold:
+  (a) per spec, `v2text4800-seed0` minus the mean of v2 seeds 0-2: point at least +.020 and the lower end of the
+  paired 95% interval above 0;
+  (b) matched draw, `v2text4800-seed0` minus v2 seed 0 (same draw, same seed): point at least +.020 and lower end
+  above 0. Seed 0 is the best filed seed on 34-36, so the mean alone would flatter the candidate.
+  The differences against v2 seeds 1, 2 and 3 alone are reported beside them, with no rule.
+- P2: held families (symmetry + grid), clean specs, `v2text4800-seed0` minus the mean of v2 seeds 0-2: point at least
+  -.010 and the interval not wholly below 0. (Seed 3's shortfall was all on these two families.) The candidate
+  minus base on the held families is reported beside it, with no rule.
+- P3: guard clean, for the pilot only. Read once on Dec 8 on the RTX 6000 PRO (log 1208T054422-sft-7db2a12bae, the
+  entry's guard at 7db2a12b): PASS under the original rule, math +.010 [-.003,+.027], knowledge 400 +.000
+  [-.018,+.020], instructions +.004 [-.031,+.040], tools +.027 [+.003,+.050], pooled 1,900 -.0021 [-.0116,+.0074].
+  Not rerun for the pilot.
+- Also reported, with no rule: the candidate's rank among the five single adapters.
 
 ## Sets
 
@@ -48,10 +73,15 @@ seed-0 pilot can only decide whether to train two more 4,800 seeds; it cannot mo
   if the pilot passes. No set numbered 51 or above has been scored by any Ministral model, and no set 73 or above by
   any model in this project. Each set is read once.
 - Before the first read, on CPU, `overlap.py`'s index (exact, or near: same canvas and masked task, each number within
-  2 verifier tolerances) is built from the three seeds' warm-up specs, rebuilt as `rounds.py` builds them and checked
-  against the entry's full sha256 (4d8c3c0c / 677fb687 / 8f400048; the 4,800 run uses the seed-0 draw). A spec that
-  matches, or that equals a spec of sets 31-36 (read before), is not clean. The list for 80-85 and 90-92 and its
-  count are committed to this branch before the first read; the queue stops unless its file is byte-equal. Rules
+  2 verifier tolerances) is built from the four v2 seeds' warm-up specs, rebuilt as `rounds.py` builds them and
+  checked against their full sha256 (4d8c3c0c / 677fb687 / 8f400048 / acf9b2c3; the 4,800 run uses the seed-0 draw).
+  A spec is not clean if it matches a trained spec, or matches (exact or near) a spec read before (dev set 3, sets
+  31-36), or, for sets 90-92, matches a spec of sets 80-85. The list for 80-85 and 90-92 and its
+  count are committed to this branch before the first read; the queue stops unless its file is byte-equal.
+  Committed: `competition/svg/overlap-80-92.jsonl`, sha256 1cb98d0d. All four draws rebuilt to their sha256. Not clean:
+  12 of 1,200 in sets 80-85 (6 exact, 6 near; count 6, absolute 4, relative 1, row 1), 2 of 600 in sets 90-92
+  (absolute 1, count 1). None matches dev set 3 or sets 31-36, and no spec of 90-92 matches one of 80-85. The held
+  families have no match. Built on CPU by the script kept outside the repository (`s571-overlap80.py`). Rules
   read clean specs; the full sets are reported beside them.
 
 ## Read
@@ -66,15 +96,19 @@ Statistics as the entry: paired bootstrap over specs, `random.Random(0)`, 2,000 
 spec. All cells (all 8, trained families on seen canvases, held canvas 250x400, held families), per model and per
 family, are reported whatever the outcome.
 
-## Two more seeds and the final read, if the pilot passes
+## After the pilot
 
-Only with the Dean's OK of the spend at that time.
+Only the pilot is approved. When its read is in, the numbers are posted and the work stops; the Pope and the user
+decide whether anything follows. The continuation below is a plan, not pre-approved: its honest cost is 9-11
+H200-hours, and it competes with ft-gemma seed 2 and the ft-nemotron reproduce for the one GPU. If it is approved:
 
 1. Train 4,800-step seeds 1 and 2 on the H200 with Dan's command at 0f12584f (draws must print 677fb687 /
-   8f400048, anchors f19cc44d). Guard each, the entry's guard at 7db2a12b, original rule.
+   8f400048, anchors f19cc44d). Guard all three 4,800 seeds (seed 0 again: the Dec 8 read covers the pilot
+   only), the entry's guard at 7db2a12b, original rule, on the H200.
 2. Read sets 90-92 in one queue: base, v2 seeds 0-2, 4,800 seeds 0-2.
 3. Final rule, clean specs of 90-92: (F1) mean of 4,800 seeds minus mean of v2 seeds, point at least +.020 and lower
-   end above 0; (F2) held families, 4,800 mean minus base, interval not wholly below 0; (F3) every 4,800 seed passes
+   end above 0; (F2) held families, 4,800 mean minus v2 mean, point at least -.010 and interval not wholly
+   below 0 (minus base reported beside it); (F3) every 4,800 seed passes
    the guard. Sets 80-85 chose to go on, so they are not the headline.
 
 If F1-F3 all pass, the headline would become the 4,800 three-seed mean on sets 90-92, and the manifest's command
@@ -82,15 +116,19 @@ would move to `mixed4800.sh` (to be copied onto the entry branch). Anything less
 run reported as tried. Moving the entry is the Pope's and the user's call either way.
 
 Time: the entry trained 2,400 steps at about 3.0 s/step on the RTX 6000 PRO. On the H200 a 4,800-step seed is estimated
-at 3-4 h (measured over the first 100 steps and posted before going on), so two seeds 6-8 h, two guards about 1 h,
-21 final reads about 1 h: about 8-10 H200-hours after the pilot. With the pilot that is inside the Pope's 12 h total.
+at 3-4 h (measured over the first 100 steps and posted before going on), so two seeds 6-8 h, guards on all three
+4,800 seeds (the Dec 8 guard covers the pilot only) about 1.5 h, 21 final reads about 1 h: 9-11 H200-hours after the
+pilot.
 The final read must end before the Dec 13 17:00Z freeze, so the continuation starts only if its projection
 ends by Dec 13 15:00Z; otherwise it does not start and the pilot is reported as it stands.
 
 ## The card
 
-The entry is ranked on the RTX 6000 PRO, and run.command is the judges' rerun on that card. Here every side is read
-on the H200, so the paired comparison holds on that card. Cross-card drift on this eval is small: a teammate's
+The entry is ranked on the RTX 6000 PRO, and run.command is the judges' rerun on that card. halo-gpu is an H200. Every
+pilot side (base, v2 seeds 0-3, the 4,800 adapter) is read on that one H200 in one queue, so the paired comparison
+holds on that card. Earlier numbers came from three cards: the headline .782 and v2 seed 0's dev-3 .880 from the RTX
+6000 PRO, the 4,800 adapter's dev-3 .928 from a Modal H100, the Dec 8 guard from the RTX 6000 PRO. Any report of the
+pilot states this mix of cards. Cross-card drift on this eval is small: a teammate's
 H100 rerun of run.command read base .2867 and seeds .7950 / .7800 / .7800 against the RTX's .2833 and .7883 /
 .7750 / .7833. The training cards differ too (v2 seeds on the RTX 6000 PRO, 4,800 seed 0 on a Modal H100, seeds
 1-2 would be on the H200), and that would be disclosed. If the final rule passes, the user chooses: move
@@ -100,6 +138,6 @@ three 4,800 adapters and the base there with run.command. An H200 number is neve
 ## Stops and budget
 
 - Pilot cap 4.5 H200-hours from its first launch; estimate about 2 h (36 reads at about 3 min, plus downloads and
-  gates). A projection past the cap stops before the step that would cross it. Whole plan cap 12 H200-hours.
+  gates). A projection past the cap stops before the step that would cross it. The pilot is all that is approved.
 - A sha that differs, a gate that fails or a read that fails: stop and report; no rerun without the Dean.
-- A missing read or guard fails its rule.
+- A missing read or guard fails its rule. Nobody looks at any output of sets 80-85 before the Dean's OK of this text.
