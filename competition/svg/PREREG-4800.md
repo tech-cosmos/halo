@@ -211,3 +211,23 @@ three 4,800 adapters and the base there with run.command. An H200 number is neve
     any result.
 - Dec 12 09:30Z: the training queue set at 09:20Z had not started (it waited for the GPU behind another job) and was
   stopped, so that the guards run first as the amendment above orders. Nothing of seeds 1-2 was trained or read.
+- Dec 12 09:50Z, items 1 and 2 of the outside review, at $0 and before any guard or read of sets 90-92:
+  - Training logs (`trainer_state.json` of v2 seed 0 at lora@e1b82e65 and of `v2text4800-seed0` at runs@e9c1e263):
+    the same rows in the same order (per-step token counts equal on all 2,397 shared steps outside the resumes), 2,666
+    steps per epoch on both, so the same draw and effective batch. v2 seed 0 resumed at steps 601, 1,401 and 2,201
+    with the LR and epoch continuous; the 4,800 run never resumed. LR peak 5e-5 at step 6 on both, then each cosine
+    runs to its own end. One difference the section above missed: the logged gradient norm. At equal loss (step 1:
+    .3676 and .3672) v2 seed 0 logs 11.0 and the 4,800 run 2.2; the median over steps 1-300 is 5.27 against .30,
+    over 2,101-2,400 .84 against .17. v2 seeds 1-3 log what seed 0 does (medians 3.9-4.9 over steps 1-300). Both
+    clip at 1.0. Not explained; seeds 1-2 train at 0f12584f on the H200 and their logs will show which side they
+    follow. Disclosed beside any result.
+  - Reads, rescored with the verifier (0 differences from the stored verdicts): no answer hit the token cap, no
+    verifier gate failed on any adapter, answer lengths match (median 134 tokens for v2 seed 0 and the 4,800 run).
+    Against v2 seed 0, the 4,800 run fixes 64 grid answers (all with a wrong position) and breaks 5; fixes 31 row
+    answers (27 position, 4 spacing) and breaks 2; fixes 11 symmetry answers and breaks 20, all on the symmetry
+    constraint.
+  - Clean, per set 80-85, 4,800 seed 0 minus the mean of v2 seeds 0-2: +.087 to +.122, positive on all six sets.
+  - Clean, per family, 4,800 seed 0 minus the mean of v2 seeds 0-2: count +.095 [+.023, +.160], absolute +.002,
+    relative +.087 [+.049, +.132], row +.201 [+.143, +.260], z_order +.002, composition +.013, symmetry +.018
+    [-.044, +.080], grid +.411 [+.336, +.487]. Symmetry against v2 seed 0 alone: -.060 [-.133, +.007]. Held canvas on
+    trained families: +.074 [+.033, +.113].
