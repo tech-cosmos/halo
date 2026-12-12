@@ -90,7 +90,7 @@ and are not a gain; the paired +0.088 above is. Sets 0, 1 and 2 were read during
 ## How to reproduce
 
 ```bash
-hf download tech-cosmos-halo/halo-svg-qwen3-4b-runs --include 'train/anchor-s*/adapter_*' --local-dir /tmp/svg/runs &&
+hf download tech-cosmos-halo/halo-svg-qwen3-4b-runs --revision d2d80f4178d1614e255492213831e6597bd41faf --include 'train/anchor-s*/adapter_*' --local-dir /tmp/svg/runs &&
 for s in 70 71 72; do
   python competition/svg/eval.py --seed $s --out /tmp/svg/eval/base-$s
   for k in 0 1 2; do
@@ -151,8 +151,9 @@ On the final sets 7, 8 and 9, with the same launch line and card: the base model
 0.678 and 0.675 (+0.003, -0.013 to +0.020; 443 answers equal, 26 verdicts differ). Seeds 1 and 2 were not run
 through vLLM.
 
-One GPU. The headline was measured on an H200, the earlier results on an RTX 6000 PRO. How long `run.command` takes from an empty
-cache was not measured, so `run.minutes` is empty.
+One GPU. The headline was measured on an H200, the earlier results on an RTX 6000 PRO. `run.command` took 1,495.7 seconds
+from a fresh clone on one H200 node with 24 CPUs, so `run.minutes` is 25. The base model was already in the HF cache and
+the runs repository was downloaded fresh. The `--revision` pin on the download was added after that timing.
 
 A teammate reran the earlier `run.command` (sets 7-9, earlier adapters) as written, from a fresh clone and a cold cache, on one H100 80GB in the
 halo:hopper-1.3.0 image: base 0.1467, seeds 0.6767, 0.6483 and 0.6783 (mean 0.6678), held-out families 52 of 450,

@@ -61,6 +61,11 @@ rows differ). Source: SUB, from the queue output on the GPU host.
 Open (Pope / participant): `checkpoint` and `run.command` point at the private runs repo; a clean adapter repo is an
 HF step for the participant. `generated_with` lists the base model because the anchor rows are its replies.
 
+| Field | Value | Source |
+|---|---|---|
+| run.command download | `--revision d2d80f4178d1614e255492213831e6597bd41faf` (RUNS main at 06:21Z Dec 12, = the artifacts pin); added after the timing below | HF API; COORD Pope 06:14Z Dec 12 |
+| run.minutes | 25: run.command as in the clone's YAML, rc 0, 1,495.7 s (05:46:36-06:11:32Z Dec 12), fresh clone of 3dcff4a0, one H200 node with 24 CPUs, GPU idle before; Qwen3-4B-Instruct-2507 already in the HF cache, RUNS downloaded fresh, all 12 eval folders written | log `state/bake/logs/s258-holder-r2.log`; COORD Dean s636 VERIFIED |
+
 ## Entry
 
 | Field | Value | Source |
