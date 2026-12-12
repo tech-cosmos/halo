@@ -32,6 +32,18 @@ Inkling 2's routed experts combine gate `g` and up `u` with a softcapped SwiGLU:
 | 2 | b46b2882 | `halo/distributed/expert_parallel/families/inkling2.py` | `EPInkling2MoELayer._adopt_expert_compute` (inherited by `EPInkling2LoopMoELayer`) latches the fused combine when `fused_glu_enabled()` and the probe passes; otherwise it keeps `experts.act_fn.forward`, as the base does. `HALO_FUSED_GLU=0` keeps the eager combine. The EP warm-up already runs the latched combine, so the kernel compiles at load, not mid-run. | identical |
 | 3 | b51d4d54 | `agent-docs/models/inkling2.md`, `agent-docs/optimization/liger-kernels.md` | Docs: the fused mode and where it applies. | n/a |
 
+Also in b46b2882, disclosed beside rows 1 and 2 (Pope 06:14Z Dec 12; source: `git diff 85b2d556 b46b2882`):
+- `softcapped_silu_mul_eager` (`fused_glu.py`): an eager form that upcasts to fp32 and casts back. `GluCombine` runs it on
+  non-CUDA tensors (`__call__` / `packed` fall back to `_eager`), and `resolve_softcapped_glu_mul` compares `act_fn` against
+  it on CPU. The GPU bit-identity test also asserts it `torch.equal` to `Inkling2SoftcappedSwiGLU`.
+- Packed path: with a `GluCombine` latched, `_glu_combine_packed` (`moe_layer/compute.py`) runs the fused packed kernel
+  (reads `[gate | up]` in place, returns one gradient buffer) instead of chunk + eager forward. The bit-identity test
+  covers the packed call.
+- `GluCombine.name` is `softcapped_swiglu`, so the EP layer's INFO line (`glu_combine=`) changes from `forward`.
+- The latch is an implementation swap, not a bug fix: the base's eager combine was correct, only slower, and
+  `HALO_FUSED_GLU` had no effect on Inkling 2 before. Rows 1 and 2 are not separable (row 2 without row 1 has nothing to
+  latch), so the gain belongs to the pair.
+
 How it stays bit-identical: each op in the kernel reproduces ATen's rounding. Per-op probe on H200, 4,194,304
 elements each (log `1210T203221-bake-b46b28823e.log`, `a066548bcce82f1d`):
 
