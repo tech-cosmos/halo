@@ -298,3 +298,13 @@ three 4,800 adapters and the base there with run.command. An H200 number is neve
   area: math -.007 [-.020, +.007] n 300; knowledge -.013 [-.030, +.003] n 400; instructions +.029 [-.009, +.070]
   n 446; tools +.027 [+.003, +.053] n 300. No interval lies wholly below 0. Rows under `prereg4800/guard/4800-s1`,
   revision c7d53e34. Seed 2 started at 13:42:53Z with 15,956 s of the training cap left.
+- Dec 12 16:42:59Z: `v2text4800-seed2` trained on the H200 at 0f12584f (draw 8f400048, anchors f19cc44d), 4,800 steps
+  in 2:26:40. Dev set 3, seen pass at checkpoint 2,400 / 3,600 / 4,800: .936 / .960 / .912, so it clears the .85 sanity
+  mark. Checkpoint-4800 adapter sha256 ae3293a2; uploaded to the runs repo under `prereg4800/train/v2text4800-seed2`,
+  revision b0596de3.
+- Dec 12 17:03:06Z: the guard of `v2text4800-seed2` FAILS, guard files as for seed 0. Adapter minus base, by area:
+  math -.010 [-.027, +.007] n 300; knowledge -.022 [-.040, -.005] n 400; instructions +.000 [-.040, +.040] n 446;
+  tools +.037 [+.010, +.063] n 300. Knowledge's interval lies wholly below 0. The base side equals seed 0's guard
+  base side on all 1,446 items (seed 1's too). Rows under `prereg4800/guard/4800-s2`, revision cf5a9fe0. By the
+  amended order the queue stopped there and F3 has failed, so the final rule cannot pass: the entry stays .782.
+  The read of sets 90-92 and the control arm were not started; whether either runs as a report only is the Pope's call.
