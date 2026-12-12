@@ -2,8 +2,9 @@
 
 Written before any read named here. Branch `ft/svg-ministral-h200`, from `ft/svg-ministral-4800` at 7a6b7721. The
 entry (recipe v2, .7822 on sets 34-36, RTX 6000 PRO) is not touched by anything on this branch. Ordered by the Pope on
-Dec 12 at 17:05Z, after the 4,800-step continuation ended on a failed guard (`PREREG-4800.md`, log). No number from the
-4,800-step arms is used to choose anything here.
+Dec 12 at 17:05Z, after the 4,800-step continuation ended on a failed guard (`PREREG-4800.md`, log). Amended at 17:17Z after the outside pre-read
+review, before any guard result or read. The gates and the time estimate (1.85 s per step) are copied from the 4,800-step
+work; nothing else from it is used: no score, guard result or seed order.
 
 ## Question
 
@@ -34,12 +35,16 @@ the filed SFT recipe, unchanged, on another card.
 
 1. Train seed 1, then guard it; train seed 2, then guard it; train seed 0, then guard it. Seed 0's draw runs on the CPU
    while seed 1 trains. A seed that fails its guard stops the queue: no further seed trains and the final read does not
-   run.
-2. Dev set 3 is read at checkpoint 2,400 of each seed (filed seeds: .880 / .904 / .888 seen). Reported, no rule.
-3. Then one queue with every read of sets 90-92. It starts only after the outside review of this text and the Dean's
+   run. A seed whose training stops part way (a crash, a lost box) restarts from step 0, and the time it spent counts
+   against the training cap.
+2. Then the filed seeds 0-2 are guarded on the H200 with the same script, so both sets are guarded on one card. This
+   is reported, not a gate: a filed seed with an area wholly below 0 there goes to the Dean at once and changes nothing
+   here.
+3. Dev set 3 is read at checkpoint 2,400 of each seed (filed seeds: .880 / .904 / .888 seen). Reported, no rule.
+4. Then one queue with every read of sets 90-92. It starts only after the outside review of this text and the Dean's
    OK. No output of sets 90-92 is looked at before the rule's one look.
 
-Caps: training (draws, training runs and dev-3 reads) 4.5 H200-hours, the three guards 1.2 H200-hours, the final read
+Caps: training (draws, training runs and dev-3 reads) 4.5 H200-hours, the six guards 2.4 H200-hours, the final read
 3 H200-hours. Before a seed starts, its projection (the measured rate of the seeds before it, else 1.85 s per step) must
 fit what is left of the cap, or the queue stops. The final read must end before the Dec 13 17:00Z freeze, and no read
 starts after 16:30Z.
@@ -50,7 +55,9 @@ The entry's `general_check.py run --adapter <checkpoint-2400>`, with `general_ch
 `textgen.py`, `sample.py`, `generator.py` and `verifier.py` byte-equal to 7db2a12b. Each run scores the base and the
 adapter in one process on the H200. Rule unchanged: a seed fails if any area's 95% interval lies wholly below 0. The
 base side of each run is compared item by item with the base side of the 4,800-s0 guard (same card, same files), and
-the count of differing items is reported.
+the count of differing items is reported. Three seeds and four areas make 12 intervals: if they were independent, the
+chance that at least one lies wholly below 0 with no real drop is about 26%. The gate stays as written. Reported beside
+it, never as a gate: per area, the mean over the three `v2-H200` seeds minus the base, with the guard's own interval.
 
 ## Final read
 
@@ -69,6 +76,7 @@ Gates copied from `PREREG-4800.md` as amended at 922b0240, with `v2-H200` in pla
 dropped: no `v2-H200` seed has been read before, so it would repeat F1.
 
 - F1: mean of `v2-H200` seeds 0-2 minus mean of filed seeds 0-2, all 8 families: point at least +.020, lower end above 0.
+  The thresholds are the ones written here and are not tuned.
 - F1-pair: `v2-H200` seed N minus filed seed N, for N = 0, 1, 2: each point at least +.010.
 - F2: held families (symmetry + grid pooled), mean minus mean: point at least -.010, interval not wholly below 0.
   Symmetry and grid are each reported on their own with their interval.
@@ -96,13 +104,21 @@ norm at steps 1-2 and the median over steps 1-300).
 
 Every read here runs on the H200, so the paired comparison is between two training cards, read on one card. The entry
 is ranked on the RTX 6000 PRO. An H200 number is never quoted on the RTX row. If the outcome is PASS and the user
-replaces the adapters, the user also chooses the row: move `run.hardware` to H200 with the headline on sets 90-92, or
-keep the RTX 6000 PRO and re-read there with run.command.
+replaces the adapters, `run.hardware` moves to H200 with the headline on sets 90-92: an H200-trained adapter is never
+put on the RTX 6000 PRO row.
+
+## Never claimed
+
+- No difference between a number here and the entry's .782 (sets 34-36).
+- No pooling of sets 90-92 with sets 80-85 or 34-36.
+- No statement about held families beyond what F2 and its two per-family reports test.
+- No cause for the card effect: the gradient-norm gap is reported as measured, and why it arises is not claimed.
 
 ## Stops
 
 - A sha that differs, a gate that fails or a read that fails: stop and report, no rerun without the Dean.
-- A training run that stopped part way is not resumed without the Dean.
+- A training run that stopped part way restarts from step 0 (its time counted); it is never resumed from a partial
+  state. A read of sets 90-92 that stopped part way is never used or redone in part: the read fails.
 - A missing read or guard fails its rule.
 
 ## Log
@@ -112,10 +128,13 @@ keep the RTX 6000 PRO and re-read there with run.command.
   Dean-OK'd control queue of `PREREG-4800.md` with the seed as a variable, plus seed 0's draw, the two caps and the
   stop on a failed guard. The config gate was checked against the drawn configs of seeds 1 and 2 on halo-gpu. It
   starts when the Dean has read it, and it reads nothing of sets 90-92.
-- Dec 12 17:25Z: final-read queue and rule written, not launched, before any read of sets 90-92: `s618-q-h200-final.sh`
-  (sha256 7bd81f20), rule `s618-rule-h200.py` (sha256 86ca8aea; the queue refuses a rule with another hash), launched
-  through `s618-launch-h200-final.sh` and `s618-holder-h200-final.sh`. They are the Dean-OK'd final read of
-  `PREREG-4800.md` with the `v2-H200` seeds in place of the 4,800 seeds and no control arm. On synthetic reads, the new
-  rule prints the same F1, F1-pair, F2 and F2-canvas numbers as the old one, and its outcome line gives PASS, NOT-WORSE
-  and WORSE on inputs built for each. The queue starts only after the training queue's SH2_DONE with three guards
-  passed, the outside review and the Dean's OK.
+- Dec 12 17:16Z: final-read queue and rule written, not launched, before any read of sets 90-92. On synthetic reads
+  the rule prints the same F1, F1-pair, F2 and F2-canvas numbers as the Dean-OK'd `PREREG-4800.md` rule, with
+  `v2-H200` in place of the 4,800 seeds, and its outcome line gives PASS, NOT-WORSE and WORSE on inputs built for each.
+- Dec 12 17:17Z: amended after the outside pre-read review (Pope 17:14Z, items 1-8), before any guard result or read.
+  Frozen files outside the repository, sha256: training queue `s618-q-h200-train.sh` 2abafc76 (replaces s617's 865e2666:
+  adds the filed-seed guards, the 2.4 h guard cap, the crash rule and the pooled per-area report), its launcher
+  `s618-launch-h200-train.sh` 8c8fe7cf and holder `s618-holder-h200-train.sh` 3b0527ef; final-read queue
+  `s618-q-h200-final.sh` cd0eee03, rule `s618-rule-h200.py` 86ca8aea (rules on the clean ids; the queue refuses a rule with
+  another hash), launcher `s618-launch-h200-final.sh` 4bfd7ceb, holder `s618-holder-h200-final.sh` 308f9712. The final read
+  starts only after the training queue's SH2_DONE with the three `v2-H200` guards passed and the Dean's OK.
