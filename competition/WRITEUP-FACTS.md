@@ -15,8 +15,8 @@ the team's run-log folder, with the first 16 hex characters of their sha256; the
 | Data | the kit's UltraChat rows (`HuggingFaceH4/ultrachat_200k`, `train_sft`, revision `8049631c405ae6576f93f445c6b8166f76f5505a`) |
 | Base | `85b2d5569cf63d621ebe72243f0675e353854675` (whitecircle/halo competition) |
 | Measured head | `b51d4d543c2ed89b00714f8a6cb4dc251b8b280e` (code `b46b28823ee695cf50d22a632b911934893aef8e` + docs) |
-| Branch | `opt/inkling-swiglu` = base + 2 commits; the manifest commit on top changes no code |
-| Diff vs base | 6 files, +217/-12: `halo/kernels/fused_glu.py`, `halo/distributed/expert_parallel/families/inkling2.py`, `tests/cpu/parallelism/test_fused_glu_activation_gates.py`, `tests/gpu/kernels/test_fused_glu.py`, `agent-docs/models/inkling2.md`, `agent-docs/optimization/liger-kernels.md` |
+| Branch | `alt/opt-inkling-combined` dc8ee49c = `opt/inkling-swiglu` 4682226f merged with work's data-preparation changes; the competition files sit on top and change no code |
+| Diff vs base | Outside `competition/`: 15 files, +535/-62. Data preparation: 9 files, +318/-50, the opt-mistral entry's code byte for byte; the two sets share no file. Step time: 6 files, +217/-12: `halo/kernels/fused_glu.py`, `halo/distributed/expert_parallel/families/inkling2.py`, `tests/cpu/parallelism/test_fused_glu_activation_gates.py`, `tests/gpu/kernels/test_fused_glu.py`, `agent-docs/models/inkling2.md`, `agent-docs/optimization/liger-kernels.md` |
 | Hardware | 1x NVIDIA H200 on a Daytona sandbox, 24 CPUs; every run under the team's one-job GPU lock, 0 MiB GPU memory in use at the start of each run |
 | Sensitive paths | `halo/kernels/fused_glu.py` and `halo/distributed/expert_parallel/families/**` are in `.github/sensitive-paths`. The participant approved this exact scope on 2026-12-10 at 20:40 UTC, after reading the mechanism and blast radius, before the code was written. No dependency, lock, image, config key or environment variable is added |
 
@@ -101,6 +101,43 @@ loss_mean. Update record 240/240 parameters on every point, as the first base re
   upstream bit for bit (two dtypes), the switch keeping the upstream forward, and the resolver latching only the
   function it computes.
 - Ruff check and format clean on the touched files (log `1210T203221-bake-b46b28823e.log`).
+
+## Second phase: data preparation
+
+The three text-bake changes of the opt-mistral entry (branch `work`), the same code byte for byte: 9 files under
+`halo/data/`, `tests/cpu/data/` and `agent-docs/data/`, +318/-50 over `opt/inkling-swiglu` 4682226f. Merged with no
+code conflict. What they do and the data-side disclosures: the opt-mistral entry's SUBMISSION.md and `notes`.
+
+| Row | Base | Head | Unit | Gain | Checks on every repeat |
+|---|---|---|---|---|---|
+| `inkling2-small-data-processing-cpu16` | 3,249.6 | 4,759.9 | rows/s | 1.4648 | inputs, batch_digests, cold_launches, whole_launch |
+| `inkling2-small-tokenization-cpu16` | 3,662,371.8 | 5,496,941.9 | text-tokens/s | 1.5009 | inputs, batch_digests, cold_launches, whole_launch |
+
+- Rows: rows.yaml times Inkling-2-Small's tokenizer and says Inkling-2-Mini ships the same one (same sha256 and
+  digests), so the rows cover Mini.
+- Judged by `compare.py run <row> --base 85b2d556 --repeats 3` at dc8ee49c, 3 interleaved repeats a side,
+  one discarded warm-up launch a side; `modified` false, kit not modified. HF Jobs job `6b1d227683f78225c4a0e323`; the job applied
+  dc8ee49c as a diff over the base and checked the tree (b7a5783a), so the result files name its local commit
+  3873a6ea.
+  Hardware: CPU only: 16 map workers pinned to 16 physical cores, one hardware thread each, of a 32-vCPU HF Jobs cpu-performance machine (AMD EPYC 7R13 Processor, 2 threads per core, 2 NUMA nodes, the 16 cores split across them); the row uses no GPU. The kit reports 16 map workers on CPUs 0-15.
+  Result files: `competition/results/<row>/result.json`.
+- The opt-mistral entry lists both rows from the Dean's run at work 391f2110 on the 16 CPUs of an RTX PRO 6000 node, a
+  different host, so the absolute rates differ.
+- No step-time path touched: the data files act while the dataset is prepared, before step 1. `halo/kernels/`,
+  `halo/distributed/`, `halo/models/`, `halo/trainers/` and `tests/gpu/` are byte-identical to 4682226f, so the H200
+  result above was not re-measured on dc8ee49c.
+- Tests at dc8ee49c: ruff check and format clean (job `6b1d227683f78225c4a0e323`); CPU tests in job `6b1d2cdbcc12545d65653cd4` (`tests/cpu/conventions`, the three touched
+  `tests/cpu/data` files, `tests/cpu/parallelism/test_fused_glu_activation_gates.py`): 855 passed, 24 skipped, 1 failed: test_routing_pinned_on_its_own_picks_changes_nothing[gpt_oss], a cosine-similarity tolerance on a gpt_oss bf16 gradient (0.9999 against > 0.9999), which fails the same way at base_commit on the same machine type (HF Jobs job 6b1d2f6783f78225c4a0ff22); neither side changes that test or the gpt_oss path. The GPU test
+  `tests/gpu/kernels/test_fused_glu.py` is unchanged by the merge and did not run in these CPU-only jobs.
+- The organizers weight each phase's gain by its share of baseline runtime (admin, Discord, Dec 11); we report both
+  phases and do not combine them.
+
+Reproduce (CPU only, no GPU):
+
+```bash
+python scripts/benchmarks/reference/compare.py run inkling2-small-data-processing-cpu16 --base 85b2d5569cf63d621ebe72243f0675e353854675 --repeats 3
+python scripts/benchmarks/reference/compare.py report <root>/results/inkling2-small-data-processing-cpu16
+```
 
 ## What is not claimed
 
