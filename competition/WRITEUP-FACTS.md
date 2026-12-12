@@ -112,8 +112,11 @@ No config key, environment variable or dependency added. No path in `.github/sen
    the Arrow list buffers instead of reading each row into Python on the workers. tok s1 (COORD Results 00:52Z Dec 2,
    Qwen3 row): filter 3.6-4.2 s -> 0.04 s; row 5.62 M -> 6.87 M text-tokens/s, 1.222.
 
-Output: batch_digests compares input_ids and seq_lengths of every output row in order; equal on every repeat of
-every row above.
+Output: batch_digests compares every output row in order: input_ids only on the tokenization rows (kit
+`preparation.py` `TOKEN_COLUMNS = ("input_ids",)`), input_ids and seq_lengths on the packed data-processing rows
+(`PACKED_COLUMNS`); equal on every repeat of every row above. Not digested by the kit: attention_mask, column dtypes;
+attention_mask is checked only by `test_text_mode_ids_match_one_tokenizer_call_per_document` (Qwen3-0.6B, CPU). Wording
+corrected Pope 06:14Z Dec 12 (it said input_ids and seq_lengths for every row).
 
 ## Tests (wording to keep: do not write "tests pass")
 

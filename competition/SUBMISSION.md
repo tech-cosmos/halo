@@ -23,8 +23,10 @@ the fork start method the map workers inherit the map callable with the parent's
 `halo/data/pipeline/coordinated_map.py`). They no longer unpickle a copy of it and its tokenizer, and other start
 methods keep the pickle-once path. The rejected-row filter builds its keep mask in one process over the Arrow buffers
 (`valid_token_rows`, `halo/data/pipeline/rejected_rows.py`) instead of reading every row into Python on the workers.
-The baked rows are the base's bit for bit: the kit's `batch_digests` check compares the `input_ids` and `seq_lengths`
-of every output row, in order.
+The baked rows are the base's bit for bit as far as the kit checks: its `batch_digests` check compares the `input_ids`
+of every output row, in order, on the tokenization rows (the headline among them), and `input_ids` and `seq_lengths` on
+the packed data-processing rows. The kit digests neither `attention_mask` nor column dtypes; a CPU test checks
+`attention_mask` against one tokenizer call per document, on Qwen3-0.6B only.
 
 Other differences from the base. Text mode with a `text_field` naming no column raises before the map. The filter
 raises on an id or mask column that is not a list of integers, and runs in one process whatever `num_proc` says.
