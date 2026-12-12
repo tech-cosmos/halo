@@ -35,10 +35,11 @@ the filed SFT recipe, unchanged, on another card.
 
 1. Train seed 1, then guard it; train seed 2, then guard it; train seed 0, then guard it. Seed 0's draw runs on the CPU
    while seed 1 trains. A seed that fails its guard stops the queue: no further seed trains and the final read does not
-   run. A seed whose training stops part way (a crash, a lost box) restarts from step 0, and the time it spent counts
-   against the training cap.
-2. Then the filed seeds 0-2 are guarded on the H200 with the same script, so both sets are guarded on one card. This
-   is reported, not a gate: a filed seed with an area wholly below 0 there goes to the Dean at once and changes nothing
+   run. A seed whose training stops part way (a crash, a lost box) stops the queue; on the Dean's word it is relaunched
+   and the seed restarts from step 0, the stopped run's time counting against the training cap.
+2. Then, in a separate queue, the filed seeds 0-2 are guarded on the H200 with the same script, so both sets are
+   guarded on one card. It runs whether the training queue ends with all seeds or on a failed guard. This is reported,
+   not a gate: a filed seed with an area wholly below 0 there goes to the Dean at once and changes nothing
    here.
 3. Dev set 3 is read at checkpoint 2,400 of each seed (filed seeds: .880 / .904 / .888 seen). Reported, no rule.
 4. Then one queue with every read of sets 90-92. It starts only after the outside review of this text and the Dean's
@@ -132,9 +133,14 @@ put on the RTX 6000 PRO row.
   the rule prints the same F1, F1-pair, F2 and F2-canvas numbers as the Dean-OK'd `PREREG-4800.md` rule, with
   `v2-H200` in place of the 4,800 seeds, and its outcome line gives PASS, NOT-WORSE and WORSE on inputs built for each.
 - Dec 12 17:17Z: amended after the outside pre-read review (Pope 17:14Z, items 1-8), before any guard result or read.
-  Frozen files outside the repository, sha256: training queue `s618-q-h200-train.sh` 2abafc76 (replaces s617's 865e2666:
-  adds the filed-seed guards, the 2.4 h guard cap, the crash rule and the pooled per-area report), its launcher
-  `s618-launch-h200-train.sh` 8c8fe7cf and holder `s618-holder-h200-train.sh` 3b0527ef; final-read queue
-  `s618-q-h200-final.sh` cd0eee03, rule `s618-rule-h200.py` 86ca8aea (rules on the clean ids; the queue refuses a rule with
-  another hash), launcher `s618-launch-h200-final.sh` 4bfd7ceb, holder `s618-holder-h200-final.sh` 308f9712. The final read
-  starts only after the training queue's SH2_DONE with the three `v2-H200` guards passed and the Dean's OK.
+- Dec 12 17:18Z: training queue launched as the Dean read and OK'd it (`s617-q-h200-train.sh` 865e2666, guard cap 4,320 s
+  for the three `v2-H200` guards), at de80e7c3; seed 1 started 17:18:34Z. A first launch at 17:16Z was refused by the
+  launcher's own already-running check, which matched its own command line; nothing ran. The check is anchored now
+  (`s617-launch-h200-train.sh` be7b5c53).
+- Frozen files outside the repository, sha256: filed-seed guard queue `s618-q-filed-guards.sh` c4909398 (item 5, run
+  after the training queue ends; its cap is 8,640 s minus what the training queue's guards spent; it also prints the
+  pooled per-area report of item 4), launcher `s618-launch-filed-guards.sh` 8c7a61e8, holder
+  `s618-holder-filed-guards.sh` c80071c0; final-read queue `s618-q-h200-final.sh` cd0eee03, rule `s618-rule-h200.py`
+  86ca8aea (rules on the clean ids; the queue refuses a rule with another hash), launcher `s618-launch-h200-final.sh`
+  234db7eb, holder `s618-holder-h200-final.sh` 308f9712. The final read starts only after the training queue's SH2_DONE
+  with the three `v2-H200` guards passed and the Dean's OK.
