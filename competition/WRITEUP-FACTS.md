@@ -48,6 +48,13 @@ Registered rules (RULE; PREREG): (1) anchor minus earlier, all 8 clean, interval
 area wholly below 0 on any anchor seed: PASS. Claim = the paired +.088; .670 (sets 7-9, RTX 6000 PRO) against .750
 (sets 70-72, H200) is not a gain (SUB).
 
+Training card. Anchor adapters: H200 (SM 9.0 in RUNS `train/anchor-s*/sft.log`); gradient norm above the clip 1.0 on
+0.4 / 0.3 / 0.3% of 2,400 logged steps, step-1 norm 2.41 / 2.23 / 2.19. Earlier adapters: RTX 6000 PRO, the team's box
+when they trained (trainer_state.json logs no card); 36.1 / 61.9 / 54.4%, step-1 norm 13.00 / 13.94 / 10.19 (HF
+tech-cosmos-halo/halo-svg-qwen3-4b-lora@cba10aed `seed*/trainer_state.json`; script output
+`state/sft/logs/s595-gradnorm.out`). The +.088 changes recipe and training card at once; the two effects are not
+separated (SUB).
+
 Guard per anchor seed (`general_check.py` with a base run in the same queue on the same H200, adapter minus base,
 paired 95%; GSM8K 300, MMLU 400, IFEval 446, BFCL 300; base side byte-identical across the three runs, 0 of 1,446
 rows differ). Source: SUB, from the queue output on the GPU host.

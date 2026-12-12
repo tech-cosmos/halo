@@ -46,6 +46,7 @@ in one queue on eval sets 70, 71 and 72, once, after the three anchor adapters e
 anchor adapters pass **0.750** on average (seeds 0, 1, 2: 0.745, 0.749, 0.757) and the earlier adapters, trained
 without anchor rows, **0.663**: **+0.088**, 95% interval +0.066 to +0.108 (paired bootstrap over the specs, mean of
 three seeds a side).
+The two sides also trained on different cards. The anchor adapters trained on the H200, where the gradient norm passed the clip of 1.0 on 0.3 to 0.4% of the 2,400 steps. The earlier adapters trained on the RTX 6000 PRO, where it passed on 36%, 62% and 54%. So the +0.088 changes the recipe and the training card together, and we have not separated the two effects.
 
 The base model passes 0.199, and the anchor adapters beat it by +0.551 (+0.510 to +0.596).
 These numbers count the 593 specs that are not near any training spec; the other 7 (4 count, 3 relative) were listed
