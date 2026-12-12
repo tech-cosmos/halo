@@ -150,6 +150,31 @@ corrected Pope 06:14Z Dec 12 (it said input_ids and seq_lengths for every row).
 
 None of the six is in a file the change touches.
 
+The rows above are the Dec 4 run at 391f2110, whose halo/, tests/, scripts/, pyproject.toml and uv.lock equal 50888271's and c2d45c84's.
+
+### Whole CPU suite on HF Jobs (Dec 12)
+
+Whole CPU suite on HF Jobs (AMD EPYC 7R13; HF offers no Intel CPU flavor), at work 50888271 (code of c2d45c84).
+A single clean whole-suite run was not obtained on HF hosts: both whole-suite runs were cut by their time limit.
+
+| Check | Result | Log |
+|---|---|---|
+| ruff check . + ruff format --check . | rc 0, 2,539 files | job 6b1d8f4e |
+| whole suite, cpu-xl 16 vCPU, -n 12, cut at 76% (5,400 s) | 18,810 passed, 1,153 skipped, 14 failed (unnamed: cut before the summary), 0 errors | job 6b1d77d2, runs/1212T1635Z-508882711981-bake-cpusuite |
+| whole suite, cpu-performance 32 vCPU, -n 28, cut at 97% (3,600 s) | 23,867 passed, 1,876 skipped, 395 failing ids, no base verdict | job 6b1d8f4e, runs/1212T1815Z-508882711981-bake-cpusuite |
+| the 395, by traceback (one cause per id) | 381 host resource or setup: thread/pid limit 215, rank SIGSEGV/SIGABRT 82, collective or store stall 59, Qwen3-0.6B missing from the unseeded HF cache inside a torchrun rank 21, sandbox Errno 22 2, test_sandbox_multilang module error 1 (28 error lines, Errno 22), interrupted by the cut 1; 1 known AMD base failure (test_ep_grad_scoring [gpt_oss]); 13 with no resource sign. 294 of the 395 are in tests/cpu/parallelism | bake logs/s298-failures.tsv |
+| targeted job, head c2d45c84 and base 85b2d556 on one host, -n 8 | the 13: 3 pass both, 10 fail both with the same assertion (test_fsdp2_mixed_image_rows x7, test_reference_provenance every_other_file, reasoning_key_render roster, sandbox_faults recursion-limit[bubblewrap]); no id fails at head only | job 6b1da393, runs/1212T1942Z-c2d45c84cca0-bake-targeted |
+| same job: the 15 data/conventions files cut in 6b1d8f4e | 29 of 99 test functions ran (bake's 101 counted 2 names defined inside a string in test_cpu_tier_gloo_groups.py) (174 ids: 149 pass both, 24 skip both, 1 one side only); the 2 tests/cpu/data failures of 6b1d8f4e (thread limit) pass both | job 6b1da393 |
+| relaunch: the 70 remaining functions (+1 id) | ran nothing: 0 items collected at head and base (bake's list held the 2 non-test names; pytest under xdist collected nothing, no error printed) | job 6b1da92f, runs/1212T2006Z-c2d45c84cca0-bake-targeted |
+| last job: the same 15 files passed by path, head then base, -n 8, collect-only gate at head first | gate: 312 items, 121 functions collected, all 99 found. Head: all 312 ran, 276 passed, 36 skipped, 0 failed (283 s); of the 99 functions 96 pass, 3 skip (tokenizer not in the unseeded HF cache: Qwen3-0.6B, Mistral-Small-4, gpt-oss-20b). Base: cut by the job's 0.30 USD cap after 222 s, 266 of 312 ran: 238 pass both, 28 skip both, no failure on either side; 76 of the 99 functions pass both, 2 skip both, 21 ran at head only (preference_normalization, prefix_lm_collators, one each in preference_empty_replies and preference_template_columns) | job 6b1daedd, runs/1212T2030Z-c2d45c84cca0-bake-files |
+
+No file holding one of the 395 failing ids imports a changed module (coordinated_map, rejected_rows, text_rows, preprocessed/tokenization) directly
+(grep at 50888271; transitive imports not traced). In the targeted jobs (head and base on one host) no id failed at head only; the 381 resource failures were never run at base.
+Not all 381 are multi-rank gloo tests:
+215 are thread/pid-limit failures (OpenBLAS pthread_create under -n 28), incl. the 2 tests/cpu/data ids.
+
+Every one of the 99 data/conventions functions ran at head on HF in job 6b1daedd and none failed (3 skip for an uncached tokenizer); 21 have no base run on that host, which is only needed to classify a head failure, and there was none.
+
 ## Tried and dropped
 
 | Idea | Result | Source |
