@@ -156,3 +156,8 @@ put on the RTX 6000 PRO row.
   0f12584f. Steps 1-2 loss .3603/.3689, grad_norm 2.109/1.969; median grad_norm over steps 1-300 .295; 0.7% of the 2,400
   logged steps clipped. Adapter `checkpoint-2400` sha256 72c1187f, HF runs `prereg-h200/train/v2-H200-seed2` @a8dd6970.
   Dev-3, reported with no rule: seen .952, held .773. Guard `v2-H200-s2` started 20:10:23Z.
+- Dec 12 20:29Z: guard `v2-H200-s2` PASS in 1,146 s on the H200 (guards spent 2,304 s of the 4,320 s cap), base side
+  equal to `v2-H200-s1`'s on all 1,446 items (base.json differs only in its `seconds` field). Math -.017 [-.037, +.003]
+  n300; knowledge -.013 [-.033, +.005] n400; instructions +.029 [-.011, +.070] n446; tools +.017 [-.007, +.040] n300.
+  No area wholly below 0. HF runs `prereg-h200/guard/v2-H200-s2` @afdd2b53. Seed-0 draw done (4d8c3c0c, anchors
+  f19cc44d); seed 0 started training at 20:29:29Z, 1.83 s/step, 7,061 s of the train cap left.
