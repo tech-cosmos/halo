@@ -79,10 +79,11 @@ python scripts/benchmarks/reference/compare.py measure mistral-small-4-tokenizat
 ```
 
 Run it in a checkout of `base_commit` and in this one: the last line of each starts with `REFERENCE_RESULT` and holds
-the same `batch_digests_sha256`. The row runs on CPUs only, so `run.hardware` is empty; it was measured on the
-16 CPUs of an RTX PRO 6000 Blackwell node. From a fresh clone of the sandbox's mirror of the pushed commit, with empty
-caches, the Gemma 4 row's command took 52 s cold and 29 s warm here (65 s and 40 s on `base_commit`), so `run.minutes`
-is 1; the cold time includes downloading the public data and tokenizer. This row's own fresh-clone time is not measured.
+the same `batch_digests_sha256`. The row runs on CPUs only, so `run.hardware` is empty; it was measured on the 16 CPUs
+of an RTX PRO 6000 Blackwell node. From a fresh clone with empty caches and no HF token, `run.command` took 61.9 s cold
+and 35.6 s and 35.9 s warm, against 70.8 s cold and 44.7 s twice warm on `base_commit`, so `run.minutes` is 1; the cold
+time includes downloading the public data and tokenizer. That timing ran on another machine than the headline, an H200
+node with 24 vCPUs (Xeon Platinum 8592+), alone on the box.
 
 ## What it builds on
 
