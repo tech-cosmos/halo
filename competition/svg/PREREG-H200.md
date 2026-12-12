@@ -107,7 +107,7 @@ keep the RTX 6000 PRO and re-read there with run.command.
 
 ## Log
 
-- Dec 12 17:25Z: training queue written, not launched. Files outside the repository: `s617-q-h200-train.sh` (sha256
+- Dec 12 17:09Z: training queue written, not launched. Files outside the repository: `s617-q-h200-train.sh` (sha256
   865e2666), launched through `s617-launch-h200-train.sh` and `s617-holder-h200-train.sh`. It is the
   Dean-OK'd control queue of `PREREG-4800.md` with the seed as a variable, plus seed 0's draw, the two caps and the
   stop on a failed guard. The config gate was checked against the drawn configs of seeds 1 and 2 on halo-gpu. It
