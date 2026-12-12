@@ -1,13 +1,13 @@
 """The gradient-checkpointing plan: which text decoder layers a run checkpoints, chosen from one fully checkpointed
-step. Removing a checkpoint boundary can change the addition order of gradients through shared residuals."""
+step. Looped layers can keep their activations behind the original backward boundaries."""
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
 import torch
+from torch.utils.checkpoint import detach_variable
 from transformers.modeling_layers import GradientCheckpointingLayer
 
 from halo.models.introspection.module_tree import backbone_with_layers, decoder_layers
@@ -66,6 +66,35 @@ class GradientCheckpointingPlan:
     finished: bool = False
     version: int = RUN_PLAN_VERSION
     retained_layers: list[int] = field(default_factory=list)
+
+
+class RetainedLayer(torch.autograd.Function):
+    """Run a reentrant layer once, keeping its local graph for the nested backward.
+
+    The detached inputs keep gradient accumulation across shared residuals and repeated calls in the same
+    order as a reentrant checkpoint. Only the source of the local graph changes.
+    """
+
+    @staticmethod
+    def forward(ctx, function, *inputs):
+        ctx.leaves = detach_variable(inputs)
+        with torch.enable_grad():
+            result = function(*ctx.leaves)
+        single = isinstance(result, torch.Tensor)
+        ctx.outputs = (result,) if single else tuple(result)
+        detached = tuple(x.detach() if isinstance(x, torch.Tensor) else x for x in ctx.outputs)
+        return detached[0] if single else detached
+
+    @staticmethod
+    def backward(ctx, *grads):
+        pairs = [
+            (y, g) for y, g in zip(ctx.outputs, grads, strict=True) if isinstance(y, torch.Tensor) and y.requires_grad
+        ]
+        if not pairs:
+            raise RuntimeError("A retained layer has no differentiable output. Check which inputs require gradients.")
+        outputs, gradients = zip(*pairs, strict=True)
+        torch.autograd.backward(outputs, gradients)
+        return (None, *(x.grad if isinstance(x, torch.Tensor) else None for x in ctx.leaves))
 
 
 def refusal_reasons(ctx: PlanContext) -> list[str]:
@@ -216,9 +245,7 @@ def plan_layers(model: torch.nn.Module) -> list[GradientCheckpointingLayer]:
     return layers if all(isinstance(layer, GradientCheckpointingLayer) for layer in layers) else []
 
 
-def apply_checkpointing_policy(
-    model: torch.nn.Module, every_n_layers: int, *, retained_layers: Sequence[int] = ()
-) -> int:
+def apply_checkpointing_policy(model: torch.nn.Module, every_n_layers: int) -> int:
     """Only the flags move, as ``gradient_checkpointing_disable``/``enable`` would replace the installed scoped
     checkpoint function. Returns the count checkpointed."""
     layers = plan_layers(model)
@@ -227,7 +254,5 @@ def apply_checkpointing_policy(
             f"{type(model).__name__} has no text decoder GradientCheckpointingLayer to set a policy on."
         )
     for index, layer in enumerate(layers):
-        layer.gradient_checkpointing = (
-            every_n_layers != CHECKPOINTING_OFF and index % every_n_layers == 0 and index not in retained_layers
-        )
+        layer.gradient_checkpointing = every_n_layers != CHECKPOINTING_OFF and index % every_n_layers == 0
     return sum(layer.gradient_checkpointing for layer in layers)

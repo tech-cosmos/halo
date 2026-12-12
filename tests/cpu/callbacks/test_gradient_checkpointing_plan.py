@@ -922,7 +922,7 @@ def test_loop_plan_needs_full_passes_and_preserves_gradients_and_restart_floor(t
     callback.on_step_begin(config, state, None, model=model)
     loss, grads = step()
     callback.on_step_end(config, state, None, model=model)
-    assert funcs == [layer._gradient_checkpointing_func for layer in layers]
+    assert all(layer.gradient_checkpointing for layer in layers)
     if length < config.max_length:
         assert callback.plan is None and all(layer.gradient_checkpointing for layer in layers)
         return
@@ -930,21 +930,27 @@ def test_loop_plan_needs_full_passes_and_preserves_gradients_and_restart_floor(t
         assert callback.plan.retained_layers == [] and all(layer.gradient_checkpointing for layer in layers)
         return
     # 107 bytes of budget, 100 at full checkpointing and a byte per call. Seven calls fit.
-    retained = [i for i, layer in enumerate(layers) if not layer.gradient_checkpointing]
-    assert retained == callback.plan.retained_layers
+    retained = callback.plan.retained_layers
     assert sum(passes[i] for i in retained) == 7
     assert len(grads) == len(layers) and any(g.count_nonzero() for g in grads)
+    calls = []
+    handles = [
+        layer.self_attn.register_forward_pre_hook(lambda module, args, i=i: calls.append(i))
+        for i, layer in enumerate(layers)
+    ]
     new_loss, new_grads = step()
+    for handle in handles:
+        handle.remove()
+    for i, count in enumerate(passes):
+        assert calls.count(i) == count * (1 if i in retained else 2)
     assert new_loss.item() == loss.item()
-    # Removing a reentrant boundary after the loop regroups fp32 additions to the shared block-state gradient.
-    end = model.config.loop_layer_index_end
-    torch.testing.assert_close(new_grads[:end], grads[:end], rtol=1e-5, atol=1e-8)
-    torch.testing.assert_close(new_grads[end:], grads[end:], rtol=0, atol=0)
+    torch.testing.assert_close(new_grads, grads, rtol=0, atol=0)
     fingerprint = callback.plan.fingerprint
     assert restore_recompute_floor(str(tmp_path), fingerprint, len(layers)) == 1
     assert restore_recompute_floor(str(tmp_path), {**fingerprint, "layer_passes": []}, len(layers)) == 0
     callback.on_train_end(config, state, None)
     assert restore_recompute_floor(str(tmp_path), fingerprint, len(layers)) == 0
+    assert funcs == [layer._gradient_checkpointing_func for layer in layers]
 
 
 def test_the_script_hands_the_plan_the_rows_its_caller_names():

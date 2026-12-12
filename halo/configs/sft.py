@@ -331,8 +331,8 @@ class SFTScriptArguments(
         default="loop",
         metadata={
             "help": "loop (SFT default): on one GPU, measure a full-size checkpointed step of a looped text "
-            "decoder and keep layer activations that fit across all passes. This can change gradients and later "
-            "losses through rounding. MTP head_only sets loop to off. Other ineligible runs keep their policy. "
+            "decoder and use spare memory to keep layer activations across passes. The reentrant backward stays "
+            "in place. MTP head_only sets loop to off. Other ineligible runs keep their policy. "
             "auto: plan a layer interval for packed, non-looped text. off: keep the configured policy."
         },
     )

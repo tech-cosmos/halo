@@ -19,12 +19,13 @@ from halo.checkpoint.format import RUN_PLAN_FILE
 from halo.distributed.parallelism_config import ParallelismConfig
 from halo.hardware import detect_gpu_model
 from halo.log import info_logger
-from halo.models.gradient_checkpointing import in_backward_pass
+from halo.models.gradient_checkpointing import in_backward_pass, scoped_checkpoint_func
 from halo.models.gradient_checkpointing_plan import (
     PLAN_OFF_REMEDY,
     RUN_PLAN_VERSION,
     GradientCheckpointingPlan,
     PlanContext,
+    RetainedLayer,
     StepMemory,
     apply_checkpointing_policy,
     candidate_policies,
@@ -318,6 +319,7 @@ class GradientCheckpointingPlanCallback(TrainerCallback):
         self.plan: GradientCheckpointingPlan | None = None
         self._steps_begun = 0
         self._probe: StepMemoryProbe | None = None
+        self._original_checkpoints: dict[torch.nn.Module, Callable] = {}
 
     def on_step_begin(self, args, state, control, model=None, **kwargs):
         self._steps_begun += 1
@@ -354,7 +356,14 @@ class GradientCheckpointingPlanCallback(TrainerCallback):
             every_n, predicted = resolve_policy(world, self.context.num_layers, budget, self.floor_index)
         self.plan = GradientCheckpointingPlan(every_n, self.context.fingerprint, retained_layers=retained)
         agree_plan(self.plan)
-        apply_checkpointing_policy(model, every_n, retained_layers=retained)
+        if passes:
+            layers = plan_layers(model)
+            for index in retained:
+                layer = layers[index]
+                self._original_checkpoints[layer] = layer._gradient_checkpointing_func
+                layer._gradient_checkpointing_func = scoped_checkpoint_func(RetainedLayer.apply)
+        else:
+            apply_checkpointing_policy(model, every_n)
         save_gradient_checkpointing_plan(args.output_dir, self.plan)
         if passes or is_global_main_process():
             gib = 2**30
@@ -372,6 +381,9 @@ class GradientCheckpointingPlanCallback(TrainerCallback):
             )
 
     def on_train_end(self, args, state, control, **kwargs):
+        for layer, checkpoint in self._original_checkpoints.items():
+            layer._gradient_checkpointing_func = checkpoint
+        self._original_checkpoints.clear()
         if self.plan is not None:
             save_gradient_checkpointing_plan(args.output_dir, replace(self.plan, finished=True))
 
