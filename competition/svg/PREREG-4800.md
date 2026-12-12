@@ -253,8 +253,8 @@ three 4,800 adapters and the base there with run.command. An H200 number is neve
   with optimizer state against every 100 without, and v2's three resumes. None of those reaches steps 1-2: at
   lr 0 both see the untouched base weights and the same rows. Seed 0: loss .3676 vs .3672, grad norm 11.0 vs 2.2.
   Seed 1 (draw 677fb687), steps 1-2: loss .3983/.3388 vs .3995/.3378, grad norm 18.1/26.4 vs 4.06/2.23. The v2 seeds
-  trained on the RTX PRO 6000 (compute capability 12.0, Blackwell image); the 4,800 seeds on a Hopper H100 or H200
-  (Hopper image, FA3).
+  trained on the RTX PRO 6000 (compute capability 12.0, Blackwell image; the saved log tails do not name the attention
+  kernel); the 4,800 seeds on a Hopper H100 or H200 (seed 1's log: `flash_attention_2`, no FA3 in that image).
 - So the grad-norm gap comes with the card and image, not with the recipe. In the comparison of 4,800 seeds 1-2 with v2
   seeds 1-2, the step count and the card change together. The writeup can say "the same recipe trained twice as long"
   only beside the line that the v2 seeds trained on another card, whose gradient norms at identical weights read 4-12x
