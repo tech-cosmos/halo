@@ -59,6 +59,26 @@ Seconds = median launch to exit base/head.
 Seconds columns are from the Dean's s96 report.txt files (state/dean/artifacts/s96/<row>/), copied in
 state/bake/facts-opt-gemma.md.
 
+## Second machine type: the data-processing row
+
+Source: `competition/results/hf-cpu-performance/mistral-small-4-data-processing-cpu16/result.json`, its `compare.py
+report` output and host files, HF Jobs job 6b1d6503cc12545d6565bbe1 (bake s290, Dean 15:14Z Dec 12). Head 50888271
+applied as a diff over `base_commit` in the job, tree checked equal to the commit's; halo/, tests/, scripts/ and
+agent-docs/ equal 391f2110's. `compare.py run mistral-small-4-data-processing-cpu16 --base 85b2d556 --repeats 3` under
+`taskset` on 16 map workers pinned to 16 physical cores, one hardware thread each, of a 32-vCPU HF Jobs
+cpu-performance machine (AMD EPYC 7R13 Processor, 2 threads per core, 2 NUMA nodes); the row uses no GPU, CPUs
+0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15.
+
+| Item | Base | Head |
+|---|---|---|
+| rows/s (whole sample) | 3,515.8 | 5,169.0 |
+| gain (kit's judgment) | | 1.4702, outside noise, verdict pass |
+| launch to exit, median s | 44.2 | 35.3 |
+| checks on every repeat | | inputs, batch_digests, cold_launches, whole_launch: ok |
+| ruff check | | rc 0 |
+
+The RTX-box result for this row (1.428, table above) and this one are different hosts: compare ratios, not rates.
+
 ## Per-change split
 
 Measured on gemma4-26b-a4b-tokenization-cpu16 only, NOT on the Mistral row (no split exists for it). Log
@@ -151,7 +171,8 @@ None of the six is in a file the change touches.
 
 - The row uses no GPU. Measured on the 16 CPUs of an NVIDIA RTX PRO 6000 Blackwell Server Edition node (log header
   lines); `run.hardware` is "" because the row is CPU-only. CPU model of the Dec 4 host: not recorded.
-- One machine type, one corpus sample (FineWeb-Edu). Fewer cores and other corpora: not measured.
+- Headline on one machine type, the data-processing row on two (RTX box and HF cpu-performance); one corpus sample
+  (FineWeb-Edu). Fewer cores and other corpora: not measured.
 - Chat and VLM bakes get changes 2 and 3 only; no row times them.
 - Under spawn or forkserver change 2 does not apply: not measured.
 - A tokenizer without a fast backend or with an overridden call keeps the call, with no test of its own; CPU tests

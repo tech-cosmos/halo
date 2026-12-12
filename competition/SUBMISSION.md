@@ -68,6 +68,10 @@ with every check ok. Each row's `result.json` is under `competition/results/`.
 | `inkling2-small-data-processing-cpu16` | 4,975.9 | 7,049.7 | rows/s | 1.417 |
 | `gpt-oss-20b-tokenization-cpu16` | 5,605,182.3 | 7,816,283.6 | text-tokens/s | 1.394 |
 
+The data-processing row was also judged on a second machine type, an HF Jobs cpu-performance machine (AMD EPYC 7R13
+Processor, 16 physical cores pinned), with the same code: 3,515.8 -> 5,169.0 rows/s, gain 1.4702, every check ok. Its
+`result.json` is `competition/results/hf-cpu-performance/mistral-small-4-data-processing-cpu16/result.json`.
+
 ## How to reproduce
 
 ```bash
@@ -86,11 +90,12 @@ is 1; the cold time includes downloading the public data and tokenizer. This row
 
 ## Limits
 
-One machine type and one corpus sample (FineWeb-Edu) were measured. Chat and VLM bakes get the inherited callable
-and the Arrow filter only, and no row times them. Under spawn or forkserver the inherited callable does not apply and
-was not measured. A tokenizer without a fast backend, or with an overridden call, keeps the tokenizer call with no
-test of its own; no row times any fallback. `test_main_first_wrapper_diverges_the_collective_sequence` fails on a
-one-GPU machine at `base_commit` as well as here: its second rank asks for a GPU the machine lacks.
+The headline was measured on one machine type and the data-processing row on two, over one corpus sample
+(FineWeb-Edu). Chat and VLM bakes get the inherited callable and the Arrow filter only, and no row times them. Under
+spawn or forkserver the inherited callable does not apply and was not measured. A tokenizer without a fast backend, or
+with an overridden call, keeps the tokenizer call with no test of its own; no row times any fallback.
+`test_main_first_wrapper_diverges_the_collective_sequence` fails on a one-GPU machine at `base_commit` as well as
+here: its second rank asks for a GPU the machine lacks.
 
 ## Acknowledgment
 
