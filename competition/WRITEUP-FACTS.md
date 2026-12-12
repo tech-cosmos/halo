@@ -10,6 +10,7 @@ Source keys:
   and state/dean/NOTES-dean.md.
 - README = competition/asm/train/README.md (at 27bbc075 it sat in a folder named after the cluster, renamed since).
 - HF = the private model repo `tech-cosmos-halo/asm-nemotron-runs`, written as folder @ revision.
+- run.command downloads `asm-nemotron-runs` at `--revision 315ca70f36685a40ff0ec803808a2cae9f041c17` (HF main at 06:21Z Dec 12); the pin was added after the run.minutes timing (COORD Pope 06:14Z Dec 12). gcc, binutils and bubblewrap are apt packages of the host, versions not pinned (YAML limitations).
 - HF final79 = the sets 7-9 rows, uploaded by the Dean (s425) from the copies bake s187 used, at revision 315ca70f; each file's
   sha256 equals the halo-gpu original (final79/remote.sha, 12 of 12 checked after the upload).
 
