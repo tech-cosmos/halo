@@ -175,7 +175,9 @@ Image probe spend on Modal: $112.11 without the $0.43 image build (facts sheet).
 
 ## Reproduce
 
-- Headline (`run.command`, one GPU): `hf download tech-cosmos-halo/halo-svg-ministral-3-8b-lora --local-dir
+- `--revision e1b82e65...` added Pope 06:14Z Dec 12: it is the adapter repo's `main` at that time (last commit
+  2026-12-06T22:49:55Z) and the `artifacts` pin, so the command reads the same files as every earlier read.
+- Headline (`run.command`, one GPU): `hf download tech-cosmos-halo/halo-svg-ministral-3-8b-lora --revision e1b82e65b01b13a9ea623d847066945c3df555e2 --local-dir
   /tmp/svg/adapters && for s in 34 35 36; do python competition/svg/eval.py --seed $s --out /tmp/svg/eval/base-$s;
   for k in 0 1 2; do python competition/svg/eval.py --model /tmp/svg/adapters/seed$k --seed $s --out
   /tmp/svg/eval/seed$k-$s; done; done` (needs a read token while the repos are private).

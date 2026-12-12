@@ -96,7 +96,7 @@ Per-seed tables are in `notes`. The v1 record on sets 31-33 was 0.280 for the ba
 ## How to reproduce
 
 ```bash
-hf download tech-cosmos-halo/halo-svg-ministral-3-8b-lora --local-dir /tmp/svg/adapters &&
+hf download tech-cosmos-halo/halo-svg-ministral-3-8b-lora --revision e1b82e65b01b13a9ea623d847066945c3df555e2 --local-dir /tmp/svg/adapters &&
 for s in 34 35 36; do
   python competition/svg/eval.py --seed $s --out /tmp/svg/eval/base-$s
   for k in 0 1 2; do
