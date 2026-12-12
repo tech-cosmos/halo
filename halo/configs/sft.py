@@ -331,7 +331,7 @@ class SFTScriptArguments(
         default="loop",
         metadata={
             "help": "loop: on one GPU, measure a fully checkpointed step of a looped text decoder and keep "
-            "single-pass activations if they fit. Otherwise leave checkpointing unchanged. "
+            "layer activations that fit across all passes. Otherwise leave checkpointing unchanged. "
             "auto: plan a layer interval for packed, non-looped text. off: keep the configured policy."
         },
     )

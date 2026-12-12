@@ -35,6 +35,7 @@ from halo.models.gradient_checkpointing_plan import (
     refusal_reasons,
     reject_unplannable_run,
     resolve_policy,
+    resolve_retained_layers,
 )
 from halo.models.introspection.loops import is_looped, layer_passes
 from halo.runtime.consensus import (
@@ -101,6 +102,7 @@ class StepMemoryProbe:
         self._full_shape = full_shape
         self._forwards = [0] * len(self._checkpoint_funcs)
         self._replays = [0] * len(self._checkpoint_funcs)
+        self.retained_bytes = [0] * len(self._checkpoint_funcs)
         for index, (layer, checkpoint) in enumerate(self._checkpoint_funcs.items()):
             layer._gradient_checkpointing_func = self._measuring(checkpoint, index)
         self._early_stop = torch.utils.checkpoint.set_checkpoint_early_stop(False)
@@ -157,6 +159,7 @@ class StepMemoryProbe:
         output = function(*args, **kwargs)
         self._recompute.append(self._reader.allocated() - start)
         self._replays[index] += 1
+        self.retained_bytes[index] += self._recompute[-1]
         return output
 
 
@@ -195,7 +198,10 @@ def save_gradient_checkpointing_plan(directory: str, plan: GradientCheckpointing
         if is_fs_save_rank():
             os.makedirs(directory, exist_ok=True)
             with staged_file(directory, RUN_PLAN_FILE) as staged:
-                staged.write_text(json.dumps(asdict(plan), indent=1, sort_keys=True))
+                record = asdict(plan)
+                if not plan.retained_layers:
+                    record.pop("retained_layers")
+                staged.write_text(json.dumps(record, indent=1, sort_keys=True))
 
 
 def _read_gradient_checkpointing_plan(path: str) -> GradientCheckpointingPlan | None:
@@ -225,11 +231,11 @@ def restore_recompute_floor(output_dir: str, fingerprint: dict, num_layers: int)
     if is_global_main_process():
         mismatches = fingerprint_mismatches(record.fingerprint, fingerprint) if record is not None else []
         if world_floor:
-            policies = candidate_policies(num_layers, looped="layer_passes" in fingerprint)
+            interval = 1 if "layer_passes" in fingerprint else candidate_policies(num_layers)[world_floor]
             logger.warning(
                 f"A run that left {path} ended before it finished training on its checkpointing plan (an OOM, a "
                 f"crash or a preemption), so this run checkpoints at least one step more: every_n_layers="
-                f"{policies[world_floor]} or tighter (0 = off, 1 = every layer). Delete the "
+                f"{interval} or tighter (0 = off, 1 = every layer). Delete the "
                 f"file on every node to plan without that floor."
             )
         elif mismatches:
@@ -339,15 +345,25 @@ class GradientCheckpointingPlanCallback(TrainerCallback):
         )
         world = step_memory_across_ranks(reading)
         budget = plan_budget_bytes(world, self.total_device_bytes, self.context.ep_group_size)
-        every_n, predicted = resolve_policy(world, self.context.num_layers, budget, self.floor_index, passes=passes)
-        self.plan = GradientCheckpointingPlan(every_n_layers=every_n, fingerprint=self.context.fingerprint)
+        retained = []
+        if passes:
+            every_n, predicted = 1, world.peak
+            if not self.floor_index:
+                retained, predicted = resolve_retained_layers(world.peak, probe.retained_bytes, passes, budget)
+        else:
+            every_n, predicted = resolve_policy(world, self.context.num_layers, budget, self.floor_index)
+        self.plan = GradientCheckpointingPlan(every_n, self.context.fingerprint, retained_layers=retained)
         agree_plan(self.plan)
-        apply_checkpointing_policy(model, every_n)
+        apply_checkpointing_policy(model, every_n, retained_layers=retained)
         save_gradient_checkpointing_plan(args.output_dir, self.plan)
         if is_global_main_process():
             gib = 2**30
-            policies = candidate_policies(self.context.num_layers, looped=bool(passes))
-            floor = f", floored at every_n_layers={policies[self.floor_index]}" if self.floor_index else ""
+            floor = ""
+            if self.floor_index:
+                interval = 1 if passes else candidate_policies(self.context.num_layers)[self.floor_index]
+                floor = f", floored at every_n_layers={interval}"
+            if passes:
+                floor += f", retaining layers {retained}"
             logger.info(
                 f"Checkpointing plan at step {state.global_step}: every_n_layers={every_n} (0 = off{floor}), "
                 f"predicted peak {predicted / gib:.2f} GiB allocated against a {budget / gib:.2f} GiB budget (fully "
@@ -398,7 +414,7 @@ def build_gradient_checkpointing_plan_callback(
     if loop_only:
         passes = layer_passes(model.config)
         context = replace(context, passes=passes)
-        if len(passes) != context.num_layers or 1 not in passes or refusal_reasons(context):
+        if len(passes) != context.num_layers or refusal_reasons(context):
             return None
     reject_unplannable_run(context)
     # The world MIN: one GPU model can report different totals (ECC mode, driver reservations).

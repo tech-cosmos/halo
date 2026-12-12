@@ -3,18 +3,17 @@ step. Removing a checkpoint boundary can change the addition order of gradients 
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any
 
 import torch
 from transformers.modeling_layers import GradientCheckpointingLayer
 
-from halo.models.introspection.loops import layer_passes
 from halo.models.introspection.module_tree import backbone_with_layers, decoder_layers
 from halo.models.introspection.unwrapping import base_transformers_model
 
 RUN_PLAN_VERSION = 1
-LOOP_ONLY = "loop"
 CHECKPOINTING_OFF = 0
 # Device share a prediction may fill. Dropless EP routing moves the hot rank's receive count from step to
 # step, so an EP group plans with more headroom than its measured step showed.
@@ -62,10 +61,11 @@ class PlanContext:
 
 @dataclass(frozen=True)
 class GradientCheckpointingPlan:
-    every_n_layers: int | Literal["loop"]
+    every_n_layers: int
     fingerprint: dict[str, Any]
     finished: bool = False
     version: int = RUN_PLAN_VERSION
+    retained_layers: list[int] = field(default_factory=list)
 
 
 def refusal_reasons(ctx: PlanContext) -> list[str]:
@@ -138,11 +138,9 @@ def predict_peak(step: StepMemory, num_layers: int, every_n_layers: int) -> int:
     return max(head_phase, backward, step.peak)
 
 
-def candidate_policies(num_layers: int, *, looped: bool = False) -> list[int | Literal["loop"]]:
+def candidate_policies(num_layers: int) -> list[int]:
     """From least to most recompute. Every step checkpoints more layers than the last, so a restart whose floor rises
     one step (:func:`recompute_floor_index`) always moves activations into recompute."""
-    if looped:
-        return [LOOP_ONLY, 1]
     policies, checkpointed = [CHECKPOINTING_OFF], 0
     for k in (8, 4, 3, 2):
         count = checkpointed_layer_count(num_layers, k)
@@ -160,19 +158,28 @@ def plan_budget_bytes(step: StepMemory, total_device_bytes: int, ep_group_size: 
     return device_share * step.peak // max(step.reserved_peak, step.peak)
 
 
-def resolve_policy(
-    step: StepMemory, num_layers: int, budget_bytes: int, floor_index: int = 0, *, passes: tuple[int, ...] = ()
-) -> tuple[int | Literal["loop"], int]:
+def resolve_policy(step: StepMemory, num_layers: int, budget_bytes: int, floor_index: int = 0) -> tuple[int, int]:
     """The least-recompute policy from ``floor_index`` on whose predicted peak fits, with that prediction."""
-    for k in candidate_policies(num_layers, looped=bool(passes))[floor_index:]:
-        if k == LOOP_ONLY:
-            # A residual or a message can keep the checkpoint input alive across the entire loop.
-            predicted = step.peak + passes.count(1) * step.layer_recompute_bytes
-        else:
-            predicted = predict_peak(step, num_layers, k)
+    for k in candidate_policies(num_layers)[floor_index:]:
+        predicted = predict_peak(step, num_layers, k)
         if predicted <= budget_bytes or k == 1:
             return k, predicted
     raise AssertionError("unreachable: full checkpointing is always a candidate")
+
+
+def resolve_retained_layers(
+    peak: int, retained_bytes: list[int], passes: tuple[int, ...], budget_bytes: int
+) -> tuple[list[int], int]:
+    """Skip the most replays that fit. A layer's flag controls all its calls, so keep the cheapest subset of
+    whole layers for each achievable replay count. Residuals can keep inputs alive, so credit no freed inputs."""
+    choices: dict[int, tuple[int, list[int]]] = {0: (peak, [])}
+    for index, (calls, cost) in enumerate(zip(passes, retained_bytes, strict=True)):
+        for saved, (used, layers) in list(choices.items()):
+            count = saved + calls
+            if used + cost <= budget_bytes and (count not in choices or used + cost < choices[count][0]):
+                choices[count] = used + cost, [*layers, index]
+    predicted, retained = choices[max(choices)]
+    return retained, predicted
 
 
 def fingerprint_mismatches(saved: dict[str, Any], live: dict[str, Any]) -> list[str]:
@@ -190,7 +197,9 @@ def recompute_floor_index(
     preemption), so a plan never replays into the same OOM. 0 without a record for these inputs or a finished run."""
     if record is None or record.finished or fingerprint_mismatches(record.fingerprint, fingerprint):
         return 0
-    policies = candidate_policies(num_layers, looped="layer_passes" in fingerprint)
+    if "layer_passes" in fingerprint:
+        return 1  # A new probe can change the layer order. Only full checkpointing is always tighter.
+    policies = candidate_policies(num_layers)
     if record.every_n_layers not in policies:
         raise ValueError(
             f"The checkpointing plan record names every_n_layers={record.every_n_layers}, not one of the policies "
@@ -207,7 +216,9 @@ def plan_layers(model: torch.nn.Module) -> list[GradientCheckpointingLayer]:
     return layers if all(isinstance(layer, GradientCheckpointingLayer) for layer in layers) else []
 
 
-def apply_checkpointing_policy(model: torch.nn.Module, every_n_layers: int | Literal["loop"]) -> int:
+def apply_checkpointing_policy(
+    model: torch.nn.Module, every_n_layers: int, *, retained_layers: Sequence[int] = ()
+) -> int:
     """Only the flags move, as ``gradient_checkpointing_disable``/``enable`` would replace the installed scoped
     checkpoint function. Returns the count checkpointed."""
     layers = plan_layers(model)
@@ -215,10 +226,8 @@ def apply_checkpointing_policy(model: torch.nn.Module, every_n_layers: int | Lit
         raise RuntimeError(
             f"{type(model).__name__} has no text decoder GradientCheckpointingLayer to set a policy on."
         )
-    if every_n_layers == LOOP_ONLY:
-        for layer, passes in zip(layers, layer_passes(model.config), strict=True):
-            layer.gradient_checkpointing = passes > 1
-    else:
-        for index, layer in enumerate(layers):
-            layer.gradient_checkpointing = every_n_layers != CHECKPOINTING_OFF and index % every_n_layers == 0
+    for index, layer in enumerate(layers):
+        layer.gradient_checkpointing = (
+            every_n_layers != CHECKPOINTING_OFF and index % every_n_layers == 0 and index not in retained_layers
+        )
     return sum(layer.gradient_checkpointing for layer in layers)

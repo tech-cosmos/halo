@@ -55,6 +55,7 @@ from halo.models.gradient_checkpointing_plan import (
     refusal_reasons,
     reject_unplannable_run,
     resolve_policy,
+    resolve_retained_layers,
 )
 from halo.models.introspection.loops import layer_passes
 from halo.models.moe.router_aux_gradient import install_router_aux_gradient
@@ -852,12 +853,14 @@ def test_the_builder_needs_a_gpu(tmp_path):
         )
 
 
-def test_loop_policy_prices_every_single_use_layer_without_subtracting_aliased_inputs():
+def test_loop_policy_charges_all_passes_of_each_retained_layer():
     passes = (1, 3, 3, 1)
-    # The two single-use layers retain 11 bytes each, even if the input also survives.
-    assert resolve_policy(_memory(), 4, 122, passes=passes) == ("loop", 122)
-    assert resolve_policy(_memory(), 4, 121, passes=passes) == (1, 100)
-    assert resolve_policy(_memory(), 4, 200, 1, passes=passes) == (1, 100)
+    costs = [10, 24, 33, 12]
+    assert resolve_retained_layers(100, costs, passes, 134) == ([0, 1], 134)
+    assert resolve_retained_layers(100, costs, passes, 123) == ([0, 3], 122)
+    assert resolve_retained_layers(100, costs, passes, 109) == ([], 100)
+    # Saving the cheap single call first would leave too little for the three-pass layer.
+    assert resolve_retained_layers(100, [1, 6], (1, 3), 106) == ([1], 106)
 
 
 @pytest.mark.parametrize("length", [7, 8])
@@ -893,7 +896,7 @@ def test_loop_plan_needs_full_passes_and_preserves_gradients_and_restart_floor(t
     with (
         mock.patch.object(torch.cuda, "is_available", return_value=True),
         mock.patch.object(torch.cuda, "current_device", return_value=0),
-        mock.patch.object(torch.cuda, "get_device_properties", return_value=SimpleNamespace(total_memory=1000)),
+        mock.patch.object(torch.cuda, "get_device_properties", return_value=SimpleNamespace(total_memory=254)),
         mock.patch.object(torch.cuda, "get_per_process_memory_fraction", return_value=0.5),
         mock.patch.object(plan_callback, "detect_gpu_model", return_value="test"),
     ):
@@ -902,7 +905,7 @@ def test_loop_plan_needs_full_passes_and_preserves_gradients_and_restart_floor(t
         with mock.patch.dict(config.gradient_checkpointing_kwargs, every_n_layers=2):
             assert build() is None
         callback = build()
-    assert callback.total_device_bytes == 500
+    assert callback.total_device_bytes == 127
     passes = layer_passes(model.config)
     assert callback.context.passes == passes and 1 in passes and max(passes) > 1
     callback.reader = MemoryReader(iter(range(1000)).__next__, lambda: 100, lambda: 100, lambda: None, lambda: 0)
@@ -923,7 +926,10 @@ def test_loop_plan_needs_full_passes_and_preserves_gradients_and_restart_floor(t
     if length < config.max_length:
         assert callback.plan is None and all(layer.gradient_checkpointing for layer in layers)
         return
-    assert [layer.gradient_checkpointing for layer in layers] == [count > 1 for count in passes]
+    # 107 bytes of budget, 100 at full checkpointing and a byte per call. Seven calls fit.
+    retained = [i for i, layer in enumerate(layers) if not layer.gradient_checkpointing]
+    assert retained == callback.plan.retained_layers
+    assert sum(passes[i] for i in retained) == 7
     assert len(grads) == len(layers) and any(g.count_nonzero() for g in grads)
     new_loss, new_grads = step()
     assert new_loss.item() == loss.item()
