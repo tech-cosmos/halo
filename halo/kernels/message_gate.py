@@ -48,9 +48,11 @@ def _mix(
 
 def supports_message_gate_layout(x, m, f, g) -> bool:
     """Both kernel directions flatten batch and sequence into a single row index."""
-    width = x.shape[-1]
     return (
-        f.dtype == g.dtype == torch.bfloat16
+        x.is_cuda
+        and x.device == m.device == f.device == g.device
+        and x.dtype == m.dtype == torch.float32
+        and f.dtype == g.dtype == torch.bfloat16
         and x.ndim == 3
         and x.numel() > 0
         and x.shape == m.shape == f.shape == g.shape
@@ -58,7 +60,7 @@ def supports_message_gate_layout(x, m, f, g) -> bool:
         and f.is_contiguous()
         and g.is_contiguous()
         and m.stride(-1) == 1
-        and m.stride(-2) in (width, _MESSAGE_COUNT * width)
+        and m.stride(-2) in (x.size(-1), _MESSAGE_COUNT * x.size(-1))
         and (m.size(0) == 1 or m.stride(0) == m.size(1) * m.stride(1))
     )
 

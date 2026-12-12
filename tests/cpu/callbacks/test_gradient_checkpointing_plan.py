@@ -863,8 +863,11 @@ def test_loop_policy_charges_all_passes_of_each_retained_layer():
     assert resolve_retained_layers(100, [1, 6], (1, 3), 106) == ([1], 106)
 
 
-@pytest.mark.parametrize(("length", "fraction"), [(7, 0.5), (8, 0.4), (8, 0.5)])
-def test_loop_plan_needs_full_passes_and_preserves_gradients_and_restart_floor(tmp_path, length, fraction):
+@pytest.mark.parametrize(
+    ("widths", "packed", "fraction", "saved"),
+    [((8,), False, 0.4, 0), ((8,), False, 0.5, 7), ((7,), False, 0.5, 1), ((7, 8), True, 0.5, 1)],
+)
+def test_loop_plan_prices_max_length_and_preserves_gradients_and_floor(tmp_path, widths, packed, fraction, saved):
     torch.manual_seed(1)
     model = tiny_family_model(TINY_MOE_FAMILIES["inkling2_loop_text"]).train()
     for name, parameter in model.named_parameters():
@@ -879,8 +882,9 @@ def test_loop_plan_needs_full_passes_and_preserves_gradients_and_restart_floor(t
         use_cpu=True,
         gradient_checkpointing=True,
         gradient_checkpointing_kwargs={"use_reentrant": True},
-        per_device_train_batch_size=1,
-        max_length=8,
+        per_device_train_batch_size=2 if packed else 1,
+        max_length=4 if packed else 8,
+        gradient_accumulation_steps=len(widths),
     )
     config.use_cpu = False
     build = functools.partial(
@@ -889,7 +893,7 @@ def test_loop_plan_needs_full_passes_and_preserves_gradients_and_restart_floor(t
         model,
         ParallelismConfig(),
         _PlainTrainer,
-        packed_rows=False,
+        packed_rows=packed,
         multimodal_rows=False,
         loop_only=True,
     )
@@ -900,7 +904,6 @@ def test_loop_plan_needs_full_passes_and_preserves_gradients_and_restart_floor(t
         mock.patch.object(torch.cuda, "get_per_process_memory_fraction", return_value=fraction),
         mock.patch.object(plan_callback, "detect_gpu_model", return_value="test"),
     ):
-        assert build(packed_rows=True) is None
         assert build(multimodal_rows=True) is None
         with mock.patch.dict(config.gradient_checkpointing_kwargs, every_n_layers=2):
             assert build() is None
@@ -908,37 +911,44 @@ def test_loop_plan_needs_full_passes_and_preserves_gradients_and_restart_floor(t
     assert callback.total_device_bytes == int(254 * fraction)
     passes = layer_passes(model.config)
     assert callback.context.passes == passes and 1 in passes and max(passes) > 1
-    callback.reader = MemoryReader(iter(range(1000)).__next__, lambda: 100, lambda: 100, lambda: None, lambda: 0)
-    ids = torch.arange(3, 3 + length).unsqueeze(0)
+    # 90 persistent bytes, 10 transient and one byte per replay. A packed pair flattens to [1, <=8].
+    readings = iter([90, *([95, 96] * sum(passes) * len(widths))] * 2)
+    callback.reader = MemoryReader(readings.__next__, lambda: 100, lambda: 100, lambda: None, lambda: 0)
 
-    def step():
+    def step(lengths):
         model.zero_grad(set_to_none=True)
-        loss = model(input_ids=ids, labels=ids, use_cache=False).loss
-        loss.backward()
+        for length in lengths:
+            ids = torch.arange(3, 3 + length).unsqueeze(0)
+            loss = model(input_ids=ids, labels=ids, use_cache=False).loss
+            loss.backward()
         return loss.detach(), [p.grad.clone() for p in model.parameters() if p.requires_grad]
 
-    state = _State(2)
+    state = _State(1)
     callback.on_step_begin(config, state, None, model=model)
+    loss, grads = step([8])
+    callback.on_step_end(config, state, None, model=model)
+    state.global_step += 1
+    if min(widths) < 8:
+        callback.on_step_begin(config, state, None, model=model)
+        step([4] * len(widths))
+        callback.on_step_end(config, state, None, model=model)
+        assert callback.plan is None and funcs == [layer._gradient_checkpointing_func for layer in layers]
+        state.global_step += 1
     callback.on_step_begin(config, state, None, model=model)
-    loss, grads = step()
+    step(widths)
     callback.on_step_end(config, state, None, model=model)
     assert all(layer.gradient_checkpointing for layer in layers)
-    if length < config.max_length:
-        assert callback.plan is None and all(layer.gradient_checkpointing for layer in layers)
-        return
-    if fraction == 0.4:
-        assert callback.plan.retained_layers == [] and all(layer.gradient_checkpointing for layer in layers)
-        return
-    # 107 bytes of budget, 100 at full checkpointing and a byte per call. Seven calls fit.
+    # At width 7 the projected peak is 90 + ceil(10 * 64/49) = 104 of 107 bytes.
+    # One single-pass layer costs 2, a three-pass layer costs 4. At width 8 seven calls fit.
     retained = callback.plan.retained_layers
-    assert sum(passes[i] for i in retained) == 7
+    assert sum(passes[i] for i in retained) == saved
     assert len(grads) == len(layers) and any(g.count_nonzero() for g in grads)
     calls = []
     handles = [
         layer.self_attn.register_forward_pre_hook(lambda module, args, i=i: calls.append(i))
         for i, layer in enumerate(layers)
     ]
-    new_loss, new_grads = step()
+    new_loss, new_grads = step([8])
     for handle in handles:
         handle.remove()
     for i, count in enumerate(passes):

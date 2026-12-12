@@ -10,6 +10,7 @@ import torch
 from transformers.models.inkling2.modeling_inkling2 import Inkling2BlockAttentionResidual
 from transformers.models.inkling2_loop.modeling_inkling2_loop import Inkling2LoopMessageGate
 
+from halo.kernels.message_gate import MessageGateMix, supports_message_gate_layout
 from halo.models.families.inkling2 import (
     UPSTREAM_BLOCK_ATTENTION_RESIDUAL_FORWARD,
     _block_attention_residual_forward,
@@ -105,6 +106,23 @@ def check_message_gate(width: int) -> None:
         compare(reference, values(m, m.stride(-1) == 1))
     with torch.autograd.graph.saved_tensors_hooks(torch.Tensor.contiguous, lambda t: t):
         compare(eager[0], values(message, True))
+
+    f, g = (torch.randn_like(x, dtype=torch.bfloat16, requires_grad=True) for _ in range(2))
+    inputs = (x, message, f, g)
+    assert supports_message_gate_layout(*inputs)
+    assert not supports_message_gate_layout(x.bfloat16(), message, f, g)
+    assert not supports_message_gate_layout(x, message.bfloat16(), f, g)
+    assert not supports_message_gate_layout(x, message, f.cpu(), g)
+    assert not supports_message_gate_layout(*(t.cpu() for t in inputs))
+
+    def derivatives(y):
+        first = torch.autograd.grad(y, inputs, probe, create_graph=True)
+        # The PyTorch backward keeps the dependence of the residual gradients on the gates.
+        second = torch.autograd.grad(first[:2], (f, g), (probe, probe))
+        return (*first, *second)
+
+    reference = (1 - f.float().tanh()) * x + g.float().tanh() * message
+    compare(derivatives(reference), derivatives(MessageGateMix.apply(*inputs)))
 
 
 @gpu_test_main(exact_world_size=1, prefix="inkling2_block_residual", partial_state=False)
