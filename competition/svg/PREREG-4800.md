@@ -308,3 +308,6 @@ three 4,800 adapters and the base there with run.command. An H200 number is neve
   base side on all 1,446 items (seed 1's too). Rows under `prereg4800/guard/4800-s2`, revision cf5a9fe0. By the
   amended order the queue stopped there and F3 has failed, so the final rule cannot pass: the entry stays .782.
   The read of sets 90-92 and the control arm were not started; whether either runs as a report only is the Pope's call.
+- Dec 12 17:05Z, final: the Pope accepted the seed-2 guard failure as pre-registered. The continuation ends here. Sets
+  90-92 were not read under this pre-registration and the control arm was not trained. The guard is not rerun and no
+  seed is swapped. The entry stays .782 and nothing from the pilot or the 4,800 seeds is claimed.
