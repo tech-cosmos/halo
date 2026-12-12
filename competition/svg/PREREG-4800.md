@@ -231,3 +231,10 @@ three 4,800 adapters and the base there with run.command. An H200 number is neve
     relative +.087 [+.049, +.132], row +.201 [+.143, +.260], z_order +.002, composition +.013, symmetry +.018
     [-.044, +.080], grid +.411 [+.336, +.487]. Symmetry against v2 seed 0 alone: -.060 [-.133, +.007]. Held canvas on
     trained families: +.074 [+.033, +.113].
+- Dec 12 10:00:52Z, step (1) of the amended order: the guard of `v2text4800-seed0` (sha256 f3c8b482) PASSES, on the
+  H200 at 922b0240 with the guard files byte-equal to 7db2a12b, 1,173 s from the queue's start. The base side was read
+  in the same process; it is the first guard run of this queue, so the base sides of seeds 1-2 are compared with it.
+  Adapter minus base, by area: math -.007 [-.023, +.007] n 300; knowledge -.003 [-.020, +.015] n 400; instructions
+  -.002 [-.043, +.038] n 446 (unresolved); tools +.033 [+.010, +.060] n 300. No interval lies wholly below 0. Rows
+  uploaded to the runs repo under `prereg4800/guard/4800-s0`, revision 3ef08440. The queue went on to the anchors and
+  seed 1's training.
