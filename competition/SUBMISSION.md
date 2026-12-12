@@ -128,7 +128,7 @@ python competition/svg/build_dataset.py --publish <empty dir> --out <run dir> --
 The eval specs are generated on the fly: `eval_specs(N, 25)` gives 25 specs for each of the eight families per
 seed. The 2,400 steps ran in 4 chunks of under 45 minutes per seed. Each chunk resumed the last complete
 checkpoint exactly, with its optimizer, scheduler and RNG state, on the same cosine schedule. Peak GPU memory was
-48,750 MiB. `build_dataset.py` rebuilds the SVG rows; the anchor rows are the pinned file above. `anchors.py --out <dir>`
+48,750 MiB. All four v2 seeds trained on the RTX 6000 PRO, where the gradient norm passed the clip of 1.0 on 61%, 66%, 54% and 66% of the 2,400 steps (seeds 0 to 3). A rerun on another card may train differently. `build_dataset.py` rebuilds the SVG rows; the anchor rows are the pinned file above. `anchors.py --out <dir>`
 generated it on an RTX PRO 6000 and rebuilds it byte for byte on that card. We ship the file instead of a
 regeneration step because greedy generation is not bit-reproducible across GPU types: on an H200, `anchors.py` gave
 a different file of 4,263 rows.

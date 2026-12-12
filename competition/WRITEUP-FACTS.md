@@ -30,6 +30,7 @@ branch and the facts sheet differ, the branch is used (the sheet predates seed 3
 | Scoring code | eval.py at 7a9d1873 | manifest `conditions` |
 | Chat template | jinja-templates/ministral3/ministral3-fixed-date.jinja (hub template @ fb3313d2, default system prompt without the render date) | manifest notes |
 | GPU | one RTX 6000 PRO (the team's Daytona sandbox "halo-gpu"); peak 48,750 MiB by nvidia-smi | manifest; facts sheet |
+| Clipping on that card | gradient norm above the clip 1.0 on 60.7 / 66.4 / 54.0 / 65.8% of 2,400 logged steps, seeds 0-3; step-1 norm 11.0 / 18.1 / 23.3 / 23.1. On an H200 the same YAML and halo/ at seed 1 (4,800-step run, learning rate still 0) logged 4.06 at step 1 against 18.1, loss .3995 against .3983: a rerun on another card may train differently | HF tech-cosmos-halo/halo-svg-ministral-3-8b-lora@e1b82e65 `seed*/trainer_state.json`; COORD sft s593 |
 | Checkpoint | tech-cosmos-halo/halo-svg-ministral-3-8b-lora (private) | manifest |
 | Dataset | tech-cosmos-halo/halo-svg-ministral-3-8b-data @ 82020be8ee35128126fdd898e1ba3643f1e31eb6 (private, CC BY-SA 4.0; HF main on Dec 11, last commit 2026-12-06T22:49:56Z) | manifest; COORD bake s112/s113 |
 | final_review | false; `title`, `description`, `writeup`, `post`, `agents`, `trajectories`, `run.minutes`, public-fork branch empty | manifest, SUBMISSION.md |
