@@ -166,3 +166,18 @@ three 4,800 adapters and the base there with run.command. An H200 number is neve
     4,800 seed 0 .874, first of the five adapters.
   - P3 is the Dec 8 guard, not rerun. The pilot rule passes. Seeds 1-2 at 4,800 steps and the final read on sets 90-92
     are not approved; they wait on the Pope and the user.
+- Dec 12 09:14Z, the Pope started the continuation's first step, the training of 4,800-step seeds 1 and 2; the final
+  read on sets 90-92 and the guards wait on the outside review and the Dean. Set at 09:20Z, before any read of these
+  seeds:
+  - Command: Dan's, at 0f12584f, `MODE=text bash competition/svg/mixed4800.sh <seed> <anchors> <dir>`, on halo-gpu
+    (H200), seed 1 then seed 2 in one queue; the script refuses a draw other than 677fb687 / 8f400048.
+  - Anchors: no copy of f19cc44d is reachable from halo-gpu, so the queue regenerates them with `anchors.py` at
+    0f12584f, as the Dec 6 fresh sandbox did on the RTX 6000 PRO, and stops unless the file's sha256 is f19cc44d.
+  - Dev-3 mark: `mixed4800.sh` reads dev set 3 at checkpoints 2,400, 3,600 and 4,800. A seed whose seen pass at
+    checkpoint 4,800 is below .85 (the recipe's settle mark; v2 seeds 0-2 read .880 / .904 / .888) stops the queue.
+    The other dev-3 cells are reported with no rule.
+  - Cap 8 H200-hours for the two trainings, counted from the queue's launch. The rate over the first 100 steps and
+    the projection are printed; a seed that projects past the cap is stopped, and seed 2 starts only if seed 1's
+    measured time fits what is left.
+  - Cards: seed 0 trained on a Modal H100, seeds 1-2 on the H200, the v2 seeds on the RTX 6000 PRO. Disclosed beside
+    any result.
