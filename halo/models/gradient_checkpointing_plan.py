@@ -1,5 +1,5 @@
 """The gradient-checkpointing plan: which text decoder layers a run checkpoints, chosen from one fully checkpointed
-step. Policies replay the same forward, so losses and gradients match full checkpointing on deterministic kernels."""
+step. Removing a checkpoint boundary can change the addition order of gradients through shared residuals."""
 
 from __future__ import annotations
 

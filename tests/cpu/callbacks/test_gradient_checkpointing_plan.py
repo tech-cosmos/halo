@@ -924,9 +924,13 @@ def test_loop_plan_needs_full_passes_and_preserves_gradients_and_restart_floor(t
         assert callback.plan is None and all(layer.gradient_checkpointing for layer in layers)
         return
     assert [layer.gradient_checkpointing for layer in layers] == [count > 1 for count in passes]
-    assert grads and any(g.count_nonzero() for g in grads)
+    assert len(grads) == len(layers) and any(g.count_nonzero() for g in grads)
     new_loss, new_grads = step()
-    torch.testing.assert_close((new_loss, new_grads), (loss, grads), rtol=0, atol=0)
+    assert new_loss.item() == loss.item()
+    # Removing a reentrant boundary after the loop regroups fp32 additions to the shared block-state gradient.
+    end = model.config.loop_layer_index_end
+    torch.testing.assert_close(new_grads[:end], grads[:end], rtol=1e-5, atol=1e-8)
+    torch.testing.assert_close(new_grads[end:], grads[end:], rtol=0, atol=0)
     fingerprint = callback.plan.fingerprint
     assert restore_recompute_floor(str(tmp_path), fingerprint, len(layers)) == 1
     assert restore_recompute_floor(str(tmp_path), {**fingerprint, "layer_passes": []}, len(layers)) == 0
