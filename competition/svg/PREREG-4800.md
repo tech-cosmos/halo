@@ -238,3 +238,13 @@ three 4,800 adapters and the base there with run.command. An H200 number is neve
   -.002 [-.043, +.038] n 446 (unresolved); tools +.033 [+.010, +.060] n 300. No interval lies wholly below 0. Rows
   uploaded to the runs repo under `prereg4800/guard/4800-s0`, revision 3ef08440. The queue went on to the anchors and
   seed 1's training.
+- Dec 12 10:15:32Z: the queue stopped at its anchors gate before seed 1. `anchors.py` at 0f12584f, regenerated on the
+  H200, wrote a different file: sha256 dd76f3a9, 4,263 rows, against f19cc44d, 4,262 rows, the file `v2text4800-seed0`
+  and the filed v2 seeds trained on. Greedy anchor replies do not reproduce across cards, so a rerun has to use the
+  stored file, not regenerate it. The H200 file is kept aside on the box and is not used.
+- Dec 12 10:2xZ: f19cc44d was copied by the Dean from the user's Modal volume (`svg-probe-hf-cache:/svg/anchors-v2-f19cc44d`,
+  written Dec 5) and uploaded to the runs repo as `anchors/f19cc44d.../anchors.jsonl`, revision 41f23727 (sha256 and
+  4,262 rows checked before upload). The same bytes are also in the filed dataset `halo-svg-ministral-3-8b-data` at
+  82020be8 (`anchors/anchors.jsonl`, sha256 checked). The queue restarts from seed 1's training with this file, gated
+  on its sha256; nothing else changes. Guard `4800-s0` stands and is not rerun. The 8 h training clock counts the 880 s
+  the failed regeneration took and not the idle time after it.
