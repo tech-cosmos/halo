@@ -141,3 +141,11 @@ three 4,800 adapters and the base there with run.command. An H200 number is neve
   gates). A projection past the cap stops before the step that would cross it. The pilot is all that is approved.
 - A sha that differs, a gate that fails or a read that fails: stop and report; no rerun without the Dean.
 - A missing read or guard fails its rule. Nobody looks at any output of sets 80-85 before the Dean's OK of this text.
+
+## Log
+
+- Dec 12 07:35:21Z, try 1: the pilot stopped 7 s in, after its gates (eval-side files equal to 5be87879, overlap
+  list, all five adapter shas) and before any read: the base-model fetch ran `from sample import ...` with the repo
+  root on `PYTHONPATH`, and `sample.py` lives in `competition/svg/`. No set 80-85 output exists, so the relaunch is
+  not a second look. The fix is that one line of the queue (`PYTHONPATH=$PWD/competition/svg` for that command),
+  proven in the image (log 1212T074425-sft-60881159d6). The 4.5 h clock restarts at the relaunch; try 1 used 7 s.
