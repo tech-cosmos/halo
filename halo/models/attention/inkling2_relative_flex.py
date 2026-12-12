@@ -15,6 +15,8 @@ from torch.nn.attention.flex_attention import AuxRequest, BlockMask, create_bloc
 from transformers.masking_utils import ALL_MASK_ATTENTION_FUNCTIONS, eager_mask, flash_attention_mask
 from transformers.modeling_utils import ALL_ATTENTION_FUNCTIONS
 
+from halo.kernels.residual_rms_norm import warm_residual_rms_norm
+
 logger = logging.getLogger(__name__)
 
 INKLING2_RELATIVE_FLEX = "inkling2_relative_flex"
@@ -269,6 +271,17 @@ def warm_inkling2_relative_flex_kernels(
         return
     if device is None:
         device = torch.device(f"cuda:{torch.cuda.current_device()}")
+    if device.type == "cuda":
+        # Only these two norms receive a fresh concatenation. Message gates reuse each input in the mix.
+        residuals = (
+            inkling2_loop_modeling.Inkling2LoopBlockAttentionResidual,
+            inkling2_loop_modeling.Inkling2LoopMessageAttentionResidual,
+        )
+        stacks = [module for module in model.modules() if isinstance(module, residuals)]
+        for width in sorted({module.query.shape[-1] for module in stacks}):
+            warm_residual_rms_norm(width, device)
+        for module in stacks:
+            module.norm.residual_rms_width = module.query.shape[-1]
     for call in sorted(calls, key=str):
         span = max(call.extent, _TILE)
         seq = 2 * span + 3  # past the relative extent (a sliding layer's window), off the tile edge; two documents

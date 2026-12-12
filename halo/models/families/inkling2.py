@@ -13,6 +13,7 @@ import torch.nn.functional as F
 import transformers.models.inkling2.modeling_inkling2 as inkling2_modeling
 import transformers.models.inkling2_loop.modeling_inkling2_loop as inkling2_loop_modeling
 
+from halo.kernels.residual_rms_norm import ResidualRMSNorm
 from halo.models.attention.inkling2_relative_flex import INKLING2_RELATIVE_FLEX
 from halo.models.gradient_checkpointing import patch_layer_forward
 from halo.models.introspection.param_roles import FP32_INTERLAYER_RESIDUAL_ATTR
@@ -43,6 +44,26 @@ def _router_forward(self, hidden_states: torch.Tensor) -> tuple[torch.Tensor, to
     weights = scores.gather(1, indices)
     weights = weights / (weights.sum(dim=-1, keepdim=True) + _TOPK_WEIGHT_NORM_EPS)
     return logits, weights * self.routed_scaling_factor, indices
+
+
+def _unweighted_norm_forward(upstream):
+    @functools.wraps(upstream)
+    def forward(self, hidden_states):
+        width = getattr(self, "residual_rms_width", None)
+        if (
+            width is not None
+            and torch.is_grad_enabled()
+            and hidden_states.requires_grad
+            and hidden_states.is_cuda
+            and hidden_states.dtype == torch.float32
+            and hidden_states.is_contiguous()
+            and hidden_states.numel() > 0
+            and hidden_states.shape[-1] == width
+        ):
+            return ResidualRMSNorm.apply(hidden_states, self.eps)
+        return upstream(self, hidden_states)
+
+    return forward
 
 
 def _block_attention_residual_forward(self, block_states, partial_block_states):
@@ -330,7 +351,9 @@ def apply_inkling2_patches() -> None:
     _patch_module(inkling2_modeling, "Inkling2", ("SlidingDecoderLayer", "FullDecoderLayer"))
     message_residual = inkling2_loop_modeling.Inkling2LoopMessageAttentionResidual
     message_gate = inkling2_loop_modeling.Inkling2LoopMessageGate
+    norm = inkling2_loop_modeling.Inkling2LoopUnweightedRMSNorm
     if message_residual.forward is not _message_attention_residual_forward:
+        verify_upstream_parameters(norm.forward, ("self", "hidden_states"), "_unweighted_norm_forward")
         verify_upstream_parameters(
             message_residual.forward,
             ("self", "block_states", "partial_block_states", "loop_layer_idx"),
@@ -343,6 +366,7 @@ def apply_inkling2_patches() -> None:
         ("SlidingDecoderLayer", "FullDecoderLayer", "SlidingLoopDecoderLayer", "FullLoopDecoderLayer"),
     )
     if message_residual.forward is not _message_attention_residual_forward:
+        patch_layer_forward(norm, _unweighted_norm_forward(norm.forward))
         patch_layer_forward(message_residual, _message_attention_residual_forward)
         patch_layer_forward(message_gate, _message_gate_forward)
     # A later pass hands each looped layer its messages as an fp32 positional input, which one process keeps fp32. The
