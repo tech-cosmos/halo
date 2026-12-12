@@ -8,8 +8,14 @@ from types import SimpleNamespace
 
 import torch
 from transformers.models.inkling2.modeling_inkling2 import Inkling2BlockAttentionResidual
+from transformers.models.inkling2_loop.modeling_inkling2_loop import Inkling2LoopMessageGate
 
-from halo.models.families.inkling2 import UPSTREAM_BLOCK_ATTENTION_RESIDUAL_FORWARD, _block_attention_residual_forward
+from halo.models.families.inkling2 import (
+    UPSTREAM_BLOCK_ATTENTION_RESIDUAL_FORWARD,
+    _block_attention_residual_forward,
+    apply_inkling2_patches,
+)
+from halo.models.kernel_warmups import warm_registered_kernels
 from tests.common.harness import gpu_test_main, record_check
 from tests.common.rank_log import log
 
@@ -62,11 +68,40 @@ def check_matches_upstream_in_no_more_memory(num_queries: int) -> None:
     assert toolkit[3] <= upstream[3], f"the toolkit residual peaks at {toolkit[3]:.2f} GiB, upstream {upstream[3]:.2f}"
 
 
+def check_message_gate() -> None:
+    """Compare a shared, strided message and its gradients before and after the load-time warm-up."""
+    apply_inkling2_patches()
+    config = SimpleNamespace(hidden_size=2304, loop_gate_rank=64, rms_norm_eps=1e-6)
+    gate = Inkling2LoopMessageGate(config).to(DEV, torch.bfloat16)
+    x = torch.randn(2, 31, config.hidden_size, device=DEV)
+    x[..., ::2] = 0.0
+    x.requires_grad_()
+    stack = torch.randn(2, 31, 4, config.hidden_size, device=DEV, requires_grad=True)
+    probe = torch.randn_like(x)
+    probe[..., ::3] = 0.0
+    # The projection backward can erase a signed zero, so check its incoming gradient too.
+    projections = []
+    gate.forget_gate_proj.register_forward_hook(lambda module, args, out: projections.append(out))
+
+    def values(fused):
+        y = gate(x, stack[:, :, 1])
+        assert ("MessageGateMixBackward" in type(y.grad_fn).__name__) == fused
+        inputs = (x, stack, projections.pop(), *gate.parameters())
+        return (y, *torch.autograd.grad(y, inputs, probe))
+
+    eager = values(False)
+    warm_registered_kernels(gate)
+    for reference, actual in zip(eager, values(True), strict=True):
+        # An equality comparison alone misses a lost sign bit on a zero gradient.
+        assert torch.equal(reference.contiguous().view(torch.uint8), actual.contiguous().view(torch.uint8))
+
+
 @gpu_test_main(exact_world_size=1, prefix="inkling2_block_residual", partial_state=False)
 def run(ctx) -> dict:
     checks: dict[str, bool] = {}
     record_check(checks, "one_query", lambda: check_matches_upstream_in_no_more_memory(1))
     record_check(checks, "three_queries", lambda: check_matches_upstream_in_no_more_memory(3))
+    record_check(checks, "message_gate", check_message_gate)
     return {"checks": checks}
 
 
