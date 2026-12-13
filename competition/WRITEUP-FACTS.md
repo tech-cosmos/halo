@@ -2,7 +2,7 @@
 
 Facts for the participant and a teammate to write SUBMISSION.md and the public writeup from. Not prose for the entry.
 Every number names its source. "Not measured" means no run or file holds it. Sources: YAML = competition/submission.yaml
-and SUB = competition/SUBMISSION.md on this branch (ddf8340c); commit messages of this branch; FACTS = the team's facts
+and SUB = competition/SUBMISSION.md on this branch (8185901c and later); commit messages of this branch; FACTS = the team's facts
 sheet of Dec 4-6 (state/bake/facts-ft-svg.md); COORD = the team's coordination log, Dean lines marked VERIFIED. Logs
 named `<stamp>-<who>` are the team's sandbox run logs (not in the repository). Where FACTS and the branch differ, the
 branch is used (FACTS predates the HF org move 0acc6b1c and the H100 rerun ddf8340c).
@@ -75,20 +75,22 @@ HF step for the participant. `generated_with` lists the base model because the a
 
 ## Entry
 
+The entry is the anchor recipe above. Rows marked "earlier" describe the earlier adapters (tip ddf8340c, sets 7-9).
+
 | Field | Value | Source |
 |---|---|---|
 | Track | ft-hf | YAML |
 | Model | Qwen/Qwen3-4B-Instruct-2507, revision cdbee75f17c01a7cc42f958dc650907174af0554 | YAML `extra.model`; recipe yaml `model_revision` |
 | Base commit | db5cca3f2f529557a50dc9c76d116469dfbbdb32 (Halo `competition` branch) | YAML |
-| Frozen recipe code | fa61ccfb (COORD Dean s60 "FREEZE = ft/svg fa61ccfb") | COORD 17:28Z Dec 3 |
-| Branch tip | ddf8340c; every commit after fa61ccfb changes text, the yamls' default keys (f3accaa5) or the vLLM path of eval.py (c99169df) | git log |
-| Diff vs base | 29 files, +5,254 / -30; outside `competition/` only two example yamls (+118). No file under `halo/` | `git diff --stat db5cca3f HEAD` |
+| Recipe code | anchor adapters trained at 834f7f8c (`anchors.py`, `rounds.py --anchors` added in 87e6369e); earlier: frozen at fa61ccfb (COORD Dean s60 "FREEZE = ft/svg fa61ccfb") | git log; SUB |
+| Branch tip | 8185901c before this sweep; earlier entry tip ddf8340c | git log |
+| Diff vs base | 38 files, +7,351 / -34; outside `competition/` (36 files) only two example yamls (+118). No file under `halo/` | `git diff --stat db5cca3f 8185901c` |
 | Recipe | examples/sft/qwen3/qwen3-4b-svg-warmup-lora.yaml | YAML `finetune.recipe` |
-| Checkpoint | tech-cosmos-halo/halo-svg-qwen3-4b-lora, folders seed0, seed1, seed2 (private) | YAML; commit 0acc6b1c |
+| Checkpoint | tech-cosmos-halo/halo-svg-qwen3-4b-runs (private), folders `train/anchor-s0..2`; `run.command` and `artifacts` pin @d2d80f41. Earlier adapters: tech-cosmos-halo/halo-svg-qwen3-4b-lora, folders seed0..2, `artifacts` @cba10aed | YAML; commit 0acc6b1c |
 | Dataset | datasets/tech-cosmos-halo/halo-svg-qwen3-4b-data (private), licence CC BY 4.0 on the card (HF commit 48748904) | YAML; COORD Dean s247 VERIFIED |
-| Hardware | one NVIDIA RTX PRO 6000 Blackwell Server Edition (`run.hardware` "RTX 6000 PRO") | YAML; FACTS (log FA line 1) |
-| run.minutes | null: not timed on an RTX 6000 PRO (waits for a read-only org HF token) | YAML; COORD Dean s289 |
-| partner_tracks, builds_on | [] both (builds_on: Pope decision, Dec 6) | YAML; FACTS |
+| Hardware | one H200 (`run.hardware` "H200"), anchor training and the sets 70-72 read. Earlier adapters: one NVIDIA RTX PRO 6000 Blackwell Server Edition | YAML; FACTS (log FA line 1) |
+| run.minutes | 25 (1,495.7 s on one H200 node, see the table above); `run.gpus` 1 | YAML; COORD Dean s636 |
+| partner_tracks, builds_on | [] both (builds_on: Pope decision, Dec 6, before the anchor rows; `anchors.py` takes prompts from ARC train, Dolly 15k and GSM8K train, which the ft-mistral entry lists in `builds_on`: the participant's call) | YAML; FACTS; `competition/svg/anchors.py` |
 | final_review | false | YAML |
 
 ## Headline
@@ -221,21 +223,25 @@ s59 / s60 VERIFIED.
 
 ## Reproduce
 
-`run.command` (YAML): `hf download tech-cosmos-halo/halo-svg-qwen3-4b-lora --local-dir /tmp/svg/adapters`, then
-`eval.py` on sets 7, 8, 9 for the base and `--model /tmp/svg/adapters/seed{0,1,2}`. Training:
-`python competition/svg/rounds.py --out <run dir> --seed 0 --train-split train-wide --warmup-steps 2400 --rounds 0
---eval-sets`. Dataset: `build_dataset.py --publish <empty dir>` with the same arguments.
+`run.command` (YAML, one H200, 25 minutes): `hf download tech-cosmos-halo/halo-svg-qwen3-4b-runs --revision
+d2d80f4178d1614e255492213831e6597bd41faf --include 'train/anchor-s*/adapter_*' --local-dir /tmp/svg/runs`, then
+`eval.py` on sets 70, 71, 72 for the base and `--model /tmp/svg/runs/train/anchor-s{0,1,2}`; the headline drops the 7
+specs of `competition/svg/overlap-70-72.jsonl`. Training: fetch `anchors/anchors.jsonl` from the runs repo at the same
+revision, check sha256 697b14cf, then `python competition/svg/rounds.py --out <run dir> --seed 0 --train-split
+train-wide --warmup-steps 2400 --rounds 0 --eval-sets --anchors <anchors.jsonl>`. Dataset: `build_dataset.py --publish
+<empty dir>` with the same arguments, without `--anchors` (SVG rows only). Earlier record: the lora repo's `seed0..2`
+on sets 7, 8, 9.
 
 ## Open fields (the participant's call)
 
-title, description, run.config, run.minutes, finetune.post, writeup, trajectories, agents, artifacts, SUB "Branch of
-the public fork", "Best-use tracks", "What it builds on" (builds_on is []), final_review.
+run.config, finetune.post, writeup, trajectories, SUB "Branch of the public fork", "Best-use tracks", "What it builds
+on" (builds_on is []; see Entry), final_review. Filled: title, description, run.minutes, agents, artifacts.
 
 ## Outline of SUBMISSION.md (sections the file already has)
 
 1. Track: track, model with revision, team lead, public-fork branch, best-use tracks.
 2. What changed and why: task, generator, verifier, the SFT recipe; RL tried three ways and dropped.
-3. Result: headline .152 -> .670, both intervals, the four-cell table, repeatability.
+3. Result: anchor .750 vs earlier .663 (+.088) and base .199 on sets 70-72 clean, the training card, rule 2, the table.
 4. How to reproduce: run.command, training, eval, dataset build, vLLM pair, teammate's H100 rerun.
 5. What it builds on.
 6. Limits: from Disclosures.
