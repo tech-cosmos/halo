@@ -1,0 +1,17 @@
+Pseudo-terminal will not be allocated because stdin is not a terminal.
+CMD: OSS_TOP_P=0.5 bash competition/genz-slang/eval.sh unsloth/gpt-oss-20b-BF16 competition/genz-slang/results/rerun/base.json && OSS_TOP_P=0.5 bash competition/genz-slang/eval.sh tech-cosmos-halo/genz-slang-gptoss-20b competition/genz-slang/results/rerun/entry.json
+START_20:52:11Z
+Unable to find image 'public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.1' locally
+vllm-0.32.0-1.3.1: Pulling from whitecircle/halo
+Digest: sha256:6494286ca18a42f7a8e76adda225d781c43dba63e2521f3fb14e62c57d8cce41
+Status: Downloaded newer image for public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.1
+gpt-oss {'math': 0.865, 'tool': 0.78, 'slang': 0.0, 'tool_call_rows': 0.839, 'tool_no_call_rows': 0.605, 'n': {'math': 200, 'tool': 150, 'slang': 100}}
+gpt-oss {'math': 0.695, 'tool': 0.8, 'slang': 0.46, 'tool_call_rows': 0.848, 'tool_no_call_rows': 0.658, 'n': {'math': 200, 'tool': 150, 'slang': 100}}
+EXIT 0 after 996s
+END_21:08:47Z
+---
+NVIDIA A100-SXM4-80GB
+Docker version 29.9.3, build 5457199
+78G
+public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.1 23.8GB
+ls: cannot access '/home/shadeform/.hf_token': No such file or directory
