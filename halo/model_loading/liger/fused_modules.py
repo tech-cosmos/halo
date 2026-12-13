@@ -16,6 +16,7 @@ from halo.kernels.fused_glu import resolve_fused_glu_mul
 from halo.model_loading.liger.cross_entropy import build_lce_forward
 from halo.model_loading.liger.family_specs import LigerFamilySpec
 from halo.models.gradient_checkpointing import patch_layer_forward
+from halo.models.introspection.param_roles import get_norm_epsilon
 
 # Marks a class a role swap produced, so a second application (TRL re-applies after the load) is a no-op
 # instead of stacking subclasses.
@@ -62,24 +63,11 @@ def _rebrand(patched: type, original: type, role: str) -> type:
     return patched
 
 
-def _norm_epsilon(module: nn.Module) -> float:
-    """The epsilon of an RMSNorm or gated-norm module, whichever spelling its family uses."""
-    eps = getattr(module, "variance_epsilon", None)
-    if eps is None:
-        eps = getattr(module, "eps", None)
-    if eps is None:
-        raise AttributeError(
-            f"{type(module).__name__} exposes neither `variance_epsilon` nor `eps`; a fused norm "
-            f"cannot be given an epsilon. Drop it from the family's LigerFamilySpec."
-        )
-    return eps
-
-
 def native_rms_norm_forward(self, hidden_states: torch.Tensor) -> torch.Tensor:
     """``x * rsqrt(mean(x²) + eps) * w`` through torch's fused kernel. Gemma mode multiplies the weight inside it in
     fp32; llama mode casts the normalized activations back first and multiplies in the activation dtype."""
     weight = self.weight if getattr(self, "with_scale", True) else None
-    shape, eps = (hidden_states.shape[-1],), _norm_epsilon(self)
+    shape, eps = (hidden_states.shape[-1],), get_norm_epsilon(self)
     if self.native_rms_casting_mode == "llama":
         normed = torch.nn.functional.rms_norm(hidden_states, shape, None, eps)
         return normed if weight is None else weight * normed
@@ -100,7 +88,7 @@ def _configure_liger_rms_norm(module: nn.Module, *, offset: float, casting_mode:
     """Set the attributes ``LigerRMSNorm.forward`` reads. ``in_place`` (the llama mode reuses the incoming gradient
     buffer) is correct only while no norm output adds straight into a residual, as ``AddBackward`` hands both inputs
     one gradient object; every family here is pre-norm."""
-    module.variance_epsilon = _norm_epsilon(module)
+    module.variance_epsilon = get_norm_epsilon(module)
     module.offset = offset
     module.casting_mode = casting_mode
     module.in_place = casting_mode != "gemma"
@@ -127,7 +115,7 @@ def _rms_norm_class(original: type, spec: LigerFamilySpec) -> type:
 def _bridge_gated_norm(module: nn.Module) -> None:
     """Give a gated-norm module the ``eps`` and ``bias`` spellings ``fla``'s forward reads, or raise."""
     name = type(module).__name__
-    eps = _norm_epsilon(module)
+    eps = get_norm_epsilon(module)
     activation = getattr(module, "activation", None)
     if activation not in _FLA_GATE_ACTIVATIONS:
         raise ValueError(

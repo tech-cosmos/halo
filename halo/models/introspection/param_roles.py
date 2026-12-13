@@ -48,6 +48,19 @@ def is_normalization_module(module: torch.nn.Module) -> bool:
     return isinstance(module, norm_bases) or "norm" in type(module).__name__.lower()
 
 
+def get_norm_epsilon(module: torch.nn.Module) -> float:
+    """The epsilon of an RMSNorm or gated-norm module, whichever spelling its family uses."""
+    eps = getattr(module, "variance_epsilon", None)
+    if eps is None:
+        eps = getattr(module, "eps", None)
+    if eps is None:
+        raise AttributeError(
+            f"{type(module).__name__} exposes neither `variance_epsilon` nor `eps`, so a fused kernel cannot read its "
+            "epsilon. Drop it from the family's LigerFamilySpec, or keep its residual off the fused kernel."
+        )
+    return eps
+
+
 def norm_param_keys(model: torch.nn.Module) -> frozenset[str]:
     """Read off the module tree rather than key spellings; they keep their trained dtype on save."""
     keys: set[str] = set()

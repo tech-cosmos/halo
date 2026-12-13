@@ -2,6 +2,7 @@
 """Inkling 2 on ``inkling2_relative_flex``: the tiny model's logits and parameter gradients match the eager path on a
 batch whose rows outrun the sliding window and the relative extent and one of which is left-padded, at 48 and at 300
 tokens; a packed row of three documents scores each document as that document alone, in its logits and its gradients;
+a batch's output and gradients equal its rows called alone, bit for bit;
 the tiny Inkling-2-Mini, whose looped layers run three times, does both at 48 tokens;
 one Inkling-2-Small attention call at 8,192 tokens runs forward and backward faster and in less memory than eager; and
 at 2,048 tokens its bf16 gradients are no further from the fp64 eager attention's than the bf16 eager attention's."""
@@ -229,6 +230,58 @@ def check_bf16_against_fp64() -> None:
     )
 
 
+def _consumers(output: torch.Tensor, leaf: torch.Tensor) -> list[str]:
+    """Names of the autograd nodes of ``output``'s graph that hand a gradient straight to ``leaf``."""
+    seen, stack, names = set(), [output.grad_fn], []
+    while stack:
+        node = stack.pop()
+        if node is None or node in seen:
+            continue
+        seen.add(node)
+        for child, _ in node.next_functions:
+            if child is not None and getattr(child, "variable", None) is leaf:
+                names.append(node.name())
+            stack.append(child)
+    return names
+
+
+def check_batch_matches_rows() -> None:
+    """A bf16 batch of three rows, past the tile and the sliding window: its output and every gradient equal the rows
+    called alone bit for bit, and the relative logits reach the graph through one node, not one zero-padded gradient
+    of the whole batch per row."""
+    batch, heads, kv_heads, head_dim, extent, length, window = 3, 12, 2, 128, 64, SEVERAL_TILES, 100
+    generator = torch.Generator(device=DEV).manual_seed(5)
+    shapes = {
+        "query": (batch, heads, length, head_dim),
+        "key": (batch, kv_heads, length, head_dim),
+        "value": (batch, kv_heads, length, head_dim),
+        "position_bias": (batch, heads, length, extent),
+        "sinks": (batch, heads, length, 1),
+    }
+    values = {
+        name: torch.randn(*shape, device=DEV, generator=generator).to(torch.bfloat16) for name, shape in shapes.items()
+    }
+    upstream = torch.randn(batch, length, heads, head_dim, device=DEV, generator=generator).to(torch.bfloat16)
+
+    def call(rows: slice) -> tuple[torch.Tensor, dict[str, torch.Tensor], list[str]]:
+        inputs = {name: tensor[rows].clone().requires_grad_() for name, tensor in values.items()}
+        out, _ = inkling2_relative_flex_attention(
+            _Layer(), scaling=head_dim**-0.5, attention_mask=None, sliding_window=window, **inputs
+        )
+        consumers = _consumers(out, inputs["position_bias"])
+        out.backward(upstream[rows])
+        return out.detach(), {name: tensor.grad for name, tensor in inputs.items()}, consumers
+
+    out, grads, consumers = call(slice(None))
+    alone = [call(slice(row, row + 1)) for row in range(batch)]
+    assert torch.equal(out, torch.cat([row[0] for row in alone])), "the batch's output differs from its rows alone"
+    for name, grad in grads.items():
+        assert torch.equal(grad, torch.cat([row[1][name] for row in alone])), (
+            f"the batch's {name} gradient differs from its rows alone"
+        )
+    assert len(consumers) == 1, f"the relative logits feed {len(consumers)} autograd nodes, {consumers}, not one"
+
+
 @gpu_test_main(exact_world_size=1, prefix="inkling2_relative_flex", partial_state=False)
 def run(ctx) -> dict:
     apply_inkling2_patches()
@@ -241,6 +294,7 @@ def run(ctx) -> dict:
     record_check(
         checks, "mini_packed_documents_stay_apart", lambda: check_packed_documents_stay_apart("inkling2_loop_text")
     )
+    record_check(checks, "batch_matches_rows", check_batch_matches_rows)
     record_check(checks, "speed_and_memory", check_speed_and_memory)
     record_check(checks, "bf16_against_fp64", check_bf16_against_fp64)
     return {"checks": checks}

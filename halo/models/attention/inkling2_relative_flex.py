@@ -210,14 +210,17 @@ def inkling2_relative_flex_attention(
         query, key, value, position_bias = (
             t if t.requires_grad else t.detach().requires_grad_() for t in (query, key, value, position_bias)
         )
+    # Split, not indexed: an indexed row's backward is a zero gradient of the whole batch, summed over the rows.
+    inputs = (query, key, value, position_bias)
+    rows = zip(*(t.split(1) for t in inputs), strict=True) if batch > 1 else [inputs]
     outputs, normalizers = [], []
     with torch.set_grad_enabled(records_grad), torch.autocast(query.device.type, enabled=False):
-        for row, block_mask in enumerate(block_masks):
+        for (row_query, row_key, row_value, row_bias), block_mask in zip(rows, block_masks, strict=True):
             out, aux = _compiled_flex(
-                query[row : row + 1],
-                key[row : row + 1],
-                value[row : row + 1],
-                score_mod=_relative_score_mod(position_bias[row : row + 1]),
+                row_query,
+                row_key,
+                row_value,
+                score_mod=_relative_score_mod(row_bias),
                 block_mask=block_mask,
                 scale=scaling,
                 enable_gqa=key.shape[1] != query.shape[1],
