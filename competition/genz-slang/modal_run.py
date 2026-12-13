@@ -152,6 +152,96 @@ def evaluate(smoke: bool, top_p: float = 1.0, with_base: bool = False, seeds: tu
         vol.commit()
 
 
+STRENGTHS = (0.8, 0.9)  # m86: read at top_p 0.9
+DEV_ARGS = "--math-file dev_math.jsonl --slang-file ../data/dev_slang.jsonl --no-tools"
+DEV_TOP_P = 0.9
+
+
+def strength_name(s):
+    return f"{CK}/stage2-dpo-gptoss-20b-genz-slang-s{s}-merged"
+
+
+@app.function(image=train_image, cpu=8, memory=96 * 1024, timeout=3600, volumes={"/vol": vol}, secrets=secrets)
+def blend(s: float):
+    """v1 at strength s: base + s * (v1 - base) per tensor, i.e. both LoRA adapters (SFT and DPO) scaled by s."""
+    import glob, shutil, torch
+    from huggingface_hub import snapshot_download
+    from safetensors import safe_open
+    from safetensors.torch import save_file
+    vol.reload()
+    v1, out = f"{CK}/stage2-dpo-gptoss-20b-genz-slang-merged", strength_name(s)
+    if os.path.exists(f"{out}/config.json"):
+        return
+    base = {}
+    for f in glob.glob(f"{snapshot_download(BASE_MODEL, allow_patterns=['*.safetensors', '*.json'])}/*.safetensors"):
+        with safe_open(f, "pt") as h:
+            base.update({k: f for k in h.keys()})
+    tmp, changed = out + ".tmp", set()
+    shutil.rmtree(tmp, ignore_errors=True)
+    shutil.copytree(v1, tmp, ignore=shutil.ignore_patterns("*.safetensors"))
+    for f in sorted(glob.glob(f"{v1}/*.safetensors")):
+        tensors = {}
+        with safe_open(f, "pt") as h:
+            for k in h.keys():
+                m = h.get_tensor(k)
+                with safe_open(base[k], "pt") as hb:
+                    b = hb.get_tensor(k)
+                if m.dtype.is_floating_point and not torch.equal(m, b):
+                    changed.add(k.split(".")[-2])
+                    md, bd = m.double(), b.double()  # float64: s=1 gives v1 back exactly for bf16 and fp32 weights
+                    assert torch.equal((bd + (md - bd)).to(m.dtype), m), k
+                    blended = bd + s * (md - bd)
+                    m = blended.to(m.dtype)
+                tensors[k] = m.contiguous()
+        save_file(tensors, f"{tmp}/{os.path.basename(f)}", metadata={"format": "pt"})
+    print(f"strength {s}: changed tensor kinds {sorted(changed)}", flush=True)
+    assert changed and changed <= {"q_proj", "k_proj", "v_proj", "o_proj"}, changed  # attention-only adapters
+    os.rename(tmp, out)
+    vol.commit()
+
+
+def dev_models():
+    return {"base": BASE_MODEL, "v1": f"{CK}/stage2-dpo-gptoss-20b-genz-slang-merged", **{f"s{s}": strength_name(s) for s in STRENGTHS}}
+
+
+@app.function(image=vllm_image, gpu=SERVE_GPU, cpu=8, memory=96 * 1024, timeout=4 * 3600, volumes={"/vol": vol}, secrets=secrets)
+def dev_reads(labels: tuple, top_ps: tuple, seeds: tuple = (None, 1, 2)):
+    """Dev reads (60 dev math, 50 dev slang) of each labelled model at each top_p, once per seed; one server per model."""
+    sync()
+    for label in labels:
+        name = lambda p, sd: f"dev_{label}_p{p}{'' if sd is None else f'_s{sd}'}.json"
+        todo = [(p, sd) for p in top_ps for sd in seeds if not os.path.exists(f"{W}/replay/{name(p, sd)}")]
+        if not todo:
+            continue
+        proc = serve(dev_models()[label], f"{W}/logs/vllm-dev-{label}.log")
+        try:
+            for p, sd in todo:
+                seed_env = "" if sd is None else f"OSS_SEED={sd}"
+                sh(f"cd {W}/replay && OSS_TOP_P={p} {seed_env} python3 eval.py --base-url http://localhost:8000/v1 --model gpt-oss --out {name(p, sd)} {DEV_ARGS}", f"{W}/logs/dev.log")
+        finally:
+            proc.terminate()
+        vol.commit()
+
+
+@app.function(timeout=6 * 3600)
+def strength_all():
+    list(blend.map(STRENGTHS))
+    dev_reads.remote(("base", *(f"s{s}" for s in STRENGTHS)), (DEV_TOP_P,))
+    return "done"
+
+
+@app.local_entrypoint()
+def strength_run():
+    print(strength_all.remote())
+
+
+@app.local_entrypoint()
+def decode_run():
+    """Tighter sampling on dev: v1 at top_p 0.9 down to 0.5, base at the settings B's run does not read."""
+    calls = [dev_reads.spawn(("v1",), (0.9, 0.8, 0.7, 0.5)), dev_reads.spawn(("base",), (0.8, 0.7, 0.5))]
+    print([c.get() for c in calls])
+
+
 @app.function(image=vllm_image, gpu=SERVE_GPU, cpu=8, memory=96 * 1024, timeout=2 * 3600, volumes={"/vol": vol}, secrets=secrets)
 def time_eval(entry: str = "tech-cosmos-halo/genz-slang-gptoss-20b"):
     """Times run.command without docker: eval.sh's two calls (base, then entry) on one GPU with an empty HF cache, the same

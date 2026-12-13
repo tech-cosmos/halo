@@ -31,9 +31,9 @@ async def score(item, client, model):
 
 async def main(a):
     client = AsyncOpenAI(base_url=a.base_url, api_key="none", timeout=600)
-    items = [{**r, "task": "math"} for r in map(json.loads, open(HERE / "math_eval.jsonl"))]
-    items += [{**r, "task": "tool"} for r in map(json.loads, open(HERE / "tool_eval.jsonl"))]
-    items += [{**r, "task": "slang"} for r in map(json.loads, open(HERE.parent / "data" / "holdout_questions.jsonl"))]
+    items = [{**r, "task": "math"} for r in map(json.loads, open(HERE / a.math_file))]
+    items += [{**r, "task": "tool"} for r in map(json.loads, open(HERE / "tool_eval.jsonl"))] if a.tools else []
+    items += [{**r, "task": "slang"} for r in map(json.loads, open(HERE / a.slang_file))]
     items = [x for t in ("math", "tool", "slang") for x in [i for i in items if i["task"] == t][:a.limit or None]]
     sem = asyncio.Semaphore(a.concurrency)
 
@@ -59,4 +59,7 @@ if __name__ == "__main__":
     ap.add_argument("--out", required=True)
     ap.add_argument("--concurrency", type=int, default=64)
     ap.add_argument("--limit", type=int, help="smoke test: only this many rows")
+    ap.add_argument("--math-file", default="math_eval.jsonl", help="relative to replay/")
+    ap.add_argument("--slang-file", default="../data/holdout_questions.jsonl", help="relative to replay/")
+    ap.add_argument("--no-tools", dest="tools", action="store_false")
     asyncio.run(main(ap.parse_args()))
