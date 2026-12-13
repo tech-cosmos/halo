@@ -288,9 +288,10 @@ code conflict. What they do and the data-side disclosures: the opt-mistral entry
   `tests/gpu/kernels/test_fused_glu.py` is unchanged by the merge and did not run in these CPU-only jobs.
 - The organizers weight each phase's gain by its share of baseline runtime (admin, Discord, Dec 11); we report both
   phases and do not combine them.
-- `run.command` is `compare.py measure inkling2-small-data-processing-cpu16`, one launch of one tree. `run.minutes: 1`:
-  the head's warm-up launch took 37.2 s from launch to exit in job `6b1d227683f78225c4a0e323` (in result.json),
-  plus the first download of the tokenizer and the sample; the command was not timed on its own.
+- `run.command` is `compare.py measure inkling2-small-data-processing-cpu16`, one launch of one tree. `run.minutes: 2`:
+  the head's warm-up launch took 37.2 s from launch to exit in job `6b1d227683f78225c4a0e323` (in result.json), and
+  `run.command` timed from a fresh clone of b3c075a3 on a 24-vCPU Daytona sandbox (Intel Xeon Platinum 8592+) took
+  64.5 s with empty caches, the tokenizer and sample downloads included, and 38.7 s with warm caches (manifest `notes`).
 
 Reproduce (CPU only, no GPU):
 
@@ -327,5 +328,5 @@ python scripts/benchmarks/reference/compare.py report <root>/results/inkling2-sm
 
 ## Open items for the Dean
 
-- `SUBMISSION.md` is not drafted (not asked); `final_review`, `writeup`, `builds_on`, `trajectories` and public URLs
-  are unset.
+- `SUBMISSION.md` is drafted. `final_review` is false; `writeup`, `trajectories` and public URLs are unset: the
+  participant fills them.
