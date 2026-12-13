@@ -1,0 +1,32 @@
+{
+ "top_p 0.5, 3 reads (picked on the dev set)": {
+  "base": [
+   [
+    "eval_base_p0.5.json",
+    "math_committed_codex.json"
+   ],
+   [
+    "eval_base_p0.5_s1.json",
+    "math_committed_codex.json"
+   ],
+   [
+    "eval_base_p0.5_s2.json",
+    "math_committed_codex.json"
+   ]
+  ],
+  "stage2-dpo": [
+   [
+    "eval_stage2-dpo_p0.5.json",
+    "math_committed_codex.json"
+   ],
+   [
+    "eval_stage2-dpo_p0.5_s1.json",
+    "math_committed_codex.json"
+   ],
+   [
+    "eval_stage2-dpo_p0.5_s2.json",
+    "math_committed_codex.json"
+   ]
+  ]
+ }
+}
