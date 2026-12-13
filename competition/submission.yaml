@@ -115,7 +115,7 @@ finetune:
   generated_with: ["transformers, greedy, on our own GPU: mistralai/Ministral-3-8B-Instruct-2512-BF16 at fb3313d2 (anchor replies)"]    # models that generated the data, each as "<service>: <model>"
   eval_command: "python competition/svg/eval.py --model <hub id or adapter directory> --seed <N>"  # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
   eval_data: "generated, not stored: competition/svg/generator.py eval_specs(N, 25), 200 specs per --seed N; reported sets 90, 91, 92"  # where your eval data is. Scores for the base model and yours go in result.baseline/.value
-  post: ""              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
+  post: "https://x.com/mikkatasala/status/2132253902481277250"              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
                         # about what you fine-tuned with Halo, with a link to your writeup
 
 # ------------------------------------------------------------------------------------------------------------
@@ -158,7 +158,7 @@ builds_on:          # anyone else's published work you reused. You only get cred
   - "https://huggingface.co/datasets/databricks/databricks-dolly-15k"
   - "https://huggingface.co/datasets/openai/gsm8k"
   - "https://huggingface.co/mistralai/Ministral-3-8B-Instruct-2512-BF16/blob/fb3313d27dd71163eb24636a1845883489b542f2/chat_template.jinja"
-writeup: ""         # address of your writeup on your HuggingFace Space or on Lovable, open to anyone
+writeup: "https://halo-conclave-showcase.lovable.app/writeups/ft-mistral"         # address of your writeup on your HuggingFace Space or on Lovable, open to anyone
                     # without signing in. Required with final_review: true. Keep it online until results
                     # are out. Cover: what you did and why, method, results, how to
                     # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
