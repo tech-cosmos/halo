@@ -3,7 +3,7 @@
 Facts for the participant and a teammate to write SUBMISSION.md and the public writeup from. Not prose for the entry.
 Every number names its source. "Not measured" means no run or file holds it. Logs named `<stamp>-<who>-<commit>.log`
 are the team's sandbox run logs (not in the repository). "Manifest" is `competition/submission.yaml` on this branch
-(bdce7e35); "COORD" is the team board; "facts sheet" is the Dec 6 sheet `state/bake/facts-ft-mistral.md`. Where the
+(52fe7b15 and later); "COORD" is the team board; "facts sheet" is the Dec 6 sheet `state/bake/facts-ft-mistral.md`. Where the
 branch and the facts sheet differ, the branch is used (the sheet predates seed 3, vLLM, HF and the H100 rerun).
 
 ## Entry status
@@ -64,16 +64,17 @@ on, are the record of the filed RTX adapters; their numbers are never compared w
 | Track | ft-mistral | manifest |
 | Model | mistralai/Ministral-3-8B-Instruct-2512-BF16 @ fb3313d27dd71163eb24636a1845883489b542f2 | manifest `extra`, recipe yaml |
 | Base commit | db5cca3f2f529557a50dc9c76d116469dfbbdb32 | manifest |
-| Diff vs base | 34 files, +6,561/-32; all under `competition/`, `examples/` and `jinja-templates/`; no `halo/` file | `git diff --stat db5cca3f bdce7e35` |
+| Diff vs base | 38 files, +9,194/-35; all under `competition/` (34), `examples/` (3) and `jinja-templates/` (1); no `halo/` file | `git diff --stat db5cca3f 52fe7b15` |
 | Recipe config | examples/sft/ministral3/ministral3-8b-svg-warmup-lora.yaml | manifest `finetune.recipe` |
-| Training code | 12c2b7e4 (differs from 7a9d1873 only in anchors.py, its test and competition text) | manifest notes; facts sheet |
-| Scoring code | eval.py at 7a9d1873 | manifest `conditions` |
+| Training code | H200 adapters: 0f12584f, whose `halo/`, `scripts/training/`, recipe YAML and chat template equal 12c2b7e4 (12c2b7e4 differs from 7a9d1873 only in anchors.py, its test and competition text) | manifest notes; facts sheet |
+| Scoring code | eval.py, verifier.py, generator.py and the other eval files byte-equal to 5be87879 for the final read of sets 90-92 | manifest `conditions` |
 | Chat template | jinja-templates/ministral3/ministral3-fixed-date.jinja (hub template @ fb3313d2, default system prompt without the render date) | manifest notes |
-| GPU | one RTX 6000 PRO (the team's Daytona sandbox "halo-gpu"); peak 48,750 MiB by nvidia-smi | manifest; facts sheet |
-| Clipping on that card | gradient norm above the clip 1.0 on 60.7 / 66.4 / 54.0 / 65.8% of 2,400 logged steps, seeds 0-3; step-1 norm 11.0 / 18.1 / 23.3 / 23.1. On an H200 the same YAML and halo/ at seed 1 (4,800-step run, learning rate still 0) logged 4.06 at step 1 against 18.1, loss .3995 against .3983: a rerun on another card may train differently | HF tech-cosmos-halo/halo-svg-ministral-3-8b-lora@e1b82e65 `seed*/trainer_state.json`; COORD sft s593 |
-| Checkpoint | tech-cosmos-halo/halo-svg-ministral-3-8b-lora (private) | manifest |
+| GPU | entry: one H200 (`run.hardware`), training and the final read. Filed adapters: one RTX 6000 PRO (the team's Daytona sandbox "halo-gpu" then); peak 48,750 MiB by nvidia-smi | manifest; facts sheet |
+| Clipping on the RTX card (filed adapters; H200 in the section above) | gradient norm above the clip 1.0 on 60.7 / 66.4 / 54.0 / 65.8% of 2,400 logged steps, seeds 0-3; step-1 norm 11.0 / 18.1 / 23.3 / 23.1. On an H200 the same YAML and halo/ at seed 1 (4,800-step run, learning rate still 0) logged 4.06 at step 1 against 18.1, loss .3995 against .3983: a rerun on another card may train differently | HF tech-cosmos-halo/halo-svg-ministral-3-8b-lora@e1b82e65 `seed*/trainer_state.json`; COORD sft s593 |
+| Checkpoint | tech-cosmos-halo/halo-svg-ministral-3-8b-lora (private); `run.command` and `artifacts` pin @f1dd72cc, folders `h200-seed0..2` | manifest |
 | Dataset | tech-cosmos-halo/halo-svg-ministral-3-8b-data @ 82020be8ee35128126fdd898e1ba3643f1e31eb6 (private, CC BY-SA 4.0; HF main on Dec 11, last commit 2026-12-06T22:49:56Z) | manifest; COORD bake s112/s113 |
-| final_review | false; `title`, `description`, `writeup`, `post`, `agents`, `trajectories`, `run.minutes`, public-fork branch empty | manifest, SUBMISSION.md |
+| run | `run.hardware` H200, `run.gpus` 1, `run.minutes` 26; `run.command` scores the base and `h200-seed0..2` on sets 90, 91, 92 | manifest |
+| final_review | false; `writeup`, `finetune.post`, `trajectories`, public-fork branch empty (the participant's) | manifest, SUBMISSION.md |
 
 ## Headline (final sets 34-36), filed RTX adapters, superseded Dec 13
 
@@ -183,8 +184,9 @@ Same-GPU-type reruns are byte-identical; another type moves a few rows (Dan, COO
 
 ## Published (all private; going public is the participant's step)
 
-- tech-cosmos-halo/halo-svg-ministral-3-8b-lora: folders seed0, seed1, seed2 (52c55d26 / df6ef04e / d450c315) and
-  seed3-not-in-headline (3840a9d6). Dataset tech-cosmos-halo/halo-svg-ministral-3-8b-data: SVG rows rebuilt with
+- tech-cosmos-halo/halo-svg-ministral-3-8b-lora @f1dd72cc: the entry's folders h200-seed0, h200-seed1, h200-seed2
+  (7dcd4e31 / 2117fa62 / 72c1187f); the filed folders seed0, seed1, seed2 (52c55d26 / df6ef04e / d450c315, also at
+  e1b82e65) and seed3-not-in-headline (3840a9d6). Dataset tech-cosmos-halo/halo-svg-ministral-3-8b-data: SVG rows rebuilt with
   `build_dataset.py --publish` at 496c36fc + anchors/anchors.jsonl (f19cc44d), CC BY-SA 4.0. Every file downloaded
   back and hashed (state/bake/logs/s113-verify.out; Dean s245). Ministral licence Apache 2.0, ungated.
 
@@ -216,12 +218,14 @@ Image probe spend on Modal: $112.11 without the $0.43 image build (facts sheet).
 
 ## Reproduce
 
-- `--revision e1b82e65...` added Pope 06:14Z Dec 12: it is the adapter repo's `main` at that time (last commit
-  2026-12-06T22:49:55Z) and the `artifacts` pin, so the command reads the same files as every earlier read.
-- Headline (`run.command`, one GPU): `hf download tech-cosmos-halo/halo-svg-ministral-3-8b-lora --revision e1b82e65b01b13a9ea623d847066945c3df555e2 --local-dir
-  /tmp/svg/adapters && for s in 34 35 36; do python competition/svg/eval.py --seed $s --out /tmp/svg/eval/base-$s;
-  for k in 0 1 2; do python competition/svg/eval.py --model /tmp/svg/adapters/seed$k --seed $s --out
-  /tmp/svg/eval/seed$k-$s; done; done` (needs a read token while the repos are private).
+- Headline (`run.command`, one H200, 26 minutes): `hf download tech-cosmos-halo/halo-svg-ministral-3-8b-lora --revision
+  f1dd72cc6e4cc11f1641343b3094b47ef6c51b59 --include 'h200-seed*/*' --local-dir /tmp/svg/adapters && for s in 90 91 92;
+  do python competition/svg/eval.py --seed $s --out /tmp/svg/eval/base-$s; for k in 0 1 2; do python
+  competition/svg/eval.py --model /tmp/svg/adapters/h200-seed$k --seed $s --out /tmp/svg/eval/h200-seed$k-$s; done;
+  done` (needs a read token while the repos are private). The headline drops eval-9000145 and eval-9100104
+  (`competition/svg/overlap-80-92.jsonl`).
+- Filed RTX record (sets 34-36, superseded): the same loop at `--revision e1b82e65b01b13a9ea623d847066945c3df555e2`,
+  folders `seed0..2`, sets 34 35 36.
 - Train: `hf download tech-cosmos-halo/halo-svg-ministral-3-8b-data anchors/anchors.jsonl --repo-type dataset --revision 82020be8ee35128126fdd898e1ba3643f1e31eb6 --local-dir <data dir>`, then
   `echo "f19cc44dc2f3301706b6bb5ec2b837be25b27c897de7ee5ecdae7512b9d2cc9e  <data dir>/anchors/anchors.jsonl" | sha256sum -c`, then `python competition/svg/rounds.py --out <run
   dir> --seed 0 --train-split train-wide --warmup-steps 2400 --rounds 0 --eval-sets --anchors <data dir>/anchors/anchors.jsonl`.
@@ -236,7 +240,8 @@ Image probe spend on Modal: $112.11 without the $0.43 image build (facts sheet).
   Dec 13, 11:59 PM PT = Dec 14 07:59Z (COORD Pope 06:12Z Dec 8).
 - Check 2 intervals: the manifest's are tok's bootstrap (seed 0, 10,000); the Dean's rerun differs by up to .002
   (e.g. base fixed-date [-.0067,+.0183]). Manifest values used here.
-- Regex check row count: Dean's note says 38,400 seed-0 training rows; the seed-0 draw is 38,400 specs, 38,393 rows.
+- Regex check row count: the check (Dean s244 `check.py`) rendered all 38,400 specs of the seed-0 draw, prompt and
+  gold, which hold its 38,393 training rows; SUBMISSION.md says so.
 - Facts sheet lists vLLM, run.command, seed 3 as not done; all were done later (branch used).
 
 ## Outline of SUBMISSION.md (sections the file already has)

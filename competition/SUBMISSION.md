@@ -196,7 +196,7 @@ The regression check reads four eval sets and republishes none of them: GSM8K te
   and 5 whose picture stays the same when the whole document is reordered, 8 fail after the reorder.
 - transformers warns at load that this tokenizer's regex pattern is incorrect. The `tokenizer.json` at fb3313d2
   already holds the corrected pattern that `fix_mistral_regex=True` installs: with it forced in, every token of
-  the 38,400 seed-0 training rows, the 4,262 anchor rows and the prompts of eval sets 34-36 stays the same.
+  the 38,400 specs of the seed-0 training draw (its 38,393 training rows among them), the 4,262 anchor rows and the prompts of eval sets 34-36 stays the same.
 
 ## Acknowledgment
 

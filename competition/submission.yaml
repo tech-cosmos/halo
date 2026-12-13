@@ -31,10 +31,10 @@ track: "ft-mistral"
 partner_tracks: []
 
 # One line naming what you did, for example "Fused MoE router removes two host syncs per layer".
-title: ""
+title: "Ministral-3-8B writes SVG drawings from layout specs: LoRA SFT in Halo with anchor rows of the base model's own replies"
 
 # What you changed, where, and why it is better. Anyone can read it once you push this file to your public fork.
-description: ""
+description: "Ministral-3-8B-Instruct-2512 learns to write an SVG drawing from a plain-language layout spec: shapes, colours, counts, positions, sizes and relations on a given canvas. A seeded generator, competition/svg/generator.py, draws each spec with machine-readable constraints and one gold SVG. A pure-Python verifier, competition/svg/verifier.py, checks every constraint, so the score needs no judge model. Training is one SFT run of Halo's scripts/training/sft.py with the recipe examples/sft/ministral3/ministral3-8b-svg-warmup-lora.yaml, driven by competition/svg/rounds.py. It trains a rank-32 LoRA for 2,400 steps on gold answers to specs of six families on nine canvas sizes. About 10 percent of the rows are anchor rows: the base model's own greedy replies to general prompts, built by competition/svg/anchors.py. They keep its off-task answers as they were, which SVG rows alone failed to do on one training in three. Two families, symmetry and grid, and the canvas size 250x400 never appear in training. On eval sets 90-92, greedy decoding on one H200, the pass rate is 0.2943 for the base model and 0.8885 for the mean of three trainings. A regression check on math, knowledge, instruction following and tool calls detects no drop on any of the three."
 
 # The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
 # characters. It has to be a Halo commit, not one of your own. setup.sh fills it in. Everything between it
