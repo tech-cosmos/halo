@@ -1,43 +1,73 @@
-# Writeup facts: opt-mistral tokenization entry
+# Writeup facts: opt-meta tokenization entry (Muse Glimmer)
 
 Facts for the participant to write SUBMISSION.md and the public writeup from. Not prose for the entry. Every number
 names its source. "Not measured" means no run or file holds it. Logs named `<stamp>-<who>-<commit>.log` are the
 team's sandbox run logs (not in the repository); `result.json` files are in `competition/results/<row>/`.
 
+This entry carries the opt-mistral entry's code unchanged: the same three `halo/data` changes, measured on the two
+Muse Glimmer preparation rows. Nothing in the change is specific to Muse Glimmer. Every section from "Evidence rows"
+on is the opt-mistral record of that code.
+
 ## Entry
 
 | Field | Value | Source |
 |---|---|---|
-| Track | opt-mistral | submission.yaml |
-| Model | mistralai/Mistral-Small-4-119B-2603, tokenizer revision a11f36bebf709121056b1dbcc943d1c6afbe494d | submission.yaml `extra`; result.json `model` |
+| Track | opt-meta | submission.yaml |
+| Model | meta-models/Muse-Glimmer-30B, tokenizer revision 1297fd7dfeac4598948a5d15886968435c81c2b7 | submission.yaml `extra`; rows.yaml |
 | Category | tokenization | submission.yaml |
-| Headline row | mistral-small-4-tokenization-cpu16 | submission.yaml `extra.reference_row` |
+| Headline row | muse-glimmer-30b-tokenization-cpu16 | submission.yaml `extra.reference_row` |
+| Additional phase | muse-glimmer-30b-data-processing-cpu16 (data-processing) | submission.yaml `extra.additional_phase_*` |
 | Base commit | 85b2d5569cf63d621ebe72243f0675e353854675 (Halo `competition` branch) | submission.yaml |
-| Code measured | 391f211044dd; every later commit on this branch changes only `competition/`, and `AGENTS.md` and `README.md` (the cutoff date) | result.json `head_commit`, `git diff --stat 391f2110 HEAD` |
+| Code measured | 582e29b54a7c (opt-mistral's head); later commits on this branch change only `competition/` | result.json `head_commit` |
 | Dataset | HuggingFaceFW/fineweb-edu, subset sample-10BT (the kit's pinned sample) | submission.yaml |
 | Config | scripts/benchmarks/reference/configs/preparation-fineweb-edu.yaml | submission.yaml `run.config` |
-| Reproduce | `python scripts/benchmarks/reference/compare.py measure mistral-small-4-tokenization-cpu16` | submission.yaml `run.command` |
+| Reproduce | `python scripts/benchmarks/reference/compare.py measure muse-glimmer-30b-tokenization-cpu16` | submission.yaml `run.command` |
 | final_review | false | submission.yaml |
+
+Why tokenization is the headline: of the two Muse Glimmer rows it has the larger kit gain (1.5674 vs 1.5379), the
+rule the opt-mistral entry used.
 
 ## Headline
 
-Source: `competition/results/mistral-small-4-tokenization-cpu16/result.json` and the `conditions` line of
-submission.yaml; run log `1204T055657-dean-391f211044.log` (Dec 4). `compare.py run` against `base_commit`, 3
-interleaved repeats a side, one discarded warm-up launch a side, 16 map workers pinned to CPUs 0-15.
+Source: `competition/results/muse-glimmer-30b-tokenization-cpu16/result.json` and the `conditions` line of
+submission.yaml; run log `1213T091645-tok-582e29b54a.log` (Dec 13, tok s230). `compare.py run` against
+`base_commit`, 3 interleaved repeats a side, one discarded warm-up launch a side, 16 map workers pinned to CPUs 0-15
+of halo-gpu, an NVIDIA H200 node with 24 vCPUs (Xeon Platinum 8592+); the row uses no GPU. Recomputed by the Dean
+from each launch's `recording.json` (logs 1213T114422-dean, 1213T114441-dean).
 
 | Item | Base | Head |
 |---|---|---|
-| text-tokens/s (whole sample) | 6,035,807.5 | 9,540,354.1 |
-| gain (kit's judgment) | | 1.5806, outside noise, verdict pass |
-| launch to exit, median s | 30.2 | 23.3 |
-| head warm-up launch, s | | 23.5 |
-| seconds saved, clock / launch to exit | | 6.4 / 6.9 |
-| CPU seconds per pinned CPU and second (process tree) | 0.64 | 0.61 |
+| text-tokens/s (whole sample), per repeat | 3,672,187.3 / 3,724,255.5 / 3,728,125.4 | 5,801,048.4 / 5,855,453.7 / 5,837,447.2 |
+| text-tokens/s, median | 3,724,255.5 | 5,837,447.2 |
+| gain (kit's judgment) | | 1.5674, outside noise |
+| tokenize stage, median s | 27.107 | 17.294 |
+| launch to exit, median s | 42.0 | 32.1 |
+| head warm-up launch, s | | 32.2 |
+| seconds saved, clock / launch to exit | | 9.8 / 9.9 |
+| CPU seconds per pinned CPU and second (process tree) | 0.74 | 0.65 |
+| tokens out (every repeat) | 100,954,325 | 100,954,325 |
 | checks on every repeat | | inputs, batch_digests, cold_launches, whole_launch: ok |
 
-`kit_modified: false`, `head_changed_during_run: false` in result.json.
+## Additional phase: data processing
 
-## Evidence rows (same code, same run setup)
+Source: `competition/results/muse-glimmer-30b-data-processing-cpu16/result.json`; same job, log and host as the
+headline. Stage seconds are medians of the three measured launches' `recording.json`.
+
+| Item | Base | Head |
+|---|---|---|
+| rows/s (whole sample), per repeat | 3,499.2 / 3,504.7 / 3,525.2 | 5,462.7 / 5,356.2 / 5,390.0 |
+| rows/s, median | 3,504.7 | 5,390.0 |
+| gain (kit's judgment) | | 1.5379, outside noise |
+| load / map (tokenizing) / filter / pack / write, s | 3.70 / 18.32 / 5.15 / 0.79 / 0.44 | 3.71 / 13.06 / 0.61 / 0.71 / 0.44 |
+| timed total, median s | 28.53 | 18.55 |
+| launch to exit, median s | 42.7 | 32.6 |
+| output rows / tokens (every repeat) | 21,713 / 88,599,483 | 21,713 / 88,599,483 |
+| checks on every repeat | | inputs, batch_digests, cold_launches, whole_launch: ok |
+
+Most of the saving is the map (changes 1 and 2) and the rejected-row filter (change 3); load, pack and write are
+unchanged.
+
+## Evidence rows (opt-mistral: same code, Dec 4, RTX PRO 6000 node)
 
 Source: each row's result.json; all head 391f2110 vs base 85b2d556, 3 repeats, verdict pass, every check ok.
 Seconds = median launch to exit base/head.
@@ -59,7 +89,7 @@ Seconds = median launch to exit base/head.
 Seconds columns are from the Dean's s96 report.txt files (state/dean/artifacts/s96/<row>/), copied in
 state/bake/facts-opt-gemma.md.
 
-## Second machine type: the data-processing row
+## Second machine type: opt-mistral's data-processing row
 
 Source: `competition/results/hf-cpu-performance/mistral-small-4-data-processing-cpu16/result.json`, its `compare.py
 report` output and host files, HF Jobs job 6b1d6503cc12545d6565bbe1 (bake s290, Dean 15:14Z Dec 12). Head 50888271
@@ -194,27 +224,28 @@ Every one of the 99 data/conventions functions ran at head on HF in job 6b1daedd
 
 ## Disclosures
 
-- The row uses no GPU. Measured on the 16 CPUs of an NVIDIA RTX PRO 6000 Blackwell Server Edition node (log header
-  lines); `run.hardware` is "" because the row is CPU-only. CPU model of the Dec 4 host: not recorded.
-- Headline on one machine type, the data-processing row on two (RTX box and HF cpu-performance); one corpus sample
-  (FineWeb-Edu). Fewer cores and other corpora: not measured.
+- The rows use no GPU. Both Muse Glimmer rows were measured on 16 pinned CPUs of halo-gpu, an NVIDIA H200 node with
+  24 vCPUs (Xeon Platinum 8592+), in one job (log header lines); `run.hardware` is "" because the rows are CPU-only.
+  The opt-mistral evidence rows ran on another host type (RTX PRO 6000 node): compare ratios, not rates.
+- One machine type and one corpus sample (FineWeb-Edu) for Muse Glimmer. Fewer cores and other corpora: not measured.
+- These CPU phases are a small share of a training run end to end; no GPU row of Muse Glimmer was measured.
 - Chat and VLM bakes get changes 2 and 3 only; no row times them.
 - Under spawn or forkserver change 2 does not apply: not measured.
 - A tokenizer without a fast backend or with an overridden call keeps the call, with no test of its own; CPU tests
   cover the fallback for truncation set at load and split_special_tokens changed after load. No row times a fallback.
-- Per-change shares are from the Gemma 4 row, not the Mistral row.
+  Muse Glimmer's tokenizer loads as a stock fast tokenizer and takes the batched backend path: `encode_batch_fast`
+  ids equal the tokenizer call's on 3,000 mixed documents (transformers 5.24.1; tok s229, COORD Requests 09:05Z Dec 13).
+- Per-change shares are from the Gemma 4 row, not a Muse Glimmer row.
 - Behaviour differences besides speed: a `text_field` naming no column raises before the map (base rejected every
   row, then raised that the split lost every row); the filter raises on an id or mask column that is not a list of
   integers and runs in one process whatever `num_proc` says; under fork `datasets` fingerprints the map by Halo's cache
   name; a callable reduced for a forked worker and unpickled outside its pool raises.
-- Fresh-clone run time of this row's command, from the TOKMIN lines of log 1212T053401-tok-b50d488ef2.log (head
-  b50d488e, whose halo/, scripts/ and tests/ equal this commit's): 61.9 s cold (empty caches, no HF token), 35.6 s and
-  35.9 s warm; base_commit 70.8 s cold, 44.7 s warm twice. It ran on halo-gpu, an H200 node with 24 vCPUs (Xeon
-  Platinum 8592+), alone on the box, not on the headline's machine. `run.minutes` is 1 from that. The Gemma 4 row's
-  timing (52 s cold / 29 s warm, log 1206T092152-bake-6f091b5755.log) is no longer used.
-- The same code was earlier entered in an opt-gemma manifest (6f091b57); that branch is now the step-time entry, so the
-  tokenization code is entered in opt-mistral only.
-- Gemma 4 shows the larger gain (1.842) on this code; the track is opt-mistral by the user's choice (Pope 18:15Z Dec 8).
+- Fresh-clone run time of this row's command, from the RUNMIN lines of log 1213T114553-dean-a485e66af4.log (head
+  a485e66a, whose halo/, scripts/ and tests/ equal 582e29b5's): 60.1 s cold (empty caches, no HF token), 35.2 s and
+  35.5 s warm; base_commit 68.4 s cold, 44.0 s and 44.9 s warm. Same host as the headline (halo-gpu, 16 physical cores
+  pinned, cgroup cpu.max 16 CPUs), alone on the box. `run.minutes` is 1 from that.
+- The same code is entered in opt-mistral (headline mistral-small-4-tokenization-cpu16, 1.5806); this entry is the
+  opt-meta track's measurement of it (user yes, Pope 08:47Z Dec 13).
 
 ## Open fields (the participant's call)
 
