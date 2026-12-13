@@ -30,6 +30,7 @@ branch and the facts sheet differ, the branch is used (the sheet predates seed 3
 | Scoring code | eval.py at 7a9d1873 | manifest `conditions` |
 | Chat template | jinja-templates/ministral3/ministral3-fixed-date.jinja (hub template @ fb3313d2, default system prompt without the render date) | manifest notes |
 | GPU | one RTX 6000 PRO (the team's Daytona sandbox "halo-gpu"); peak 48,750 MiB by nvidia-smi | manifest; facts sheet |
+| Clipping on that card | gradient norm above the clip 1.0 on 60.7 / 66.4 / 54.0 / 65.8% of 2,400 logged steps, seeds 0-3; step-1 norm 11.0 / 18.1 / 23.3 / 23.1. On an H200 the same YAML and halo/ at seed 1 (4,800-step run, learning rate still 0) logged 4.06 at step 1 against 18.1, loss .3995 against .3983: a rerun on another card may train differently | HF tech-cosmos-halo/halo-svg-ministral-3-8b-lora@e1b82e65 `seed*/trainer_state.json`; COORD sft s593 |
 | Checkpoint | tech-cosmos-halo/halo-svg-ministral-3-8b-lora (private) | manifest |
 | Dataset | tech-cosmos-halo/halo-svg-ministral-3-8b-data @ 82020be8ee35128126fdd898e1ba3643f1e31eb6 (private, CC BY-SA 4.0; HF main on Dec 11, last commit 2026-12-06T22:49:56Z) | manifest; COORD bake s112/s113 |
 | final_review | false; `title`, `description`, `writeup`, `post`, `agents`, `trajectories`, `run.minutes`, public-fork branch empty | manifest, SUBMISSION.md |
@@ -175,14 +176,19 @@ Image probe spend on Modal: $112.11 without the $0.43 image build (facts sheet).
 
 ## Reproduce
 
-- Headline (`run.command`, one GPU): `hf download tech-cosmos-halo/halo-svg-ministral-3-8b-lora --local-dir
+- `--revision e1b82e65...` added Pope 06:14Z Dec 12: it is the adapter repo's `main` at that time (last commit
+  2026-12-06T22:49:55Z) and the `artifacts` pin, so the command reads the same files as every earlier read.
+- Headline (`run.command`, one GPU): `hf download tech-cosmos-halo/halo-svg-ministral-3-8b-lora --revision e1b82e65b01b13a9ea623d847066945c3df555e2 --local-dir
   /tmp/svg/adapters && for s in 34 35 36; do python competition/svg/eval.py --seed $s --out /tmp/svg/eval/base-$s;
   for k in 0 1 2; do python competition/svg/eval.py --model /tmp/svg/adapters/seed$k --seed $s --out
   /tmp/svg/eval/seed$k-$s; done; done` (needs a read token while the repos are private).
-- Train: `python competition/svg/anchors.py --out <anchors dir>`, then `python competition/svg/rounds.py --out <run
-  dir> --seed 0 --train-split train-wide --warmup-steps 2400 --rounds 0 --eval-sets --anchors <anchors dir>/anchors.jsonl`.
+- Train: `hf download tech-cosmos-halo/halo-svg-ministral-3-8b-data anchors/anchors.jsonl --repo-type dataset --revision 82020be8ee35128126fdd898e1ba3643f1e31eb6 --local-dir <data dir>`, then
+  `echo "f19cc44dc2f3301706b6bb5ec2b837be25b27c897de7ee5ecdae7512b9d2cc9e  <data dir>/anchors/anchors.jsonl" | sha256sum -c`, then `python competition/svg/rounds.py --out <run
+  dir> --seed 0 --train-split train-wide --warmup-steps 2400 --rounds 0 --eval-sets --anchors <data dir>/anchors/anchors.jsonl`.
+  The anchors file is shipped, not regenerated: anchors.py made it on an RTX PRO 6000 (byte-equal rebuild there, check 1),
+  and on an H200 it gave a different file, sha dd76f3a9, 4,263 rows (sft s587 Dec 12, halo-gpu /scratch/svg/p48g/anchors-h200-dd76f3a9).
 - Rebuild SVG rows: `python competition/svg/build_dataset.py --publish <empty dir> --out <run dir> --seed 0
-  --train-split train-wide --warmup-steps 2400 --rounds 0 --eval-sets` (anchor rows come from anchors.py only).
+  --train-split train-wide --warmup-steps 2400 --rounds 0 --eval-sets` (anchor rows come only from the pinned anchors.jsonl, which anchors.py generated).
 
 ## Where sources differ or are stale
 
