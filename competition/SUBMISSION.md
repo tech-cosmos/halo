@@ -167,6 +167,18 @@ in 39.4 minutes there.
 
 <!-- Anyone else's published work you reused, with links, or "nothing". The same entries as builds_on. -->
 
+The training data and the chat template reuse four published works, listed in `builds_on`. Each licence is the one
+its card states at the pinned revision:
+
+- ARC train questions, [allenai/ai2_arc](https://huggingface.co/datasets/allenai/ai2_arc) at 210d026f: the
+  multiple-choice anchor prompts. CC BY-SA 4.0.
+- Dolly 15k requests, [databricks/databricks-dolly-15k](https://huggingface.co/datasets/databricks/databricks-dolly-15k)
+  at bdd27f4d: the request anchor prompts. CC BY-SA 3.0.
+- GSM8K train problems, [openai/gsm8k](https://huggingface.co/datasets/openai/gsm8k) at 740312ad: the worked
+  arithmetic anchor prompts. MIT.
+- The chat template of [Qwen3-4B-Instruct-2507](https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507/blob/cdbee75f17c01a7cc42f958dc650907174af0554/tokenizer_config.json)
+  at cdbee75f, in its `tokenizer_config.json`, used unedited. Apache 2.0.
+
 ## Limits
 
 - On the two held-out families the anchor adapters' interval against the base is not wholly below 0 (+0.024, 95%

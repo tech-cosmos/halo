@@ -90,7 +90,7 @@ The entry is the anchor recipe above. Rows marked "earlier" describe the earlier
 | Dataset | datasets/tech-cosmos-halo/halo-svg-qwen3-4b-data (private), licence CC BY 4.0 on the card (HF commit 48748904) | YAML; COORD Dean s247 VERIFIED |
 | Hardware | one H200 (`run.hardware` "H200"), anchor training and the sets 70-72 read. Earlier adapters: one NVIDIA RTX PRO 6000 Blackwell Server Edition | YAML; FACTS (log FA line 1) |
 | run.minutes | 25 (1,495.7 s on one H200 node, see the table above); `run.gpus` 1 | YAML; COORD Dean s636 |
-| partner_tracks, builds_on | [] both (builds_on: Pope decision, Dec 6, before the anchor rows; `anchors.py` takes prompts from ARC train, Dolly 15k and GSM8K train, which the ft-mistral entry lists in `builds_on`: the participant's call) | YAML; FACTS; `competition/svg/anchors.py` |
+| partner_tracks, builds_on | partner_tracks []; builds_on ARC train (allenai/ai2_arc @210d026f, CC BY-SA 4.0), Dolly 15k (databricks/databricks-dolly-15k @bdd27f4d, CC BY-SA 3.0), GSM8K train (openai/gsm8k @740312ad, MIT), the chat template of Qwen3-4B-Instruct-2507 @cdbee75f (tokenizer_config.json, unedited, Apache 2.0), worded as ft-mistral's (COORD Dean 19:35Z Dec 13) | YAML; SUB What it builds on; `competition/svg/anchors.py` TRAIN_SOURCES, `general_tasks.py` SOURCES |
 | final_review | false | YAML |
 
 ## Headline
@@ -234,8 +234,14 @@ on sets 7, 8, 9.
 
 ## Open fields (the participant's call)
 
-run.config, finetune.post, writeup, trajectories, SUB "Branch of the public fork", "Best-use tracks", "What it builds
-on" (builds_on is []; see Entry), final_review. Filled: title, description, run.minutes, agents, artifacts.
+run.config, finetune.post, writeup, trajectories, SUB "Branch of the public fork", "Best-use tracks", final_review.
+Filled: title, description, run.minutes, agents, artifacts, builds_on and SUB "What it builds on".
+
+Licence line still owed on the HF side (the user's step, with the licence work): `anchors/anchors.jsonl` of
+tech-cosmos-halo/halo-svg-qwen3-4b-runs holds ARC and Dolly 15k prompts, which are share-alike. Paste this line into
+that repo's README.md:
+
+> The file anchors/anchors.jsonl (prompts from ARC train, CC BY-SA 4.0, Dolly 15k, CC BY-SA 3.0, and GSM8K train, MIT, with replies of Qwen/Qwen3-4B-Instruct-2507) is shared under CC BY-SA 4.0.
 
 ## Outline of SUBMISSION.md (sections the file already has)
 
