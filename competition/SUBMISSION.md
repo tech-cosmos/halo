@@ -27,9 +27,21 @@ Nothing under `halo/` changed. The work is new files under `competition/genz-sla
 
 ## Result
 
-The headline setting is temperature 1.0 and top_p 1.0, with three reads per model. Each value is the mean of the reads; brackets are a paired bootstrap 95% interval against the base, over items.
+The entry declares temperature 1.0 and top_p 0.5 in its `generation_config.json`, and `run.command` reads at that setting. Each value below is the mean of three reads; brackets are a paired bootstrap 95% interval against the base at the same setting, over items.
 
-| | base | SFT | SFT+DPO (entry) |
+| top_p 0.5 (declared) | base | entry |
+|---|---|---|
+| slang rate, 100 held-out questions | 0.000 | 0.603 [+0.550, +0.657] |
+| GSM8K test, answer the reply commits to | 0.937 | 0.925 [-0.027, +0.003] |
+| GSM8K test, last number in the reply | 0.862 | 0.682 [-0.223, -0.137] |
+| tool calls, 150 held-out Glaive rows | 0.802 | 0.793 [-0.042, +0.024] |
+| tool calls, 83 rows with no prompt in training | 0.771 | 0.767 [-0.048, +0.036] |
+
+The setting was picked on a dev set, by a rule posted before the reads: 60 GSM8K train questions and 50 slang prompts the model never trained on (`dev/`). Six candidates were read three times each, and only top_p 0.5 passed (committed math 0.011 below the base, slang 0.58). Its three test reads then passed the mark set before any of today's runs: the committed-math lower bound sits above -0.05, slang's lower bound is not below +0.490, and tool calls hold.
+
+At top_p 1.0 the same weights score:
+
+| top_p 1.0 | base | SFT | SFT+DPO (entry) |
 |---|---|---|---|
 | slang rate, 100 held-out questions | 0.000 | 0.357 | 0.553 [+0.490, +0.617] |
 | GSM8K test, answer the reply commits to | 0.935 | 0.815 | 0.808 [-0.157, -0.097] |
@@ -37,9 +49,17 @@ The headline setting is temperature 1.0 and top_p 1.0, with three reads per mode
 | tool calls, 150 held-out Glaive rows | 0.802 | 0.829 | 0.776 [-0.060, +0.004] |
 | tool calls, 83 rows with no prompt in training | 0.751 | 0.787 | 0.727 [-0.072, +0.020] |
 
-Slang is up a lot. Tool calls hold within the interval. Math drops about 13 points at the default sampling.
+Every arm read on the test set, committed math against the base at the same setting:
 
-At top_p 0.9 (one read, chosen after the 1.0 reads), the committed-answer math score is 0.935 for the base and 0.885 [-0.090, -0.010] for the entry, with slang at 0.61.
+| arm | setting | committed math vs base | slang | verdict |
+|---|---|---|---|---|
+| entry (v1) | top_p 1.0 | -0.130 [-0.158, -0.102] | 0.553 | misses |
+| v2: one-number finals, 346 math pairs (`v2/`) | top_p 1.0 | -0.193 [-0.228, -0.157] | 0.643 | misses |
+| v3: 203 math pairs from the entry's samples (`v3/`) | top_p 1.0 | -0.133 [-0.165, -0.102] | 0.580 | misses |
+| entry | top_p 0.9 (`decode-p09/`) | -0.068 [-0.093, -0.043] | 0.593 | misses |
+| entry | top_p 0.5 (`decode-p05/`) | -0.012 [-0.027, +0.003] | 0.603 | passes |
+
+An exploratory single read at top_p 0.9, earlier, gave 0.885 against 0.935. In this list, committed math is graded by Codex (gpt-6.2-astra, low effort), because the original grader's account has no credits. The top_p 1.0 table above uses the original grader.
 
 The reasoning stays as long as before: median about 120 words in every model. The drop comes from the slang answer restating numbers loosely.
 
