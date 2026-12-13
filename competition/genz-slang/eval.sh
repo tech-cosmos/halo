@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Score one model on one GPU from the repo root: GSM8K test, the held-out tool calls and the 100 slang questions.
-#   bash competition/genz-slang/eval.sh <model: HF repo or local dir> <out.json> [seed]
+#   bash competition/genz-slang/eval.sh <model: HF repo or local dir> <out.json, relative to the repo root> [seed]
 # Serves the model with Halo's published vLLM image (gpt-oss reasoning and tool parsers), then runs replay/eval.py inside it.
 set -euo pipefail
 MODEL=$1; OUT=$2; SEED=${3:-}
+case $OUT in /*) echo "out.json must be relative to the repo root: it is written through the container's /workspace mount"; exit 1;; esac
+mkdir -p "$(dirname "$OUT")"
 IMAGE=public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.1
 NAME=genz-eval-$$
 HERE=competition/genz-slang
