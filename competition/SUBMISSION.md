@@ -10,7 +10,7 @@ update this file in the same commit as the manifest, and state no number here th
 - Category (optimization tracks): none, post-training track
 - Reference row (optimization tracks): none
 - Best-use tracks: none
-- Team lead: TODO(user)
+- Team lead: @tech-cosmos
 - Branch of the public fork that holds the final code: TODO(user)
 
 ## What changed and why
