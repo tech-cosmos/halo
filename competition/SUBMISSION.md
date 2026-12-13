@@ -6,9 +6,9 @@
 
 - Track: ft-gpt-oss
 - Model: gpt-oss-20b (`unsloth/gpt-oss-20b-BF16`, the BF16 copy of `openai/gpt-oss-20b`)
-- Best-use tracks: none
-- Team lead: tech-cosmos
-- Branch: `dan/genz-slang`
+- Best-use tracks: modal
+- Team lead: @tech-cosmos
+- Branch of the public fork that holds the final code: TODO(user) (the work is on `dan/genz-slang`)
 
 ## What changed and why
 
@@ -27,7 +27,7 @@ Nothing under `halo/` changed. The work is new files under `competition/genz-sla
 
 ## Result
 
-The entry declares temperature 1.0 and top_p 0.5 in its `generation_config.json`, and `run.command` reads at that setting. Each value below is the mean of three reads; brackets are a paired bootstrap 95% interval against the base at the same setting, over items.
+The headline setting, top_p 0.5, was selected on a dev set after four pre-registered test-set arms had missed, and it is the model's declared setting: temperature 1.0 and top_p 0.5 in its `generation_config.json`, which `run.command` reads at. Each value below is the mean of three reads; brackets are a paired bootstrap 95% interval against the base at the same setting, over items.
 
 | top_p 0.5 (declared) | base | entry |
 |---|---|---|
@@ -67,7 +67,8 @@ The reasoning stays as long as before: median about 120 words in every model. Th
 
 - Slang is scored by code only: `labeling/pipeline.py:code_check`, the labeler's own checks. No model judges it, and it does not judge coherence. Some tuned replies hold invented words.
 - Math, last number: `replay/eval.py`, token-free.
-- Math, committed answer: gpt-6.3-astra reads each reply and returns the number it commits to (`replay/extract_math.py`). This needs an OpenAI key.
+- Math, committed answer: a model reads each reply and returns the number it commits to. The top_p 1.0 table used gpt-6.3-astra (`replay/extract_math.py`, needs an OpenAI key). `v2/`, `v3/`, `decode-p09/`, `decode-p05/` and `dev/` used Codex (gpt-6.2-astra, low effort) with one fixed prompt, because the OpenAI account has no credits. The two graders agree on 1,188 of 1,200 rows of the base and v1 reads, and Codex is the stricter.
+- Spot check of the top_p 0.5 pass: in 5 random rows that Codex credits and last-number scoring does not, each reply commits to the gold number and trails another, as in "225 mins total, ong that's 3 hours 45 mins".
 - Intervals and per-read means: `replay/summarize.py` recomputes them from the raw files in `results/`.
 
 ## Data hygiene
@@ -75,3 +76,43 @@ The reasoning stays as long as before: median about 120 words in every model. Th
 - The 100 held-out slang questions share no prompt with the 1,700 training questions. The closest pair is "Heart Sutra" vs "Bodhi tree".
 - GSM8K train and test share no question.
 - Glaive repeats prompts: 67 of the 150 tool-eval rows have a user prompt that also appears in `tool_train.jsonl`. They are reported apart.
+
+## How to reproduce
+
+Score both models at the declared setting, one GPU each run, from the repo root:
+
+```bash
+OSS_TOP_P=0.5 bash competition/genz-slang/eval.sh unsloth/gpt-oss-20b-BF16 competition/genz-slang/results/rerun/base.json && OSS_TOP_P=0.5 bash competition/genz-slang/eval.sh tech-cosmos-halo/genz-slang-gptoss-20b competition/genz-slang/results/rerun/entry.json
+```
+
+`eval.sh` needs docker with GPU access, Halo's image `public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.1`, about 34 GB on disk, and `HF_HOME` on a disk with 90 GB free. It needs `HF_TOKEN` while the model repo is private. Leave out `OSS_TOP_P` to read at top_p 1.0. `replay/summarize.py` rebuilds every table from the raw files and the grade files beside them.
+
+Training runs on Modal: generation and evals on 1x H200, SFT and DPO on 2x B200 with Halo v1.3.1.
+
+```bash
+cd competition/genz-slang && uv run --python 3.12 --with modal modal run --detach modal_run.py
+```
+
+The dev reads that picked top_p 0.5 come from `modal_run.py::decode_run` for the top_p sweep and `strength_run` for the blends, with the dev set in `replay/dev_math.jsonl` and `data/dev_slang.jsonl`.
+
+## What it builds on
+
+- openai/gpt-oss-20b, Apache 2.0, trained from its BF16 copy unsloth/gpt-oss-20b-BF16.
+- GSM8K main config, MIT: 267 train questions in stage 1, 60 other train questions as the dev set, 200 test questions for eval.
+- Glaive function calling v2, Apache 2.0: 174 training rows and 150 eval rows.
+- UltraChat 200k test_sft split, MIT: 1,700 training questions and the 100 held-out slang questions.
+- Slang finals for the training rows were written by Claude Code CLI with sonnet, and the last 183 by gpt-6.3-astra.
+
+## Limits
+
+- The math guard holds only at the declared top_p 0.5. At top_p 1.0 the committed answer drops -0.130 against the base, and at top_p 0.9 -0.068 [-0.093, -0.043], which misses the -0.05 bound.
+- top_p 0.5 was the fifth pre-registered arm read on the test set and the first to pass. The setting itself was chosen on the dev set, not the test set.
+- Last-number GSM8K still drops 18 points at 0.5, because slang finals trail extra numbers.
+- One training seed. Slang is judged by code checks, not by people or a model, and some replies misuse slang.
+- The tool eval is a small Glaive slice of 150 rows, 67 of which share a prompt with training.
+
+## Acknowledgment
+
+<!-- Filled once per participant, after reading the Competition Terms and the README of this branch. -->
+
+- Rules read and accepted by: TODO(user)
