@@ -16,7 +16,10 @@ from transformers import TrainingArguments
 from halo.callbacks.balancing import configure_moe_balancing
 from halo.callbacks.early_stop import StopsTrainingEarly
 from halo.callbacks.factory import build_run_callbacks, reorder_integration_callbacks_last
-from halo.callbacks.gradient_checkpointing_plan import build_gradient_checkpointing_plan_callback
+from halo.callbacks.gradient_checkpointing_plan import (
+    GradientCheckpointingPlanCallback,
+    build_gradient_checkpointing_plan_callback,
+)
 from halo.config_validation import differs_from_default
 from halo.configs.parallelism_arguments import (
     parallelism_config_from_args,
@@ -241,17 +244,18 @@ def configure_balancing_and_build_callbacks(
         generate_callback=generate_callback,
         max_seq_len=max_seq_len,
     )
-    if args.gradient_checkpointing_plan == "auto":
-        callbacks.append(
-            build_gradient_checkpointing_plan_callback(
-                training_config,
-                model,
-                context.parallelism_config,
-                context.trainer_cls,
-                packed_rows=packed_rows,
-                multimodal_rows=multimodal_rows,
-            )
+    if args.gradient_checkpointing_plan != "off":
+        plan = build_gradient_checkpointing_plan_callback(
+            training_config,
+            model,
+            context.parallelism_config,
+            context.trainer_cls,
+            packed_rows=packed_rows,
+            multimodal_rows=multimodal_rows,
+            loop_only=args.gradient_checkpointing_plan == "loop",
         )
+        if plan is not None:
+            callbacks.append(plan)
     return callbacks
 
 
@@ -295,7 +299,12 @@ def run_trainer(
         for line in extra_start_log or ():
             logger.info(f"  {line}")
 
-    trainer.train(resume_from_checkpoint=context.resume_checkpoint)
+    try:
+        trainer.train(resume_from_checkpoint=context.resume_checkpoint)
+    finally:
+        for callback in trainer.callback_handler.callbacks:
+            if isinstance(callback, GradientCheckpointingPlanCallback):
+                callback.restore_checkpoints()
 
     trainer.cleanup_ep()
 

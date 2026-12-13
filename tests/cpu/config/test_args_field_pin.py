@@ -150,6 +150,7 @@ _EXPECTED = {
         "images_field": "None",
     },
     "SFTScriptArguments": {
+        "gradient_checkpointing_plan": "'loop'",
         "freeze_vision_tower": "False",
         "max_pixels": "None",
         "min_pixels": "None",
