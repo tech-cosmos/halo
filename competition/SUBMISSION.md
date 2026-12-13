@@ -108,6 +108,7 @@ The dev reads that picked top_p 0.5 come from `modal_run.py::decode_run` for the
 - The math guard holds only at the declared top_p 0.5. At top_p 1.0 the committed answer drops -0.130 against the base, and at top_p 0.9 -0.068 [-0.093, -0.043], which misses the -0.05 bound.
 - top_p 0.5 was the fifth pre-registered arm read on the test set and the first to pass. The setting itself was chosen on the dev set, not the test set.
 - Last-number GSM8K still drops 18 points at 0.5, because slang finals trail extra numbers.
+- Slang varies from read to read. Over four reads at top_p 0.5 it ranged 0.46 to 0.67: the three filed reads gave 0.67, 0.53 and 0.61, and a fourth, unseeded read in a docker rerun of `run.command` gave 0.46. One run of `run.command` can land well below the 0.603 headline. The check needs at least one word from a fixed list of 20, and whether a reply uses one varies: 73 of the 100 questions pass in some reads and fail in others.
 - One training seed. Slang is judged by code checks, not by people or a model, and some replies misuse slang.
 - The tool eval is a small Glaive slice of 150 rows, 67 of which share a prompt with training.
 
