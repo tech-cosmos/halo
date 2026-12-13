@@ -120,7 +120,7 @@ finetune:
   generated_with: []    # models that generated the data, each as "<service>: <model>"
   eval_command: "python competition/tornado/eval.py --prompt-form training --out <dir> [--adapter <adapter directory>]"      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
   eval_data: "TorNet test split, HF dataset jakeryderv/tornet at a48b6534 (data/test, 31,467 samples), downloaded by eval.py; prediction rows of the reported reads on HF tech-cosmos-halo/tornado-runs base-training/ at 6a7a7994 (base, the H200 read; the H100 base rows are read-h100/ at 44b7a6ba) and v2/read/ at e8b277c2 (v2 and v1 on the H200)"         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
-  post: ""              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
+  post: "https://x.com/don1m1ndme/status/2132254475393945753"              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
                         # about what you fine-tuned with Halo, with a link to your writeup
 
 # ------------------------------------------------------------------------------------------------------------
@@ -159,7 +159,7 @@ final_review: false
 #      for example trajectories.tar.gz.
 trajectories: []
 builds_on: ["TorNet: M. S. Veillette, J. M. Kurdzo, P. M. Stepanian, J. Y. N. Cho, S. Samsi, J. McDonald, \"A Benchmark Dataset for Tornado Detection and Prediction using Full-Resolution Polarimetric Weather Radar Data\", MIT Lincoln Laboratory, Artificial Intelligence for the Earth Systems, https://doi.org/10.1175/AIES-D-24-0006.1; data on Zenodo https://doi.org/10.5281/zenodo.12636522 (record licence: Creative Commons Attribution 4.0 International), code https://github.com/mit-ll/tornet (MIT license)", "TorNet parquet mirror: HF dataset jakeryderv/tornet at a48b6534f7c2275cbb2430738ae788a219abf895 (licence cc-by-4.0; container format only)"]       # anyone else's published work you reused. You only get credit for what you add on top.
-writeup: ""         # address of your writeup on your HuggingFace Space or on Lovable, open to anyone
+writeup: "https://halo-conclave-showcase.lovable.app/writeups/ft-gemma"         # address of your writeup on your HuggingFace Space or on Lovable, open to anyone
                     # without signing in. Required with final_review: true. Keep it online until results
                     # are out. Cover: what you did and why, method, results, how to
                     # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
