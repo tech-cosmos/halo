@@ -170,3 +170,7 @@ put on the RTX 6000 PRO row.
   [+.002, +.083] n446; tools +.013 [-.010, +.040] n300. No area wholly below 0. HF runs `prereg-h200/guard/v2-H200-s0`
   @56fd61d5. SH2_DONE 22:05:15Z: all three `v2-H200` seeds trained and passed their guards. The final read waits on
   the Dean's OK.
+- Dec 13 01:35Z: filed-seed guards (item 2, reported, not a gate) started 01:16:07Z on the H200 after the Dean's
+  Inkling row. Guard `v2-filed-s0` PASS in 1,156 s (4,012 s of that queue's guard cap left). Math -.010 [-.027, +.003]
+  n300; knowledge -.003 [-.030, +.025] n400; instructions -.020 [-.061, +.020] n446; tools +.013 [-.017, +.043] n300.
+  No area wholly below 0. HF runs `prereg-h200/guard/v2-filed-s0` @6e3436fe. Filed seed 1's guard started 01:35:24Z.
