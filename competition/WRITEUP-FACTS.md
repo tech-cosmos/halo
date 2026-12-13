@@ -212,8 +212,10 @@ Every one of the 99 data/conventions functions ran at head on HF in job 6b1daedd
   35.9 s warm; base_commit 70.8 s cold, 44.7 s warm twice. It ran on halo-gpu, an H200 node with 24 vCPUs (Xeon
   Platinum 8592+), alone on the box, not on the headline's machine. `run.minutes` is 1 from that. The Gemma 4 row's
   timing (52 s cold / 29 s warm, log 1206T092152-bake-6f091b5755.log) is no longer used.
-- The same code was earlier entered in an opt-gemma manifest (6f091b57); that branch is now the step-time entry, so the
-  tokenization code is entered in opt-mistral only.
+- The same code, these 9 files byte for byte, is in four entries: opt-mistral (this branch, headline), opt-gemma
+  (`alt/opt-gemma-steptime`, data preparation as the second phase), opt-inkling (`opt/inkling-swiglu`, main row
+  inkling2-small-data-processing-cpu16) and opt-meta (`opt/meta-data`, main row muse-glimmer-30b-tokenization-cpu16).
+  Source: `git diff` of the 9 paths between the four branch heads is empty.
 - Gemma 4 shows the larger gain (1.842) on this code; the track is opt-mistral by the user's choice (Pope 18:15Z Dec 8).
 
 ## Open fields (the participant's call)
