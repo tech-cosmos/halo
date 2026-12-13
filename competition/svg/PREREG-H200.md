@@ -192,3 +192,87 @@ put on the RTX 6000 PRO row.
   seeds are a candidate to replace the filed adapters; the user decides. Every read ran on the H200; an H200-trained
   adapter is never put on the RTX 6000 PRO row. The filed seed 2's guard knowledge interval reached 0 only after
   rounding (reported above). Rule output sha256 01e50135, HF runs `prereg-h200/final/rule` @f7f9877f.
+- Dec 13 04:00Z: the user adopted the `v2-H200` seeds as the entry's adapters (headline on sets 90-92 clean,
+  `run.hardware` H200), after the Dean's check of the final read (03:05Z) and an outside review of the claim
+  (ADOPT-WITH-FIXES, 03:59Z). The adapters were copied, sha256 checked, to `tech-cosmos-halo/halo-svg-ministral-3-8b-lora`
+  @f1dd72cc as `h200-seed0..2`; the filed RTX adapters stay in `seed0..2` and at e1b82e65. The reports this text
+  promised follow, from the queue outputs on halo-gpu; nothing was trained or read again.
+
+### Reports after the read
+
+Lineage. Recipe v2 was trained on the RTX 6000 PRO on Dec 5 (seeds 0-2, adapters @e1b82e65) and filed at .7822 on
+sets 34-36. On Dec 12 a 4,800-step continuation (`PREREG-4800.md`) ended when its seed 2 failed the guard at 17:03Z:
+knowledge -.022 [-.040, -.005] (log 48b8b934, final 7a6b7721). The Pope then ordered this text at 17:05Z. It was
+written at 7161f3b1 (branch tip f1493830, 17:09Z) and amended after the outside pre-read review at de80e7c3
+(17:16Z). The Dean OK'd the training queue at 17:17Z and training launched at 17:18:34Z at de80e7c3. The Dean OK'd the
+amended text at 17:32Z, 14 minutes after the launch, before any guard result or read. The final read ran on the
+Dean's OK (Dec 12 22:11Z), from 02:16Z to 03:01Z on Dec 13.
+
+Correction. The Question gives the H200's seed-1 gradient norms at steps 1-2 as 4.06 / 2.23. Those are from the
+4,800-step run's seed 1 (same YAML, rows and `halo/`). This text's seed-1 run logged 4.03 / 2.23 (`trainer_state.json`
+4.031 / 2.234).
+
+Training card, all six seeds. Clipped share, steps 1-2 and median grad norm over steps 1-300 are read from each
+adapter's `trainer_state.json` (2,400 logged steps each). The queue's own log parse gave medians .309 / .307 / .295 for
+`v2-H200` s0 / s1 / s2.
+
+| seed | card | image | torch, CUDA | attention | how trained | clipped | grad norm steps 1, 2 | median 1-300 |
+|---|---|---|---|---|---|---|---|---|
+| `v2-H200` s0 | H200 (sm_90) | halo:blackwell-1.3.0 | 2.11.0+cu130, 13.0 | flash_attention_2 (flash-attn 2.7.4.post1), logged | one piece, 4,571 s | 0.5% | 2.19, 2.08 | .307 |
+| `v2-H200` s1 | H200 | same | same | same | one piece, 4,568 s | 0.4% | 4.03, 2.23 | .306 |
+| `v2-H200` s2 | H200 | same | same | same | one piece, 4,571 s | 0.7% | 2.11, 1.97 | .295 |
+| filed s0 | RTX 6000 PRO (sm_120) | halo:blackwell-1.3.0 | 2.11.0+cu130, 13.0 | not in the kept logs | 4 chunks, resumed at 601 / 1,401 / 2,201 | 60.7% | 11.0, 10.06 | 5.27 |
+| filed s1 | RTX 6000 PRO | same | same | not in the kept logs | same | 66.4% | 18.1, 26.4 | 3.85 |
+| filed s2 | RTX 6000 PRO | same | same | not in the kept logs | same | 54.0% | 23.3, 21.5 | 4.28 |
+
+On the RTX card Halo's detector picks FlashAttention-4 when `flash_attn.cute` imports (compute capability 10 and up),
+and another run in the same image on the same card logged `flash_attention_4`. The filed seeds' kept logs are tails
+without that line, so their kernel is inferred, not logged. Training differs in more than the card: the `v2-H200` seeds
+ran in one piece and saved once, the filed seeds ran in chunks resumed from checkpoints with their optimizer, scheduler
+and RNG state. No cause for the score gap is claimed.
+
+Training code. `halo/`, `scripts/training/`, the recipe YAML and the fixed-date template are equal at 12c2b7e4 (filed)
+and 0f12584f (`v2-H200`): `git diff 12c2b7e4 0f12584f` touches only `competition/` (18 files: `rounds.py`, `sample.py`,
+`textgen.py`, `svg_subset.py` and new image-mode files). The `v2-H200` data are the filed draws by sha256 (above).
+The entry's `finetune.command` (`rounds.py` at this branch) writes the same `config.yaml` keys and values as
+`config-h200.yaml` apart from paths (`max_steps` 2,400, `save_steps` 2,400 with no `--warmup-evals`,
+`save_only_model` true) and runs `scripts/training/sft.py` once. Run uninterrupted, it is the one-piece path; with
+`--resume` after an interruption it resumes from the last checkpoint, which this one-piece path never did.
+
+Guards, H200, `general_check.py` at 7db2a12b, paired 95% intervals, adapter minus base. The base
+side of every guard, the three filed-seed guards included, equals the 4,800-s0 guard's on all 1,446 items (0 differ).
+
+| model | math (n 300) | knowledge (n 400) | instructions (n 446) | tools (n 300) |
+|---|---|---|---|---|
+| `v2-H200` s0 | -.013 [-.033, +.003] | -.010 [-.028, +.007] | +.043 [+.002, +.083] | +.013 [-.010, +.040] |
+| `v2-H200` s1 | -.003 [-.017, +.010] | -.003 [-.015, +.010] | +.027 [-.013, +.067] | +.007 [-.013, +.027] |
+| `v2-H200` s2 | -.017 [-.037, +.003] | -.013 [-.033, +.005] | +.029 [-.011, +.070] | +.017 [-.007, +.040] |
+| `v2-H200` mean of 3 | -.011 [-.026, +.002] | -.008 [-.022, +.004] | +.033 [-.001, +.067] | +.012 [-.007, +.032] |
+| filed s0 | -.010 [-.027, +.003] | -.003 [-.030, +.025] | -.020 [-.061, +.020] | +.013 [-.017, +.043] |
+| filed s1 | -.007 [-.023, +.010] | -.010 [-.030, +.010] | -.016 [-.056, +.025] | +.023 [-.007, +.053] |
+| filed s2 | -.003 [-.017, +.010] | -.022 [-.045, +.000] | +.004 [-.038, +.049] | +.020 [-.007, +.047] |
+
+Base: math .940, knowledge .680, instructions .525, tools .833. No interval lies wholly below 0: the guard detects no
+drop, which is not a proof of none. All three `v2-H200` seeds are slightly below the base on math and knowledge
+(points -.003 to -.017), and the mean's intervals reach -.026 and -.022. Filed s2's knowledge interval reaches 0 only
+after rounding.
+
+Final read, 90-92. `eval.py` with its defaults, as `run.command` calls it: one greedy answer per spec,
+`max_new_tokens` 1,024, batch 32, the fixed-date template. All 21 reads: 200 answers each, 0 at the 1,024-token cap,
+0 verifier faults. The two specs that are not clean: eval-9000145 (absolute, set 90), a near duplicate of a trained
+spec, and eval-9100104 (count, set 91), an exact match of one. The index held the SVG warm-up specs of the four v2
+draws (seeds 0-3, each rebuilt to its sha256), the specs read before (dev set 3, sets 31-36) and, for 90-92, sets
+80-85. The anchor rows were not in it: they are general prompts with no SVG spec, so this rule cannot match them. The
+check records the match, not which draw matched.
+
+| pass rate, sets 90-92 | n | base | filed v2, mean of 3 | `v2-H200`, mean of 3 |
+|---|---|---|---|---|
+| all 8 families, clean | 598 | .2943 | .7832 | .8885 |
+| all 8 families, all specs | 600 | .2950 | .7839 | .8889 |
+
+The filed adapters' .7822 on sets 34-36 is another set of specs read on another card. It is kept apart from these
+numbers and never compared with them.
+
+Reproducing. These adapters were trained on an H200 in halo:blackwell-1.3.0 (torch 2.11.0+cu130, flash-attn 2.7.4.post1
+as the attention kernel). A rerun of the recipe on a card or stack where the gradient norm passes the clip of 1.0 on
+most steps, as on the RTX 6000 PRO, is expected to score near the filed .783 on these sets, not .889.

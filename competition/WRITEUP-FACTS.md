@@ -8,7 +8,9 @@ branch and the facts sheet differ, the branch is used (the sheet predates seed 3
 
 ## Entry status
 
-- The entry is **recipe v2, text only, 0.7822** (mean of seeds 0-2 on final sets 34-36), as the manifest holds it.
+- The entry is **recipe v2 trained on one H200, 0.8885** (mean of `h200-seed0..2` on the 598 clean specs of final
+  sets 90-92), as the manifest holds it since Dec 13. Until then it was the RTX-trained v2, 0.7822 on sets 34-36; the
+  bullets below are that record.
 - It changes only if issue #8 (RL stage B from the mixed text+image 4,800-step adapter, dan/svg-rl c040caf0, running
   since Dec 8 18:13Z on the team's GPU sandbox) passes its acceptance by **Dec 11 17:00Z** (COORD, Pope 18:15Z Dec 8).
 - Acceptance as pinned, on unread sets 40-47: text seen >= .910; held not significantly below v2text4800; image seen
@@ -16,6 +18,44 @@ branch and the facts sheet differ, the branch is used (the sheet predates seed 3
 - No #8 result belongs in this file or in the entry until that decision.
 - DECIDED by default (Pope 14:15Z Dec 11): RL stage B stopped itself at round 0 on Dec 8 (#8, 20:04Z comment), so no
   RL model exists to pass acceptance by 17:00Z; the entry stays recipe v2 text-only .7822.
+
+## H200 entry (adopted Dec 13 04:00Z)
+
+The user replaced the filed adapters with the three `v2-H200` seeds (COORD Pope 04:00Z Dec 13), after the
+pre-registered comparison `competition/svg/PREREG-H200.md` passed (log 0b7b07fd) and the Dean checked it from raw files
+(Dean s711 03:05Z). The filed entry head was 3bda2834. Sections below this one, from "Headline (final sets 34-36)"
+on, are the record of the filed RTX adapters; their numbers are never compared with sets 90-92.
+
+| Field | Value | Source |
+|---|---|---|
+| Adapters | `h200-seed0..2` in tech-cosmos-halo/halo-svg-ministral-3-8b-lora @f1dd72cc (private), adapter sha256 7dcd4e31 / 2117fa62 / 72c1187f; filed `seed0..2` kept there and at e1b82e65 | HF repo_info @f1dd72cc (sft s659) |
+| Training | Dec 12 17:18-21:45Z, one H200 (halo-gpu), image halo:blackwell-1.3.0, torch 2.11.0+cu130, flash_attention_2 (flash-attn 2.7.4.post1, logged), code 0f12584f (`halo/`, `scripts/training/`, recipe YAML, template equal to 12c2b7e4), filed draws 4d8c3c0c / 677fb687 / 8f400048 + anchors f19cc44d, one piece each (4,571 / 4,568 / 4,571 s), one save at 2,400 | halo-gpu /scratch/svg/ph2/queue.out; runs repo `prereg-h200/train/*` |
+| Clipping | grad norm > 1.0 on 0.5 / 0.4 / 0.7% of 2,400 steps; steps 1-2 2.19/2.08, 4.03/2.23, 2.11/1.97; median 1-300 .307/.306/.295 (queue parse .309/.307/.295). Filed RTX: 60.7 / 66.4 / 54.0%, 11.0/10.06, 18.1/26.4, 23.3/21.5, median 5.27/3.85/4.28 | each adapter's `trainer_state.json` (sft s659) |
+| Final read | sets 90-92, 600 specs, 598 clean (eval-9000145 near, eval-9100104 exact match of a trained SVG spec; anchors not in the index), 21 reads on the H200 Dec 13 02:16-03:01Z, greedy, max_new_tokens 1024, batch 32, 0 answers at the cap, 0 verifier faults | rule.out sha256 01e50135, runs repo `prereg-h200/final/` @f7f9877f; `eval_summary.json` of each read |
+| run.minutes | see Reproduce | sft s659 timing run |
+
+| Pass rate, sets 90-92, clean (n) | base | filed s0 / s1 / s2 (mean) | H200 s0 / s1 / s2 (mean) |
+|---|---|---|---|
+| all 8 (598) | .2943 | .7809 / .7826 / .7860 (.7832) | .8813 / .8946 / .8896 (.8885) |
+| all 8, all specs (600) | .2950 | .7817 / .7833 / .7867 (.7839) | .8817 / .8950 / .8900 (.8889) |
+| trained families, seen canvases (368) | .2962 | .8913 / .9022 / .8940 (.8958) | .9755 / .9701 / .9592 (.9683) |
+| trained families, held canvas 250x400 (80) | .4250 | .9375 / .9000 / .9125 (.9167) | .9625 / .9625 / .9375 (.9542) |
+| held families symmetry + grid (150) | .2200 | .4267 / .4267 / .4533 (.4356) | .6067 / .6733 / .6933 (.6578) |
+
+- Paired, clean: H200 - base +.594 [+.555,+.635]; filed - base +.489 [+.446,+.532]; H200 - filed (F1) +.105
+  [+.085,+.127]; pairs +.100 [+.072,+.129], +.112 [+.082,+.142], +.104 [+.075,+.134]; held families (F2) +.222
+  [+.162,+.280] (symmetry +.071 [+.000,+.138], grid +.373 [+.289,+.458]); held canvas (F2-canvas) +.037 [+.008,+.075];
+  H200 - base on held families +.438 [+.360,+.516], on seen canvases +.672 [+.621,+.719].
+- Dev 3 (no rule): H200 seen .944 / .952 / .952, held .653 / .693 / .773.
+- Guards (H200, general_check.py at 7db2a12b, first rule): all six pass; tables in the PREREG log and the manifest
+  notes. Pooled H200 mean: math -.011 [-.026,+.002], knowledge -.008 [-.022,+.004], instructions +.033 [-.001,+.067],
+  tools +.012 [-.007,+.032] (state/sft/logs/s618-filed.log). Base side equal on all 1,446 items in all six runs.
+  Filed s2 knowledge -.022 [-.045,+.000], 0 reached only after rounding.
+- Lineage: filed v2 RTX Dec 5 -> 4,800-step continuation failed guard s2 knowledge -.022 [-.040,-.005] (Dec 12
+  17:03Z, 48b8b934) -> PREREG-H200 ordered 17:05Z, written 7161f3b1, amended de80e7c3 (17:16Z); queue OK 17:17Z,
+  launch 17:18:34Z, amended text OK 17:32Z (Dean s676), final-read OK 22:11Z (Dean s693).
+- Disclose: one piece (H200) vs resumed chunks (RTX); no cause claimed; a rerun that clips heavily is expected near
+  .783, not .889; the PREREG's Question quotes 4.06 at step 1, which is the 4,800-step run's, and this run logged 4.03.
 
 ## Identity
 
@@ -35,7 +75,7 @@ branch and the facts sheet differ, the branch is used (the sheet predates seed 3
 | Dataset | tech-cosmos-halo/halo-svg-ministral-3-8b-data @ 82020be8ee35128126fdd898e1ba3643f1e31eb6 (private, CC BY-SA 4.0; HF main on Dec 11, last commit 2026-12-06T22:49:56Z) | manifest; COORD bake s112/s113 |
 | final_review | false; `title`, `description`, `writeup`, `post`, `agents`, `trajectories`, `run.minutes`, public-fork branch empty | manifest, SUBMISSION.md |
 
-## Headline (final sets 34-36)
+## Headline (final sets 34-36), filed RTX adapters, superseded Dec 13
 
 Source: Dean's scoring, log `1205T152536-dean`, output `state/dean/artifacts/s141/final-ministral-v2.out`; same numbers
 in the manifest. 600 specs (25 per family per set), greedy, scored once. Sets named before any v2 adapter existed.

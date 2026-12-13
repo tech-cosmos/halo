@@ -11,9 +11,9 @@ update this file in the same commit as the manifest, and state no number here th
 - Reference row (optimization tracks): <!-- the row ID, the same value as extra.reference_row in submission.yaml -->
 - Best-use tracks: <!-- modal, baseten, nebius, openrouter, firecrawl, lovable, white-circle, or none -->
 - Team lead: @tech-cosmos
-- Status: recipe v2 trained on three seeds, each passed the regression check under the rule we changed after
-  reading seed 2 (see Result), scored once on final sets 34-36. A fourth seed, trained later, passes the first
-  rule and is the weakest of the four; it is not in the headline.
+- Status: recipe v2, trained on one H200 on three seeds, each passing the regression check, scored once on final
+  sets 90-92 that no model of this project had read. These adapters replaced the ones filed first (recipe v2 trained
+  on an RTX 6000 PRO, entry head 3bda2834), after a pre-registered comparison (`competition/svg/PREREG-H200.md`).
   Adapters and dataset are on Hugging Face, private for now; the writeup is not published yet.
 - Branch of the public fork that holds the final code: <!-- for example work -->
 
@@ -48,71 +48,81 @@ changes nothing else.
 count, model, sequence length, batch size, seed, repeats. Then one line per measured point, slowdowns included. -->
 
 The headline is the pass rate over all eight families, what `eval.py` prints first: the share of specs whose SVG
-passes every constraint. On eval sets 34, 35 and 36, 600 specs with greedy decoding on one RTX 6000 PRO, it is
-**0.2833** for the base model and **0.7822** for the mean of the three v2 adapters, trained with `--seed` 0, 1 and 2:
-0.7883, 0.7750, 0.7833. The gain, mean minus base, is +0.4989, with a paired bootstrap 95% interval of +0.4567 to
-+0.5406. The sets were named before any v2 adapter existed and were scored once, after all three seeds had passed
-the regression check under its changed rule.
+passes every constraint. On eval sets 90, 91 and 92, greedy decoding on one H200, it is **0.2943** for the base model
+and **0.8885** for the mean of the three adapters, trained with `--seed` 0, 1 and 2: 0.8813, 0.8946, 0.8896. The gain,
+mean minus base, is +0.594, with a paired bootstrap 95% interval of +0.555 to +0.635. The headline reads the 598 clean
+specs of the 600. The other 2 match a spec the adapters trained on, and the last table row puts them back.
 
-| Pass rate (trained = mean of three seeds), sets 34-36 | base | trained |
+| Pass rate (trained = mean of three seeds), sets 90-92 | base | trained |
 |---|---|---|
-| all eight families (600 specs) | 0.2833 | 0.7822 |
-| trained families, seen canvases (373 specs) | 0.3244 | 0.9080 |
-| trained families, held-out canvas 250x400 (77 specs) | 0.2597 | 0.8961 |
-| held-out families symmetry and grid (150 specs) | 0.1933 | 0.4111 |
-| all eight families, without 7 specs that match a training row or an earlier eval spec (593 specs) | 0.2782 | 0.7797 |
+| all eight families, clean (598 specs) | 0.2943 | 0.8885 |
+| trained families, seen canvases (368 specs) | 0.2962 | 0.9683 |
+| trained families, held-out canvas 250x400 (80 specs) | 0.4250 | 0.9542 |
+| held-out families symmetry and grid (150 specs) | 0.2200 | 0.6578 |
+| all eight families, all 600 specs | 0.2950 | 0.8889 |
 
-On the held-out families the gain is +0.2178, interval +0.1400 to +0.2933.
+On the held-out families the gain is +0.438, interval +0.360 to +0.516.
 
-The regression check compares each adapter with the base on math, knowledge, instruction following and tool calls.
-Its first rule failed a seed when any area's interval lay wholly below 0. Under that rule v2 seed 2 fails on
-knowledge: -0.025 (-0.048 to -0.005) on the check's 400 MMLU items. On 1,900 items, the 400 plus 1,500 more, it is
--0.0147 (-0.0253 to -0.0042). We changed the rule after reading that number. A seed now fails only if an area's
-interval lies wholly below 0 and its point is below -0.03, with knowledge judged on the 1,900 items. Our reason was
-that v1 seed 1, which kept its general skills, shows the same cost on the 1,900 items: -0.0137 (-0.0284 to
-+0.0016). The two clean v1 seeds also differ from each other by 1.7 points on the 1,500 items: +0.0173 (+0.0007 to
-+0.0333). We read a cost of that size as spread between seeds, not a lost skill. Still, the change came after the
-result, and under the first rule this recipe does not pass on three seeds.
+How we got here. We first filed the same recipe trained on an RTX 6000 PRO (adapters at revision e1b82e65, entry head
+3bda2834): 0.7822 on sets 34-36 on that card. Then we found that on that card the gradient norm passed the clip of 1.0
+on 54 to 66% of training steps, against under 1% on Hopper cards. A 4,800-step continuation, tried on Dec 12, failed
+the regression check on seed 2 and was dropped. We then pre-registered a retrain of the filed recipe on one H200, with
+its gates, and read the base, the three filed adapters and the three H200 adapters once each, in one queue on the H200,
+on sets 90-92. Every gate passed, and we replaced the filed adapters. The pre-registration was written and amended
+before any guard result or read. Its amended text was approved at 17:32Z, 14 minutes after training launched.
 
-| Regression check | first rule (400 items) | changed rule (knowledge on 1,900 items) |
-|---|---|---|
-| v2 seed 0 | pass | pass |
-| v2 seed 1 | pass | pass |
-| v2 seed 2 | fail: knowledge -0.025 (-0.048 to -0.005) | pass: knowledge -0.0147 (-0.0253 to -0.0042) |
-| v2 seed 3, trained later | pass: knowledge -0.013 (-0.037 to +0.010) | pass: knowledge -0.0095 (-0.0205 to +0.0016) |
-| v1 seed 2 | fail in all four areas | fail |
+| Sets 90-92, one queue on one H200 | base | filed (RTX-trained) | H200-trained |
+|---|---|---|---|
+| all eight families, clean (598) | 0.2943 | 0.7832 | 0.8885 |
+| all eight families, all 600 | 0.2950 | 0.7839 | 0.8889 |
 
-We trained a fourth seed, 3, with the same recipe after these results and checked it under the first rule,
-written down before its read. It passes, but it is the weakest seed. On sets 34-36 it scores 0.7483: +0.4650
-(+0.4167 to +0.5100) over the base, and -0.0339 (-0.0550 to -0.0122) under the mean of seeds 0 to 2. All of that
-shortfall is on the held-out families, 40 of 150 against 59 to 66 for the other seeds. On the trained families it
-is level with them: 341 of 373 on seen canvases, 68 of 77 on the held-out canvas. On dev set 3 its trained-family,
-seen-canvas pass is 0.832, against 0.880 to 0.904 for seeds 0 to 2.
+H200 minus filed is +0.105 (+0.085 to +0.127), and each seed pair is +0.100 to +0.112 with its interval above 0. On the
+held-out families it is +0.222 (+0.162 to +0.280), and on the held-out canvas +0.037 (+0.008 to +0.075). The two groups
+also trained differently in another way: the H200 seeds ran in one piece, while the filed seeds ran in chunks resumed
+from checkpoints. We claim no cause for the gap. The filed 0.7822 is a score on other specs, read on another card, and
+we never compare it with a number from sets 90-92.
 
-The headline stays the mean of seeds 0 to 2. The mean of all four seeds is 0.7737.
+The regression check compares each adapter with the base on math, knowledge (MMLU), instruction following and tool
+calls, on the H200. A seed fails when any area's 95% interval lies wholly below 0. No seed fails. That means the check
+detected no drop, not that there is none:
 
-Per-seed tables are in `notes`. The v1 record on sets 31-33 was 0.280 for the base and 0.753 for the v1 mean.
+| adapter minus base | math | knowledge | instructions | tool calls |
+|---|---|---|---|---|
+| H200 seed 0 | -0.013 (-0.033 to +0.003) | -0.010 (-0.028 to +0.007) | +0.043 (+0.002 to +0.083) | +0.013 (-0.010 to +0.040) |
+| H200 seed 1 | -0.003 (-0.017 to +0.010) | -0.003 (-0.015 to +0.010) | +0.027 (-0.013 to +0.067) | +0.007 (-0.013 to +0.027) |
+| H200 seed 2 | -0.017 (-0.037 to +0.003) | -0.013 (-0.033 to +0.005) | +0.029 (-0.011 to +0.070) | +0.017 (-0.007 to +0.040) |
+| H200 mean | -0.011 (-0.026 to +0.002) | -0.008 (-0.022 to +0.004) | +0.033 (-0.001 to +0.067) | +0.012 (-0.007 to +0.032) |
+| filed seed 2 | -0.003 (-0.017 to +0.010) | -0.022 (-0.045 to +0.000) | +0.004 (-0.038 to +0.049) | +0.020 (-0.007 to +0.047) |
+
+All three H200 seeds sit slightly below the base on math and knowledge. Filed seeds 0 and 1 are in `notes`. Filed
+seed 2's knowledge interval reaches 0 only after rounding. On the RTX card that seed failed the check's first rule,
+and we changed the rule after reading it. The H200 checks use the first rule.
+
+Per-seed tables, the training card of all six seeds and the earlier records (sets 34-36, v1, seed 3) are in `notes`
+and in `competition/svg/PREREG-H200.md`.
 
 ## How to reproduce
 
 ```bash
-hf download tech-cosmos-halo/halo-svg-ministral-3-8b-lora --revision e1b82e65b01b13a9ea623d847066945c3df555e2 --local-dir /tmp/svg/adapters &&
-for s in 34 35 36; do
+hf download tech-cosmos-halo/halo-svg-ministral-3-8b-lora --revision f1dd72cc6e4cc11f1641343b3094b47ef6c51b59 \
+    --include 'h200-seed*/*' --local-dir /tmp/svg/adapters &&
+for s in 90 91 92; do
   python competition/svg/eval.py --seed $s --out /tmp/svg/eval/base-$s
   for k in 0 1 2; do
-    python competition/svg/eval.py --model /tmp/svg/adapters/seed$k --seed $s --out /tmp/svg/eval/seed$k-$s
+    python competition/svg/eval.py --model /tmp/svg/adapters/h200-seed$k --seed $s --out /tmp/svg/eval/h200-seed$k-$s
   done
 done
 ```
 
-That loop is `run.command`. It downloads the three adapters from the checkpoint repository, in the folders
-`seed0`, `seed1` and `seed2`, and scores the base model and each adapter on eval sets 34, 35 and 36. `eval.py` prints
-the pass rate of each set first. The headline baseline is the base model's mean over the three sets, and the value
-is the mean over the three sets and the three adapters. The adapters are in
+That loop is `run.command`. It downloads the three H200 adapters, in the folders `h200-seed0`, `h200-seed1` and
+`h200-seed2`, and scores the base model and each adapter on eval sets 90, 91 and 92. `eval.py` prints the pass rate of
+each set first. The headline drops eval-9000145 and eval-9100104, listed with every spec's verdict in
+`competition/svg/overlap-80-92.jsonl`. The adapters are in
 [tech-cosmos-halo/halo-svg-ministral-3-8b-lora](https://huggingface.co/tech-cosmos-halo/halo-svg-ministral-3-8b-lora) and the training
 data in [tech-cosmos-halo/halo-svg-ministral-3-8b-data](https://huggingface.co/datasets/tech-cosmos-halo/halo-svg-ministral-3-8b-data/tree/82020be8ee35128126fdd898e1ba3643f1e31eb6)
 at revision `82020be8ee35128126fdd898e1ba3643f1e31eb6`.
 Both are private until the final submission, so until then `hf download` needs a token that can read them.
+The filed RTX adapters stay in the folders `seed0` to `seed2`.
 
 Fetch the anchor rows and check their hash, train on one GPU, score a model on one eval set, and rebuild the training dataset with its overlap check; seeds 0,
 1 and 2 differ only in `--seed`:
@@ -126,45 +136,21 @@ python competition/svg/build_dataset.py --publish <empty dir> --out <run dir> --
 ```
 
 The eval specs are generated on the fly: `eval_specs(N, 25)` gives 25 specs for each of the eight families per
-seed. The 2,400 steps ran in 4 chunks of under 45 minutes per seed. Each chunk resumed the last complete
-checkpoint exactly, with its optimizer, scheduler and RNG state, on the same cosine schedule. Peak GPU memory was
-48,750 MiB. All four v2 seeds trained on the RTX 6000 PRO, where the gradient norm passed the clip of 1.0 on 61%, 66%, 54% and 66% of the 2,400 steps (seeds 0 to 3). A rerun on another card may train differently. `build_dataset.py` rebuilds the SVG rows; the anchor rows are the pinned file above. `anchors.py --out <dir>`
-generated it on an RTX PRO 6000 and rebuilds it byte for byte on that card. We ship the file instead of a
-regeneration step because greedy generation is not bit-reproducible across GPU types: on an H200, `anchors.py` gave
-a different file of 4,263 rows.
+seed. `rounds.py` writes the training config and runs Halo's `scripts/training/sft.py` once, for 2,400 steps, saving
+once at the end. The H200 adapters were trained that way, each in one piece of about 76 minutes, in the
+halo:blackwell-1.3.0 image (torch 2.11.0+cu130), with `flash_attention_2` (flash-attn 2.7.4.post1) as the training log
+states. There the gradient norm passed the clip of 1.0 on 0.4 to 0.7% of steps. On the RTX 6000 PRO the same recipe
+clipped on 54 to 66% of steps and scored 0.7832 on sets 90-92. A rerun on a card or stack that clips that often should
+be expected near that score, not 0.889. `build_dataset.py` rebuilds the SVG rows; the anchor rows are the pinned file
+above. `anchors.py --out <dir>` generated it on an RTX PRO 6000 and rebuilds it byte for byte on that card. We ship
+the file instead of a regeneration step because greedy generation is not bit-reproducible across GPU types: on an
+H200, `anchors.py` gave a different file of 4,263 rows.
 
 With `VLLM_SERVER_URL` set, `eval.py` takes its answers from that vLLM server instead of loading the model
 (`--served-name` names a LoRA module). Every reported number was generated in the image, not through a server. The
-server path was run once, on vLLM 0.32.0 in its own venv on the same card. `eval.py` sends prompt text it rendered
-with the chat template, so the server takes Hugging Face's tokenizer (`--tokenizer-mode hf`):
+server path was run once, with a filed adapter on the RTX 6000 PRO; its launch line and numbers are in `notes`.
 
-```bash
-vllm serve mistralai/Ministral-3-8B-Instruct-2512-BF16 --revision fb3313d27dd71163eb24636a1845883489b542f2 \
-    --tokenizer-mode hf --config-format hf --load-format safetensors --limit-mm-per-prompt '{"image":0}' \
-    --dtype bfloat16 --max-model-len 4096 --enable-lora --max-lora-rank 32 --lora-modules svg=<adapter directory> \
-    --gpu-memory-utilization 0.85 --port 8012
-VLLM_SERVER_URL=http://127.0.0.1:8012 python competition/svg/eval.py --model mistralai/Ministral-3-8B-Instruct-2512-BF16 --seed <N>
-VLLM_SERVER_URL=http://127.0.0.1:8012 python competition/svg/eval.py --model <adapter directory> --served-name svg --seed <N>
-```
-
-Sets 34-36, 600 specs, row by row against the in-image scoring with the fixed-date template. The hub-template rows
-render the prompt with the hub's template instead, so they hold the template's effect and the server's together:
-
-| Through vLLM | vLLM | in the image | difference (95% interval) | answers equal | verdicts differ |
-|---|---|---|---|---|---|
-| base, fixed-date template | 0.2883 | 0.2833 | +0.0050 (-0.0083 to +0.0183) | 498 | 15 |
-| v2 seed 0, fixed-date template | 0.7900 | 0.7883 | +0.0017 (-0.0083 to +0.0117) | 457 | 9 |
-| base, hub template | 0.2733 | 0.2833 | -0.0100 (-0.0283 to +0.0067) | 428 | 28 |
-| v2 seed 0, hub template | 0.7817 | 0.7883 | -0.0067 (-0.0183 to +0.0033) | 446 | 12 |
-
-Seeds 1, 2 and 3 were not run through vLLM.
-
-One GPU. Every reported number was measured on an RTX 6000 PRO. How long `run.command` takes from an empty
-cache was not measured, so `run.minutes` is empty.
-
-A teammate reran `run.command` as written, from a fresh clone and a cold cache, on one H100 80GB in the
-halo:hopper-1.3.0 image: base 0.2867, seeds 0.7950, 0.7800 and 0.7800 (mean 0.7850), held-out families 66, 60 and
-58 of 150, in 36.8 minutes there.
+One GPU, an H200; every number of sets 90-92 was measured on it.
 
 ## What it builds on
 
@@ -193,23 +179,20 @@ The regression check reads four eval sets and republishes none of them: GSM8K te
 ## Limits
 
 - The training teaches the six trained families; the gain on the two held-out families is well under theirs.
-- Sets 34-36 were named after the training draws, so 7 of their 600 specs match a training row or an earlier eval
-  spec; the last table row leaves them out.
 - The eval is our own generator and verifier and measures this task only.
-- Seed 2 costs about 1.5 points of MMLU knowledge; seeds 0 and 1 show none. Seed 2 fails the regression check's
-  first rule and passes only the rule we set after reading it. One v1 seed in three lost the base
-  model's off-task habits. v2 passed on four seeds, which does not prove that no seed can fail.
-- The result moves with the seed. Seed 3 scores 0.7483 on sets 34-36, 0.0339 under the mean of seeds 0 to 2, and
-  the gap is all on the held-out families (40 of 150 against 59 to 66).
-- A variant with 8,608 anchor rows (v3) removed the knowledge cost on seed 2 but fell below the SVG mark fixed
-  before training, so it was not taken.
-- RL stage B was tried (issue #8), stopped at round 0; not used.
+- The regression check detects no drop, which is not a proof of none. All three adapters sit slightly below the base
+  on math and knowledge, and the mean's intervals reach -0.026 and -0.022.
+- The score depends on how the recipe trains. On the RTX 6000 PRO, where the gradient norm passed the clip on most
+  steps and training ran in resumed chunks, the same recipe and data scored 0.7832 on these sets. We claim no cause.
+- One v1 seed in three lost the base model's off-task habits. No v2 training has, four on the RTX card and three on
+  the H200, which does not prove that none can.
+- A variant with 8,608 anchor rows (v3) fell below the SVG mark fixed before training, so it was not taken. RL stage
+  B was tried (issue #8), stopped at round 0; not used.
 - The verifier reads a colour as the nearest palette colour within an RGB distance of 130, so some wrong named
-  colours pass: lime as green, maroon as brown, silver and light gray as pink. On sets 34-36 no adapter pass rests
-  on that, and 4 of the base model's do (#8b4513 as brown three times, lime as green once): with exact palette
-  colours the base would score at most 0.2767. The verifier is too strict in one case: a shape on or inside a shape
-  of the same colour is graded by document order. Of the 319 gold answers of eval sets 0 and 5 whose picture stays
-  the same when the whole document is reordered, 8 fail after the reorder.
+  colours pass: lime as green, maroon as brown, silver and light gray as pink. On sets 34-36 no adapter pass rested on
+  that and 4 of the base model's did; sets 90-92 were not checked for it. The verifier is too strict in one case: a
+  shape on or inside a shape of the same colour is graded by document order. Of the 319 gold answers of eval sets 0
+  and 5 whose picture stays the same when the whole document is reordered, 8 fail after the reorder.
 - transformers warns at load that this tokenizer's regex pattern is incorrect. The `tokenizer.json` at fb3313d2
   already holds the corrected pattern that `fix_mistral_regex=True` installs: with it forced in, every token of
   the 38,400 seed-0 training rows, the 4,262 anchor rows and the prompts of eval sets 34-36 stays the same.
