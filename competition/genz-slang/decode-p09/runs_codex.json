@@ -1,0 +1,32 @@
+{
+ "top_p 0.9, 3 reads (unseeded, seed 1, seed 2), Dean s765 Modal": {
+  "base": [
+   [
+    "eval_base_p0.9.json",
+    "math_committed_codex.json"
+   ],
+   [
+    "eval_base_p0.9_s1.json",
+    "math_committed_codex.json"
+   ],
+   [
+    "eval_base_p0.9_s2.json",
+    "math_committed_codex.json"
+   ]
+  ],
+  "entry": [
+   [
+    "eval_entry_p0.9.json",
+    "math_committed_codex.json"
+   ],
+   [
+    "eval_entry_p0.9_s1.json",
+    "math_committed_codex.json"
+   ],
+   [
+    "eval_entry_p0.9_s2.json",
+    "math_committed_codex.json"
+   ]
+  ]
+ }
+}
