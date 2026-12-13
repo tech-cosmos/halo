@@ -2,7 +2,7 @@
 # Score one model on one GPU from the repo root: GSM8K test, the held-out tool calls and the 100 slang questions.
 #   bash competition/genz-slang/eval.sh <model: HF repo or local dir> <out.json, relative to the repo root> [seed]
 # Serves the model with Halo's published vLLM image (gpt-oss reasoning and tool parsers), then runs replay/eval.py inside it.
-# A private model repo needs HF_TOKEN set, or a CLI login under HF_HOME. Disk: about 10 GB for the image, 42 GB per model.
+# A private model repo needs HF_TOKEN set, or a CLI login under HF_HOME. Disk: about 34 GB for the image and 42 GB per model; set HF_HOME to a disk with 90 GB free.
 set -euo pipefail
 MODEL=$1; OUT=$2; SEED=${3:-}
 case $OUT in /*) echo "out.json must be relative to the repo root: it is written through the container's /workspace mount"; exit 1;; esac
