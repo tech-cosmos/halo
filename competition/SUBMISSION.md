@@ -116,4 +116,5 @@ The dev reads that picked top_p 0.5 come from `modal_run.py::decode_run` for the
 
 <!-- Filled once per participant, after reading the Competition Terms and the README of this branch. -->
 
-- Rules read and accepted by: TODO(user)
+- Rules read and accepted by: @tech-cosmos, 2026-12-01
+- Rules read and accepted by: @rrrozhd, 2026-12-11
