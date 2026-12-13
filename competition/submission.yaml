@@ -31,10 +31,10 @@ track: "ft-nemotron"
 partner_tracks: []
 
 # One line naming what you did, for example "Fused MoE router removes two host syncs per layer".
-title: ""
+title: "Nemotron 3.5 Lightning writes x86-64 assembly from C: LoRA SFT in Halo, scored by assembling and running the answer"
 
 # What you changed, where, and why it is better. Anyone can read it once you push this file to your public fork.
-description: ""
+description: "NVIDIA Nemotron 3.5 Lightning learns to write an x86-64 assembly function from its C source. A seeded generator, competition/asm/generator.py, draws each task from 10 families of small C functions, with a C reference and 12 hidden tests. The checker, competition/asm/checker.py, assembles and links the answer and runs those tests inside bubblewrap, so the score needs no judge model. Training is one LoRA SFT run of Halo's scripts/training/sft.py with the recipe examples/sft/nemotron_h/nemotron-3.5-lightning-asm-lora.yaml, driven by competition/asm/train/run_seed.sh. Its rows are tasks of 7 families with gcc -O2 output as the gold answer, plus replay rows: the base model's own greedy replies to Dolly 15k and Tulu 3 persona requests, which keep its instruction following. The other 3 families never appear in training. On eval sets 7-9, read once on one H200, the pass rate is 0.003 for the base model and 0.293 for the named adapter, fixed before the read; three trainings average 0.300. The gain is confined to the trained families: the held-out families stay near zero."
 
 # The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
 # characters. It has to be a Halo commit, not one of your own. setup.sh fills it in. Everything between it

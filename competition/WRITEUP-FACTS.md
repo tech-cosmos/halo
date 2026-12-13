@@ -1,7 +1,8 @@
 # Writeup facts: ft-nemotron ASM entry (NVIDIA Nemotron 3.5 Lightning writes x86-64 assembly)
 
 This is a facts sheet for the user to write SUBMISSION.md and the writeup from. It is not prose for the entry. Every number
-names its source. Branch `ft/asm-nemotron`, tip 27bbc075cc714f2af38e2e36d013badfde74e287.
+names its source. Branch `ft/asm-nemotron`; the facts were gathered at 27bbc075 (Dec 9) and the entry text checked
+against the manifest at 7c584f57 (Dec 13). SUBMISSION.md is written from this sheet and the manifest.
 
 Source keys:
 - COORD = .conclave/COORD.md. "Pope HH:MMZ" is a line in Pope's decisions. "Dean sNNN VERIFIED" is a Dean Results line; these
@@ -20,11 +21,11 @@ All dates are Dec 9, 2026 (UTC).
 
 | Field | Value | Source |
 |---|---|---|
-| Track | ft-nemotron | Pope 00:25Z (B); competition/submission.yaml on the branch is still the empty template (track "") |
+| Track | ft-nemotron | Pope 00:25Z (B); manifest `track` (filled in 3ace59a1) |
 | Model | nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16, revision a9904d24bcc1d289a1950fa9d2b978c47cf903b9 | recipe yaml `model_revision`; README (replay "revision a9904d24") |
 | base_commit | 85b2d5569cf63d621ebe72243f0675e353854675 (the Halo `competition` branch commit "README: note the Dec 4 fixes"). The first ASM commit 2874ed8e has it as parent | Pope 00:25Z "off 85b2d556"; `git log origin/ft/asm-nemotron` |
-| Branch tip | 27bbc075cc714f2af38e2e36d013badfde74e287 | `git rev-parse origin/ft/asm-nemotron` |
-| Diff vs base | 19 files, +3,534 / -0. Only new files: competition/asm/** (generator, checker, base scorer, sft.py, textgen.py, tests, train/), examples/sft/nemotron_h/nemotron-3.5-lightning-asm-lora.yaml and jinja-templates/nemotron-h/nemotron-3.5-lightning-no-thinking.jinja. Nothing under halo/ | `git diff --stat 85b2d556 origin/ft/asm-nemotron` |
+| Branch tip | 7c584f57 before the Dec 13 paperwork commit; the recipe and eval code are those of 27bbc075, and the later commits change text, the manifest, the folder name `train/` and base.py's opt-in `--unsafe-no-sandbox` (2b96c83d) | `git log 27bbc075..origin/ft/asm-nemotron` |
+| Diff vs base | 22 files, +3,896 / -28 at 7c584f57; besides the competition/ manifest, SUBMISSION.md and this sheet, only new files: competition/asm/** (generator, checker, base scorer, sft.py, textgen.py, tests, train/), examples/sft/nemotron_h/nemotron-3.5-lightning-asm-lora.yaml and jinja-templates/nemotron-h/nemotron-3.5-lightning-no-thinking.jinja. Nothing under halo/ | `git diff --stat 85b2d556 origin/ft/asm-nemotron` |
 | Named adapter | V2 seed 0, checkpoint-750. Fixed BEFORE sets 7-9 were read | Dean s402 (COORD Requests 09:35Z); Pope 10:10Z |
 | Named adapter on HF | HF V2/seed0 @ 901958fa (`adapter/` = weights, config and trainer_state of checkpoint-750) | bake s176 (UPLOADED line); Dean s401 VERIFIED from HF (Dean gave no revision); README "Output" |
 | Commit V2 seed 0 ran at | d0600283 = a71e27d1 plus a 3-line preflight in run_seed.sh; recipe unchanged | Dean s401 VERIFIED (HF COMMIT file) |
