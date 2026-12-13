@@ -174,3 +174,6 @@ put on the RTX 6000 PRO row.
   Inkling row. Guard `v2-filed-s0` PASS in 1,156 s (4,012 s of that queue's guard cap left). Math -.010 [-.027, +.003]
   n300; knowledge -.003 [-.030, +.025] n400; instructions -.020 [-.061, +.020] n446; tools +.013 [-.017, +.043] n300.
   No area wholly below 0. HF runs `prereg-h200/guard/v2-filed-s0` @6e3436fe. Filed seed 1's guard started 01:35:24Z.
+- Dec 13 01:54Z: guard `v2-filed-s1` PASS in 1,151 s (2,861 s of the guard cap left). Math -.007 [-.023, +.010] n300;
+  knowledge -.010 [-.030, +.010] n400; instructions -.016 [-.056, +.025] n446; tools +.023 [-.007, +.053] n300. No area
+  wholly below 0. HF runs `prereg-h200/guard/v2-filed-s1` @0dfb94e1. Filed seed 2's guard started 01:54:37Z.
