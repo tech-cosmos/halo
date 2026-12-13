@@ -10,7 +10,7 @@ from pathlib import Path
 
 from openai import AsyncOpenAI
 
-from oss import chat, last_number, same_call, same_number
+from oss import SEED, TEMPERATURE, TOP_P, chat, last_number, same_call, same_number
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "labeling"))
@@ -48,7 +48,8 @@ async def main(a):
     summary["tool_call_rows"] = rate(lambda r: r.get("kind") == "call")
     summary["tool_no_call_rows"] = rate(lambda r: r.get("kind") == "no_call")
     summary["n"] = {t: sum(r["task"] == t for r in rows) for t in ("math", "tool", "slang")}
-    Path(a.out).write_text(json.dumps({"model": a.model, "summary": summary, "rows": rows}, indent=1))
+    Path(a.out).write_text(json.dumps({"model": a.model, "temperature": TEMPERATURE, "top_p": TOP_P, "seed": SEED,
+                                     "summary": summary, "rows": rows}, indent=1))
     print(a.model, summary)
 
 

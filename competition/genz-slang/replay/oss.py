@@ -12,6 +12,7 @@ NUMBER = re.compile(r"-?\d[\d,]*(?:\.\d+)?")
 CHANNEL_RESIDUE = re.compile(r"^analysis|assistant$")
 
 
+TEMPERATURE = 1.0
 TOP_P = float(os.environ.get("OSS_TOP_P", "1.0"))  # eval sampling knob; generation keeps 1.0
 SEED = int(os.environ["OSS_SEED"]) if os.environ.get("OSS_SEED") else None  # per-request sampling seed for repeat evals
 
@@ -25,7 +26,7 @@ async def chat(client: AsyncOpenAI, model, messages, tools=None, max_tokens=4096
     for i in range(attempts):
         try:
             r = await client.chat.completions.create(model=model, messages=messages, tools=tools or None,
-                                                     max_tokens=max_tokens, temperature=1.0, top_p=TOP_P, seed=SEED)
+                                                     max_tokens=max_tokens, temperature=TEMPERATURE, top_p=TOP_P, seed=SEED)
             break
         except Exception:  # noqa: BLE001 - transient server errors; the last one propagates
             if i == attempts - 1:
