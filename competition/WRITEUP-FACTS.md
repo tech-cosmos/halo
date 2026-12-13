@@ -14,7 +14,7 @@ side, every check the kit runs; a ratio "outside noise" is the kit's own judgmen
 | Data | the kit's UltraChat rows (`HuggingFaceH4/ultrachat_200k`, `train_sft`) |
 | Base | `85b2d5569cf63d621ebe72243f0675e353854675` (whitecircle/halo competition) |
 | Measured head | `51d94d6bb33107c90492ec447d29b05b81c188e4`, tree `ec70b7f564e5f54a3bd9453c722630134ad43e38` |
-| Branch | `alt/opt-gemma-combined` f27f36d4 = the step-time branch (base + 13 step-time commits) merged with work's data-preparation changes; the competition files sit on top and change no code |
+| Branch | `alt/opt-gemma-steptime`. Its code is f27f36d4 = the step-time branch (base + 13 step-time commits) merged with work's data-preparation changes; the commits after it (419b2892 and later) change only `competition/` |
 | Diff vs base | Outside `competition/`: 35 files, +1270/-124. Step time: 26 files, +952/-74. Data preparation: 9 files, +318/-50, the opt-mistral entry's code byte for byte; the two sets share no file |
 | Hardware | Filed result: Modal 2x NVIDIA B200 (183 GB), image `halo:blackwell-1.3.0` (user decision, Pope 17:50Z Dec 9). Second-hardware result, not filed: 2x NVIDIA H200 NVL (139.8 GiB each), JARVIS Slurm job 1321848, image `halo:hopper-1.3.0` under Apptainer. Other Hopper numbers: HF Jobs 2x H200 |
 
@@ -218,7 +218,8 @@ python scripts/benchmarks/reference/compare.py report <root>/results/gemma4-26b-
 - Sensitive paths (`.github/sensitive-paths`): `halo/trainers/distributed_trainer.py`,
   `halo/trainers/parallelism/grad_clipping.py`, `halo/trainers/parallelism/grad_sync.py`. The user approved them for
   this branch (Pope 18:15Z Dec 8). Also under `halo/models/**`, not listed there: `sdpa_flex_sliding.py`.
-- H200 numbers are labelled H200. B200 numbers come from Modal; H200 numbers from HF Jobs.
+- H200 numbers are labelled H200. B200 numbers come from Modal. The 2x H200 A/Bs come from HF Jobs; the second-hardware
+  full row (2x H200 NVL) comes from JARVIS Slurm job 1321848.
 
 ## Reproduce
 
