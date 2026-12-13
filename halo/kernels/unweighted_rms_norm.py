@@ -30,7 +30,18 @@ def _row_sum(p, ROWS: tl.constexpr):
 
 @triton.jit(do_not_specialize=["rows"])
 def _norm(
-    x_ptr, x_stride, g_ptr, g_stride, y_ptr, t_ptr, y_stride, r_ptr, rows, eps, scale, WIDTH: tl.constexpr,
+    x_ptr,
+    x_stride,
+    g_ptr,
+    g_stride,
+    y_ptr,
+    t_ptr,
+    y_stride,
+    r_ptr,
+    rows,
+    eps,
+    scale,
+    WIDTH: tl.constexpr,
     ROWS: tl.constexpr,
 ):
     """Forward when ``g_ptr`` is None (writes ``y`` and the per-row ``rsqrt``), else backward: ``dx`` into ``y``, or,
@@ -134,8 +145,20 @@ def _launch(x, grad, out, inv_rms, eps, square_term=None) -> None:
     scale = np.float32(rows) / np.float32(rows * width) if grad is None else np.float32(1) / np.float32(width)
     with torch.cuda.device(x.device):
         _norm[(triton.cdiv(rows, block),)](
-            x, _row_stride(x), grad, grad_stride, out, square_term, _row_stride(out), inv_rms, rows, eps, float(scale),
-            WIDTH=width, ROWS=block, enable_fp_fusion=False,
+            x,
+            _row_stride(x),
+            grad,
+            grad_stride,
+            out,
+            square_term,
+            _row_stride(out),
+            inv_rms,
+            rows,
+            eps,
+            float(scale),
+            WIDTH=width,
+            ROWS=block,
+            enable_fp_fusion=False,
         )
 
 

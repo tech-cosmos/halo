@@ -141,7 +141,9 @@ def _message_gate_forward(self, hidden_states: torch.Tensor, message: torch.Tens
         and not torch.compiler.is_compiling()
         and supports_concat_unweighted_rms_norm(hidden_states, message, down_dtype)
     ):
-        gate_hidden_states = concat_unweighted_rms_norm(hidden_states, message, get_norm_epsilon(self.norm), down_dtype)
+        gate_hidden_states = concat_unweighted_rms_norm(
+            hidden_states, message, get_norm_epsilon(self.norm), down_dtype
+        )
     else:
         gate_hidden_states = torch.cat([self.norm(hidden_states), self.norm(message)], dim=-1).to(down_dtype)
     gate_hidden_states = self.down_proj(gate_hidden_states).float()
