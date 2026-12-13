@@ -152,6 +152,30 @@ def evaluate(smoke: bool, top_p: float = 1.0, with_base: bool = False, seeds: tu
         vol.commit()
 
 
+@app.function(image=vllm_image, gpu=SERVE_GPU, cpu=8, memory=96 * 1024, timeout=2 * 3600, volumes={"/vol": vol}, secrets=secrets)
+def time_eval(entry: str = "tech-cosmos-halo/genz-slang-gptoss-20b"):
+    """Times run.command without docker: eval.sh's two calls (base, then entry) on one GPU with an empty HF cache, the same
+    image, serve flags and eval.py. The image pull that docker would add on a fresh host is not counted."""
+    os.environ["HF_HOME"] = "/tmp/hf-cold"
+    os.makedirs(f"{W}/logs", exist_ok=True)
+    os.makedirs(f"{W}/results/rerun", exist_ok=True)
+    minutes, t0 = {}, time.time()
+    for name, model in (("base", BASE_MODEL), ("entry", entry)):
+        start = time.time()
+        proc = serve(model, f"{W}/logs/vllm-time-{name}.log")
+        try:
+            sh(f"cd /genz/replay && python3 eval.py --base-url http://localhost:8000/v1 --model gpt-oss --out {W}/results/rerun/{name}.json",
+               f"{W}/logs/time-eval.log")
+        finally:
+            proc.terminate()
+            proc.wait()
+        minutes[name] = round((time.time() - start) / 60, 1)
+    minutes["total"] = round((time.time() - t0) / 60, 1)
+    vol.commit()
+    print("minutes", minutes, flush=True)
+    return minutes
+
+
 @app.function(timeout=11 * 3600)
 def pipeline(smoke: bool):
     gen.remote(smoke)
