@@ -67,7 +67,7 @@ The reasoning stays as long as before: median about 120 words in every model. Th
 
 - Slang is scored by code only: `labeling/pipeline.py:code_check`, the labeler's own checks. No model judges it, and it does not judge coherence. Some tuned replies hold invented words.
 - Math, last number: `replay/eval.py`, token-free.
-- Math, committed answer: a model reads each reply and returns the number it commits to. The top_p 1.0 table used gpt-6.3-astra (`replay/extract_math.py`, needs an OpenAI key). `v2/`, `v3/`, `decode-p09/`, `decode-p05/` and `dev/` used Codex (gpt-6.2-astra, low effort) with one fixed prompt, because the OpenAI account has no credits. On the 1,200 rows of the base and entry reads at top_p 1.0 the two graders agree on 1,186: Codex credits 1,046, the original grader 1,044.
+- Math, committed answer: a model reads each reply and returns the number it commits to. The top_p 1.0 table used gpt-6.3-astra (`replay/extract_math.py`, needs an OpenAI key). `v2/`, `v3/`, `decode-p09/`, `decode-p05/` and `dev/` used Codex (gpt-6.2-astra, low effort) with one fixed prompt, because the OpenAI account has no credits. On the 1,200 rows of the base and entry reads at top_p 1.0 the two graders agree on 1,188, and of the 12 they split on, each credits 6.
 - Spot check of the top_p 0.5 pass: in 5 random rows that Codex credits and last-number scoring does not, each reply commits to the gold number and trails another, as in "225 mins total, ong that's 3 hours 45 mins".
 - Intervals and per-read means: `replay/summarize.py` recomputes them from the raw files in `results/`.
 
