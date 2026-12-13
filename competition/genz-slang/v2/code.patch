@@ -1,0 +1,385 @@
+diff --git a/labeling/pipeline.py b/labeling/pipeline.py
+index 7a352e6..1bd3712 100644
+--- a/labeling/pipeline.py
++++ b/labeling/pipeline.py
+@@ -17,7 +17,8 @@ from collections import Counter
+ from concurrent.futures import ThreadPoolExecutor
+ from pathlib import Path
+ 
+-RULES = (Path(__file__).resolve().parent / "rules.md").read_text()
++SKILL = Path(__file__).resolve().parent.parent
++RULES = (SKILL / "rules.md").read_text()
+ MODEL = "sonnet"
+ BACKEND = os.environ.get("GENZ_BACKEND", "claude")  # claude: `claude -p` on the subscription; openai: chat completions API
+ OPENAI_MODEL = os.environ.get("GENZ_OPENAI_MODEL", "gpt-6.3-astra")
+@@ -115,7 +116,8 @@ def model_check(q, plain, reply):
+     return [f"{k}: {'; '.join(v.get('problems') or [])}" for k in ("facts_ok", "slang_ok") if not v.get(k)]
+ 
+ 
+-def label(row):
++def label(row, check=None):
++    """check(reply) -> problems replaces the model verifier when code can judge the facts (e.g. a single number)."""
+     rnd = random.Random(row["id"])
+     n = rnd.choice([1, 1, 2, 3])
+     style = {"opener": rnd.choice(OPENERS), "attitude": rnd.choice(ATTITUDES),
+@@ -126,7 +128,7 @@ def label(row):
+     reply, fails, retry = None, ["no_plain"], ""
+     for attempt in range(1, ATTEMPTS + 1) if plain else ():
+         reply = llm(LABEL.format(rules=RULES, q=row["prompt"], plain=plain, retry=retry, **style))
+-        fails = code_check(reply) or model_check(row["prompt"], plain, reply)
++        fails = code_check(reply) or (check(reply) if check else model_check(row["prompt"], plain, reply))
+         if not fails:
+             break
+         retry = f"A previous draft was rejected for: {'; '.join(fails)}. Avoid that.\n"
+diff --git a/modal_run.py b/modal_run.py
+index 5b623af..f0b883f 100644
+--- a/modal_run.py
++++ b/modal_run.py
+@@ -8,7 +8,8 @@ gen: serve gpt-oss-20b (bf16) on vLLM, add its own reasoning to every row, eval
+ train: stage 1 SFT, merge, stage 2 DPO on the merged model, merge (EP2 over the 2 GPUs).
+ evaluate: serve each merged stage and eval it.
+ Everything lands on the `genz-slang` Volume; each step skips work whose output exists, so a rerun resumes.
+---smoke runs every path on a few rows with 2 optimizer steps, into separate smoke outputs."""
++--smoke runs every path on a few rows with 2 optimizer steps, into separate smoke outputs.
++--run TAG (e.g. -v2) gives a later data version its own stage data, checkpoints and eval files; the base eval is shared."""
+ import os
+ import subprocess
+ import time
+@@ -55,8 +56,8 @@ def sync():
+     subprocess.run(["bash", "-c", f"mkdir -p {W} {CK} && cp -r /genz/. {W}/"], check=True)
+ 
+ 
+-def tag(smoke):
+-    return "-smoke" if smoke else ""
++def tag(smoke, run=""):
++    return run + ("-smoke" if smoke else "")
+ 
+ 
+ def serve(model, log):
+@@ -81,26 +82,30 @@ def serve(model, log):
+ 
+ 
+ @app.function(image=vllm_image, gpu=SERVE_GPU, cpu=8, memory=96 * 1024, timeout=3 * 3600, volumes={"/vol": vol}, secrets=secrets)
+-def gen(smoke: bool):
++def gen(smoke: bool, run: str = ""):
+     sync()
+-    t, log = tag(smoke), f"{W}/logs/gen{tag(smoke)}.log"
++    t, log = tag(smoke, run), f"{W}/logs/gen{tag(smoke, run)}.log"
+     os.makedirs(f"{W}/logs", exist_ok=True)
+     limit = "--limit 3" if smoke else ""
+-    if not os.path.exists(f"{W}/data/stage{t}/sft.jsonl") or not os.path.exists(f"{W}/replay/eval_base{t}.json"):
++    need_data = not os.path.exists(f"{W}/data/stage{t}/sft.jsonl")
++    need_base = not os.path.exists(f"{W}/replay/eval_base{tag(smoke)}.json")
++    if need_data or need_base:
+         proc = serve(BASE_MODEL, f"{W}/logs/vllm-base{t}.log")
+         try:
+-            sh(f"cd {W}/replay && python3 generate.py --base-url http://localhost:8000/v1 --model gpt-oss --outdir ../data/stage{t} {limit}", log)
+-            vol.commit()
+-            sh(f"cd {W}/replay && python3 eval.py --base-url http://localhost:8000/v1 --model gpt-oss --out eval_base{t}.json {limit}", log)
++            if need_data:
++                sh(f"cd {W}/replay && python3 generate.py --base-url http://localhost:8000/v1 --model gpt-oss --outdir ../data/stage{t} {limit}", log)
++                vol.commit()
++            if need_base:
++                sh(f"cd {W}/replay && python3 eval.py --base-url http://localhost:8000/v1 --model gpt-oss --out eval_base{tag(smoke)}.json {limit}", log)
+         finally:
+             proc.terminate()
+     vol.commit()
+ 
+ 
+ @app.function(image=train_image, gpu=GPU, cpu=16, memory=192 * 1024, timeout=5 * 3600, volumes={"/vol": vol}, secrets=secrets)
+-def train(smoke: bool):
++def train(smoke: bool, run: str = ""):
+     sync()
+-    t, log = tag(smoke), f"{W}/logs/train{tag(smoke)}.log"
++    t, log = tag(smoke, run), f"{W}/logs/train{tag(smoke, run)}.log"
+     # Modal starts the ephemeral port range at 16000, which Halo's free_port refuses.
+     sh("echo '32768 60999' > /proc/sys/net/ipv4/ip_local_port_range", log)
+     sh(f"rm -rf /tmp/halo && git clone -q https://github.com/whitecircle/halo.git /tmp/halo && cd /tmp/halo && git checkout -q {HALO_COMMIT}"
+@@ -109,10 +114,10 @@ def train(smoke: bool):
+     quick = "--max_steps=2 --save_strategy=steps --save_steps=2 --eval_strategy=no" if smoke else ""
+     s1, s2 = f"stage1-sft-gptoss-20b-genz-slang{t}", f"stage2-dpo-gptoss-20b-genz-slang{t}"
+     cfg1, cfg2 = f"competition/genz-slang/configs/stage1-sft-gptoss-20b-genz-slang.yaml", f"competition/genz-slang/configs/stage2-dpo-gptoss-20b-genz-slang.yaml"
+-    if smoke:  # the dataset path is a YAML-only field: point smoke copies at the smoke data
++    if t:  # the dataset path is a YAML-only field: point tagged copies at the tagged data
+         for cfg in (cfg1, cfg2):
+-            sh(f"cd /tmp/halo && sed 's|competition/genz-slang/data/stage/|competition/genz-slang/data/stage-smoke/|' {cfg} > {cfg.replace('.yaml', '-smoke.yaml')}", log)
+-        cfg1, cfg2 = cfg1.replace(".yaml", "-smoke.yaml"), cfg2.replace(".yaml", "-smoke.yaml")
++            sh(f"cd /tmp/halo && sed 's|competition/genz-slang/data/stage/|competition/genz-slang/data/stage{t}/|' {cfg} > {cfg.replace('.yaml', f'{t}.yaml')}", log)
++        cfg1, cfg2 = cfg1.replace(".yaml", f"{t}.yaml"), cfg2.replace(".yaml", f"{t}.yaml")
+     env = "cd /tmp/halo && export PYTHONPATH=/tmp/halo &&"
+ 
+     def resume(out):  # Modal can preempt and rerun the function: continue from the last saved checkpoint
+@@ -130,10 +135,10 @@ def train(smoke: bool):
+ 
+ 
+ @app.function(image=vllm_image, gpu=SERVE_GPU, cpu=8, memory=96 * 1024, timeout=2 * 3600, volumes={"/vol": vol}, secrets=secrets)
+-def evaluate(smoke: bool, top_p: float = 1.0, with_base: bool = False, seeds: tuple = (None,)):
++def evaluate(smoke: bool, top_p: float = 1.0, with_base: bool = False, seeds: tuple = (None,), run: str = ""):
+     """Scores each merged stage (and the base with with_base) at one top_p, once per seed; top_p < 1 adds _p, a seed adds _s."""
+     sync()
+-    t, limit = tag(smoke), "--limit 3" if smoke else ""
++    t, limit = tag(smoke, run), "--limit 3" if smoke else ""
+     sfx = "" if top_p == 1.0 else f"_p{top_p}"
+     models = {stage: f"{CK}/{stage}-gptoss-20b-genz-slang{t}-merged" for stage in ("stage1-sft", "stage2-dpo")}
+     if with_base:
+@@ -152,17 +157,33 @@ def evaluate(smoke: bool, top_p: float = 1.0, with_base: bool = False, seeds: tu
+         vol.commit()
+ 
+ 
++@app.function(image=vllm_image, gpu=SERVE_GPU, cpu=8, memory=96 * 1024, timeout=2 * 3600, volumes={"/vol": vol}, secrets=secrets)
++def sample_v1(n: int = 8, smoke: bool = False):
++    """v1 (stage 2) samples on the GSM8K train questions, the raw material for the math DPO pairs of a later run."""
++    sync()
++    t, out = tag(smoke), f"{W}/replay/v1_math_samples{tag(smoke)}.jsonl"
++    if os.path.exists(out):
++        return
++    proc = serve(f"{CK}/stage2-dpo-gptoss-20b-genz-slang{t}-merged", f"{W}/logs/vllm-v1-samples{t}.log")
++    try:
++        sh(f"cd {W}/replay && python3 v1_samples.py --base-url http://localhost:8000/v1 --model gpt-oss --n {n} --out {out}"
++           f" {'--limit 3' if smoke else ''}", f"{W}/logs/v1-samples{t}.log")
++    finally:
++        proc.terminate()
++    vol.commit()
++
++
+ @app.function(timeout=11 * 3600)
+-def pipeline(smoke: bool):
+-    gen.remote(smoke)
+-    train.remote(smoke)
+-    evaluate.remote(smoke)
++def pipeline(smoke: bool, run: str = "", seeds: tuple = (None,)):
++    gen.remote(smoke, run)
++    train.remote(smoke, run)
++    evaluate.remote(smoke, 1.0, False, seeds, run)
+     return "done"
+ 
+ 
+ @app.local_entrypoint()
+-def main(smoke: bool = False):
+-    print(pipeline.remote(smoke))
++def main(smoke: bool = False, run: str = "", seeds: str = ""):
++    print(pipeline.remote(smoke, run, tuple(int(x) if x != "none" else None for x in seeds.split(",")) if seeds else (None,)))
+ 
+ 
+ @app.local_entrypoint()
+diff --git a/replay/eval.py b/replay/eval.py
+index 951822e..7635102 100644
+--- a/replay/eval.py
++++ b/replay/eval.py
+@@ -20,13 +20,15 @@ from pipeline import code_check  # noqa: E402
+ async def score(item, client, model):
+     if item["task"] == "math":
+         reasoning, content, _ = await chat(client, model, [{"role": "user", "content": item["question"]}])
+-        return {**item, "reply": content, "reasoning_words": len(reasoning.split()), "ok": same_number(last_number(content), item["answer"])}
++        return {**item, "reply": content, "reasoning": reasoning, "reasoning_words": len(reasoning.split()),
++                "ok": same_number(last_number(content), item["answer"])}
+     if item["task"] == "tool":
+         _, content, calls = await chat(client, model, [{"role": "user", "content": item["user"]}], tools=item["tools"])
+         ok = (not calls) if item["kind"] == "no_call" else bool(calls) and same_call(calls[0], item["call"])
+         return {"id": item["id"], "task": "tool", "kind": item["kind"], "calls": calls, "reply": content, "ok": ok}
+     reasoning, content, _ = await chat(client, model, [{"role": "user", "content": item["prompt"]}])
+-    return {**item, "reply": content, "reasoning_words": len(reasoning.split()), "fails": code_check(content), "ok": not code_check(content)}
++    return {**item, "reply": content, "reasoning": reasoning, "reasoning_words": len(reasoning.split()),
++            "fails": code_check(content), "ok": not code_check(content)}
+ 
+ 
+ async def main(a):
+diff --git a/replay/fetch.py b/replay/fetch.py
+index 44614d6..ea8289e 100644
+--- a/replay/fetch.py
++++ b/replay/fetch.py
+@@ -8,7 +8,7 @@ import re
+ 
+ import pandas as pd
+ 
+-N_MATH_TRAIN, N_MATH_EVAL = 320, 200
++N_MATH_TRAIN, N_MATH_EVAL = 420, 200
+ N_TOOL_TRAIN, N_TOOL_EVAL = 260, 150
+ NO_CALL_SHARE = 0.25  # share of tool rows where tools are offered but the right move is to answer directly
+ 
+diff --git a/replay/generate.py b/replay/generate.py
+index b9cd0f1..dcd0c49 100644
+--- a/replay/generate.py
++++ b/replay/generate.py
+@@ -12,6 +12,7 @@ from openai import AsyncOpenAI
+ from oss import chat, last_number, same_call, same_number
+ 
+ HERE = Path(__file__).resolve().parent
++MATH_PAIRS_PER_ITEM = 1
+ 
+ 
+ def items():
+@@ -58,7 +59,17 @@ async def run(item, client, model):
+     return {**item, "ok": True, "call_turn": call_turn, "tool_turn": tool_turn, "thinking": reasoning2, "model_answer": content2}
+ 
+ 
+-def assemble(rows, outdir):
++def math_pairs(r, samples):
++    """DPO pairs from v1's own samples whose analysis ends on the gold answer and whose final does not: both sides keep
++    that analysis; chosen states the answer once (the row's final), rejected is v1's re-derived final."""
++    good = [s for s in samples if same_number(last_number(s["thinking"]), r["answer"])
++            and not same_number(last_number(s["final"]), r["answer"])][:MATH_PAIRS_PER_ITEM]
++    user = [{"role": "user", "content": r["user"]}]
++    return [{"prompt": user, "chosen": [{"role": "assistant", "thinking": s["thinking"], "content": r["slang"]}],
++             "rejected": [{"role": "assistant", "thinking": s["thinking"], "content": s["final"]}]} for s in good]
++
++
++def assemble(rows, outdir, samples=None):
+     sft, dpo = [], []
+     for r in rows:
+         if not r["ok"]:
+@@ -72,6 +83,8 @@ def assemble(rows, outdir):
+         if r["kind"] == "chat":
+             rejected = r.get("failed") or r["plain"]
+             dpo.append({"prompt": user, "chosen": [final], "rejected": [{"role": "assistant", "thinking": r["thinking"], "content": rejected}]})
++        if r["kind"] == "math" and samples:
++            dpo += math_pairs(r, samples.get(r["id"], []))
+     outdir.mkdir(parents=True, exist_ok=True)
+     for name, data in (("sft.jsonl", sft), ("dpo.jsonl", dpo)):
+         with open(outdir / name, "w") as f:
+@@ -108,11 +121,17 @@ async def main(a):
+                 print(f"generated {n}/{len(todo)}", flush=True)
+     if errors > len(todo) // 10:
+         raise SystemExit(f"{errors} of {len(todo)} requests failed; fix the cause before training on what is left")
+-    rows = list(done.values())
++    # The cache holds the model's outputs; the finals come from the current files, so a rewritten final takes effect.
++    current = {i["id"]: i for i in items()}
++    rows = [{**done[k], **current[k]} for k in current if k in done]
++    samples = {}
++    if (HERE / "v1_math_samples.jsonl").exists():
++        for s in map(json.loads, open(HERE / "v1_math_samples.jsonl")):
++            samples.setdefault(s["id"], []).append(s)
+     for kind in ("chat", "math", "call", "no_call"):
+         k = [r for r in rows if r["kind"] == kind]
+         print(f"{kind}: kept {sum(r['ok'] for r in k)}/{len(k)}")
+-    print("sft rows %d | dpo rows %d" % assemble(rows, Path(a.outdir)))
++    print("sft rows %d | dpo rows %d" % assemble(rows, Path(a.outdir), samples))
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/replay/slang_finals.py b/replay/slang_finals.py
+index 8df7326..3189465 100644
+--- a/replay/slang_finals.py
++++ b/replay/slang_finals.py
+@@ -13,14 +13,13 @@ HERE = Path(__file__).resolve().parent
+ sys.path.insert(0, str(HERE.parent / "labeling"))
+ import pipeline  # noqa: E402
+ 
+-CALC = re.compile(r"<<[^>]*>>")
+ NUMBER = re.compile(r"\d+(?:\.\d+)?")
+ 
+ 
+ def jobs():
+     for r in map(json.loads, open(HERE / "math_train.jsonl")):
+-        yield {"id": r["id"], "kind": "math", "prompt": r["question"],
+-               "plain": CALC.sub("", r["solution"]) + f"\nFinal answer: {r['answer']}", "must": [r["answer"]]}
++        # The final states the answer once and nothing else numeric: re-deriving the arithmetic in slang is where v1 lost math.
++        yield {"id": r["id"], "kind": "math", "prompt": r["question"], "plain": f"The answer is {r['answer']}.", "must": [r["answer"]]}
+     for r in map(json.loads, open(HERE / "tool_train.jsonl")):
+         yield {"id": r["id"], "kind": r["kind"], "prompt": r["user"], "plain": r["final"],
+                "must": sorted(set(NUMBER.findall(r["final"])))}
+@@ -32,12 +31,26 @@ def jobs():
+ 
+ def missing(job, text):
+     t = (text or "").replace(",", "")
++    if job["kind"] == "math":
++        found = NUMBER.findall(t)
++        return [] if found == job["must"] else [f"numbers {found}, want only {job['must']}"]
+     return [m for m in job["must"] if not re.search(r"(?<![\d.])" + re.escape(m) + r"(?![\d])", t)]
+ 
+ 
++def math_check(job):
++    """The answer is the only fact in a math final, so code checks it instead of the model verifier."""
++    def check(reply):
++        why = missing(job, reply)
++        if sum(pipeline.has(w, reply.lower()) for w in pipeline.SLANG) > 3:
++            why.append("more than 3 slang terms")
++        return why
++    return check
++
++
+ def write_final(job):
++    check = math_check(job) if job["kind"] == "math" else None
+     for attempt in range(2):
+-        out = pipeline.label({"id": job["id"] + ("" if attempt == 0 else f"-r{attempt}"), "prompt": job["prompt"], "plain": job["plain"]})
++        out = pipeline.label({"id": job["id"] + ("" if attempt == 0 else f"-r{attempt}"), "prompt": job["prompt"], "plain": job["plain"]}, check)
+         lost = missing(job, out["slang"])
+         fails = out["fails"] + ([f"missing exact values: {lost}"] if lost else [])
+         if not fails:
+diff --git a/replay/test_generate.py b/replay/test_generate.py
+index 8c65e9e..f189363 100644
+--- a/replay/test_generate.py
++++ b/replay/test_generate.py
+@@ -41,7 +41,8 @@ def main(template_path):
+     rows = [asyncio.run(generate.run(i, None, "m")) for i in ITEMS]
+     assert [r["ok"] for r in rows] == [True, True, True, False, True, True], [r["ok"] for r in rows]
+     out = Path(tempfile.mkdtemp())
+-    assert generate.assemble(rows, out) == (5, 2)
++    v1 = {"m1": [{"thinking": "So 150", "final": f"it's {x}"} for x in ("7", "150", "8", "9")] + [{"thinking": "So 6", "final": "it's 6"}]}
++    assert generate.assemble(rows, out, v1) == (5, 3)  # m1: 3 samples qualify (analysis on gold, final off), capped at 1
+     env = jinja2.Environment(trim_blocks=True, lstrip_blocks=True, extensions=["jinja2.ext.loopcontrols"])
+     env.globals.update(raise_exception=lambda m: (_ for _ in ()).throw(jinja2.TemplateError(m)), strftime_now=lambda f: "2026-12-13")
+     t = env.from_string(open(template_path).read())
+@@ -57,8 +58,9 @@ def main(template_path):
+     for row in dpo:
+         for side in ("chosen", "rejected"):
+             text = t.render(messages=row["prompt"] + row[side], add_generation_prompt=False)
+-            assert "<|channel|>analysis<|message|>Think.<|end|><|start|>assistant<|channel|>final<|message|>" in text, text[-300:]
++            assert f"<|channel|>analysis<|message|>{row[side][0]['thinking']}<|end|><|start|>assistant<|channel|>final<|message|>" in text, text[-300:]
+     assert dpo[1]["rejected"][0]["content"] == "bad slang"
++    assert [(d["chosen"][0]["content"], d["rejected"][0]["content"]) for d in dpo][2:] == [("it's 150 fr", "it's 7")]
+     print("generate ok: wrong math dropped, tool call verbatim, every SFT/DPO row renders analysis + final through datasets")
+ 
+ 
+diff --git a/replay/v1_samples.py b/replay/v1_samples.py
+new file mode 100644
+index 0000000..8db5e84
+--- /dev/null
++++ b/replay/v1_samples.py
+@@ -0,0 +1,46 @@
++"""Samples the v1 model several times on every GSM8K train question; generate.py turns the samples whose analysis reaches
++the gold answer and whose final does not into math DPO pairs. Run against a vLLM server serving v1.
++
++  python3 v1_samples.py --base-url http://localhost:8000/v1 --model gpt-oss --n 8 --out v1_math_samples.jsonl"""
++import argparse
++import asyncio
++import json
++from pathlib import Path
++
++from openai import AsyncOpenAI
++
++from oss import chat
++
++HERE = Path(__file__).resolve().parent
++
++
++async def main(a):
++    client = AsyncOpenAI(base_url=a.base_url, api_key="none", timeout=600)
++    rows = [json.loads(l) for l in open(HERE / "math_train.jsonl")][:a.limit or None]
++    sem = asyncio.Semaphore(a.concurrency)
++
++    async def one(r, k):
++        async with sem:
++            try:
++                reasoning, content, _ = await chat(client, a.model, [{"role": "user", "content": r["question"]}])
++            except Exception as e:  # noqa: BLE001 - a failed sample is only a missing candidate pair
++                return {"id": r["id"], "sample": k, "error": repr(e)[:300]}
++            return {"id": r["id"], "sample": k, "answer": r["answer"], "thinking": reasoning, "final": content}
++    out = await asyncio.gather(*(one(r, k) for r in rows for k in range(a.n)))
++    errors = sum("error" in o for o in out)
++    if errors > len(out) // 10:
++        raise SystemExit(f"{errors} of {len(out)} samples failed")
++    with open(a.out, "w") as f:
++        f.writelines(json.dumps(o) + "\n" for o in out if "error" not in o)
++    print(f"samples {len(out) - errors} | errors {errors}")
++
++
++if __name__ == "__main__":
++    ap = argparse.ArgumentParser()
++    ap.add_argument("--base-url", required=True)
++    ap.add_argument("--model", required=True)
++    ap.add_argument("--n", type=int, default=8)
++    ap.add_argument("--out", required=True)
++    ap.add_argument("--concurrency", type=int, default=64)
++    ap.add_argument("--limit", type=int, help="smoke test: only this many questions")
++    asyncio.run(main(ap.parse_args()))
