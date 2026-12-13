@@ -128,7 +128,7 @@ finetune:
   generated_with: ["self: openai/gpt-oss-20b (reasoning, tool calls)", "Claude Code CLI: sonnet (slang finals, most rows)", "OpenAI: gpt-6.3-astra (slang finals, last 183 replay rows; math answer extraction for scoring)"]    # models that generated the data, each as "<service>: <model>"
   eval_command: "OSS_TOP_P=0.5 bash competition/genz-slang/eval.sh <model> <out.json> [seed]"      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
   eval_data: "competition/genz-slang/replay/math_eval.jsonl (GSM8K test, 200), replay/tool_eval.jsonl (Glaive v2, 150), data/holdout_questions.jsonl (UltraChat, 100); raw per-question outputs in competition/genz-slang/results/"         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
-  post: ""              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
+  post: "https://x.com/don1m1ndme/status/2132254913011024193"              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
                         # about what you fine-tuned with Halo, with a link to your writeup
 
 # ------------------------------------------------------------------------------------------------------------
@@ -167,7 +167,7 @@ final_review: false
 #      for example trajectories.tar.gz.
 trajectories: []
 builds_on: ["openai/gpt-oss-20b (Apache 2.0), trained from its BF16 copy unsloth/gpt-oss-20b-BF16: https://huggingface.co/openai/gpt-oss-20b", "GSM8K, main config (MIT): 267 train questions in stage 1, 60 other train questions as the dev set, 200 test questions for eval: https://huggingface.co/datasets/openai/gsm8k", "Glaive function calling v2 (Apache 2.0): 174 training rows and 150 eval rows: https://huggingface.co/datasets/glaiveai/glaive-function-calling-v2", "UltraChat 200k, test_sft split (MIT): 1,700 training questions and 100 held-out slang questions: https://huggingface.co/datasets/HuggingFaceH4/ultrachat_200k"]       # anyone else's published work you reused. You only get credit for what you add on top.
-writeup: ""         # address of your writeup on your HuggingFace Space or on Lovable, open to anyone
+writeup: "https://halo-conclave-showcase.lovable.app/writeups/ft-gpt-oss"         # address of your writeup on your HuggingFace Space or on Lovable, open to anyone
                     # without signing in. Required with final_review: true. Keep it online until results
                     # are out. Cover: what you did and why, method, results, how to
                     # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
