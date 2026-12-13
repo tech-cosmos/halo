@@ -15,11 +15,11 @@ the team's run-log folder, with the first 16 hex characters of their sha256; the
 | Model | `thinkingmachines/Inkling-2-Mini` @ `fcd43a4241eb71e9f56f5f4d4bb125438cc613d9` |
 | Data | the kit's UltraChat rows (`HuggingFaceH4/ultrachat_200k`, `train_sft`, revision `8049631c405ae6576f93f445c6b8166f76f5505a`) |
 | Base | `85b2d5569cf63d621ebe72243f0675e353854675` (whitecircle/halo competition) |
-| Measured head | `b51d4d543c2ed89b00714f8a6cb4dc251b8b280e` (code `b46b28823ee695cf50d22a632b911934893aef8e` + docs) |
-| Branch | `alt/opt-inkling-combined` dc8ee49c = `opt/inkling-swiglu` 4682226f merged with work's data-preparation changes; the competition files sit on top and change no code |
-| Diff vs base | Outside `competition/`: 15 files, +535/-62. Data preparation: 9 files, +318/-50, the opt-mistral entry's code byte for byte; the two sets share no file. Step time: 6 files, +217/-12: `halo/kernels/fused_glu.py`, `halo/distributed/expert_parallel/families/inkling2.py`, `tests/cpu/parallelism/test_fused_glu_activation_gates.py`, `tests/gpu/kernels/test_fused_glu.py`, `agent-docs/models/inkling2.md`, `agent-docs/optimization/liger-kernels.md` |
+| Measured head | Step time: `b6597e4a32a6f2bbc1cd90089ce45bd2d6efdd54` (SwiGLU kernel, loop plan and message gate, with the data changes); this branch's tree equals it outside `competition/`. The superseded SwiGLU-only row: `b51d4d543c2ed89b00714f8a6cb4dc251b8b280e` |
+| Branch | `opt/inkling-swiglu`: dc8ee49c (4682226f merged with work's data-preparation changes), then b6597e4a (loop plan and message gate) merged on 2026-12-13 with no conflict; the competition files sit on top and change no code |
+| Diff vs base | Outside `competition/`: 27 files, +1,300/-128. Loop plan and message gate: 13 files, +765/-66 (`halo/callbacks/gradient_checkpointing_plan.py`, `halo/models/gradient_checkpointing_plan.py`, `halo/configs/sft.py`, `halo/entrypoints/script.py`, `halo/kernels/message_gate.py` (new), `halo/models/families/inkling2.py`, three test files, four doc pages). Before that merge: Data preparation: 9 files, +318/-50, the opt-mistral entry's code byte for byte; the two sets share no file. Step time: 6 files, +217/-12: `halo/kernels/fused_glu.py`, `halo/distributed/expert_parallel/families/inkling2.py`, `tests/cpu/parallelism/test_fused_glu_activation_gates.py`, `tests/gpu/kernels/test_fused_glu.py`, `agent-docs/models/inkling2.md`, `agent-docs/optimization/liger-kernels.md` |
 | Hardware | 1x NVIDIA H200 on a Daytona sandbox, 24 CPUs; every run under the team's one-job GPU lock, 0 MiB GPU memory in use at the start of each run |
-| Sensitive paths | `halo/kernels/fused_glu.py` and `halo/distributed/expert_parallel/families/**` are in `.github/sensitive-paths`. The participant approved this exact scope on 2026-12-10 at 20:40 UTC, after reading the mechanism and blast radius, before the code was written. No dependency, lock, image, config key or environment variable is added |
+| Sensitive paths | `halo/kernels/fused_glu.py` and `halo/distributed/expert_parallel/families/**` are in `.github/sensitive-paths`. The participant approved this exact scope on 2026-12-10 at 20:40 UTC, after reading the mechanism and blast radius, before the code was written. No dependency, lock, image, config key or environment variable is added. The loop plan and message gate touch no listed path; they add the value `loop` to `gradient_checkpointing_plan` and make it SFT's default. The participant approved merging commit b6597e4a on 2026-12-13 at 04:00 UTC, on a written account of its mechanism, blast radius and measured row |
 
 ## What changed and why it is faster
 
@@ -63,6 +63,34 @@ Why it matters on this row: at 4096x1 the eager combine costs an estimated 169 m
 2.48 ms bwd) in a microbenchmark), about 11% of the base's 1.53 s step. Estimate, not a profile reading.
 
 ## Additional phase, step time: judged result
+
+`compare.py run inkling2-mini-sft-lora-1gpu --base 85b2d556` then `compare.py report`, on the H200, head b6597e4a,
+out dir `/scratch/reference/results/opt-inkling-row-b6597e4a-vs-85b2d556` on the sandbox, one launch under the team's
+GPU lock, 2026-12-12 22:07 to 2026-12-13 01:14 UTC. `KIT_RC=0`, `REPORT_RC=0`. Log:
+`competition/results/inkling2-mini-sft-lora-1gpu/compare.log` (sha256 `296abea1cecc2d85`). The Dean reran `report`
+on the raw files (block identical, `result.json` unchanged) and hashed the float64 losses and gradient norms of all
+25 steps per launch: one hash per point across the three base and three head repeats, at all 9 points.
+
+| Point | base tok/s/GPU | head tok/s/GPU | Ratio (kit) | Peak GiB base/head |
+|---|---|---|---|---|
+| 1k x1 | 1,203.2 | 1,671.7 | 1.389 | 53.6/76.5 |
+| 1k x16 (base max) | 2,707.9 | 3,074.0 | 1.135 | 119.2/119.2 |
+| 2k x1 | 2,264.7 | 3,030.2 | 1.338 | 58.0/103.7 |
+| 2k x8 (base max) | 2,867.1 | 3,288.6 | 1.147 | 119.2/119.2 |
+| 4k x1 | 2,673.5 | 3,491.9 | 1.306 | 66.7/114.3 |
+| 4k x5 (base max) | 2,898.6 | 3,323.7 | 1.147 | 136.6/136.6 |
+| 8k x1 | 2,745.1 | 3,257.7 | 1.187 | 84.2/112.7 |
+| 8k x2 (base max) | 2,813.1 | 3,216.7 | 1.143 | 119.2/119.2 |
+| 16k x1 (= base max) | 2,612.4 | 2,955.3 | 1.131 | 119.2/119.2 |
+| 32k x1 / max | not measured | not measured | fits on neither side | -/- |
+
+Row: baseline 2,460.7 → value 2,977.7 tokens/s/GPU, gain 1.2101 (+21.01%), geometric mean over the 9 points both
+sides fit, all 9 outside noise. Checks on every repeat: finite_loss, batch_digests, order, data, step1_loss,
+loss_band, loss_mean. Update record 240/240 parameters on every point, as the first base repeat. Largest batches
+16/8/5/2/1, the same on both sides and the same as the superseded row. The gain belongs to the three step-time
+changes together; no row splits it.
+
+## Superseded step-time result: the SwiGLU kernel alone (filed until 570b5e57)
 
 `compare.py run inkling2-mini-sft-lora-1gpu --base 85b2d556` then `compare.py report`, on the H200, out dir
 `/scratch/reference/results/bake-full` on the sandbox. The run was split over several launches into one out dir;
@@ -146,15 +174,17 @@ python scripts/benchmarks/reference/compare.py report <root>/results/inkling2-sm
 ## What is not claimed
 
 - 32k: fits on neither side on one H200; no long-context points (64k, 128k).
-- 1k x1: within noise, counted as 1.000.
 - Only H200 and only Inkling-2-Mini. Other Inkling 2 models use the same two EP layers but were not measured, and
   nothing ran on Blackwell.
-- Memory: unchanged at every point (no memory claim).
+- Memory: the loop plan raises peak allocated memory at the batch-1 points (table above) and its estimate cannot
+  reserve memory: another process on the card, or a later step above the estimate, ends the run out of memory.
+  `gradient_checkpointing_plan: off` keeps full checkpointing.
 - The full `tests/cpu/conventions` suite has no recorded run on this head; the 186-test CPU run in
   `1210T203221-bake-b46b28823e.log` does not record which files it covered.
-- The step-time phase's `minutes: 1.41` (`extra.additional_phase_minutes`) is the wall time of `run.command` alone (84.4 s, rc 0) in a fresh clone of cf9d4128 on one H200,
-  with the model already cached on the scratch volume, so it excludes the download; the launch read 2,974.9 tok/s/GPU
-  (`1211T030504-bake-cf9d4128ce.log`, `2b8982ed20848a7f`). It was timed on the head only, not on the base.
+- The step-time phase's `minutes: 1.36` (`extra.additional_phase_minutes`) is the wall time of `run.command` alone (81.2 s,
+  rc 0) in a fresh clone of 64ee375d (this branch's code) on one H200, with the model already cached on the scratch
+  volume, so it excludes the download; the launch read 3,483.9 tok/s/GPU at 114.3 GiB peak
+  (`1213T040900-dean-64ee375d0c.log`, `74d2361d3a5657dc`). It was timed on the head only, not on the base.
 
 ## Other measurements, not the judged row
 
