@@ -177,3 +177,8 @@ put on the RTX 6000 PRO row.
 - Dec 13 01:54Z: guard `v2-filed-s1` PASS in 1,151 s (2,861 s of the guard cap left). Math -.007 [-.023, +.010] n300;
   knowledge -.010 [-.030, +.010] n400; instructions -.016 [-.056, +.025] n446; tools +.023 [-.007, +.053] n300. No area
   wholly below 0. HF runs `prereg-h200/guard/v2-filed-s1` @0dfb94e1. Filed seed 2's guard started 01:54:37Z.
+- Dec 13 02:14Z: guard `v2-filed-s2` PASS in 1,174 s; the filed-guard queue ended SH2G_DONE (3,481 s spent, 1,687 s of
+  its cap left). Math -.003 [-.017, +.010] n300; knowledge -.022 [-.045, +.000] n400 (upper bound at 0 after rounding,
+  verdict unresolved, not wholly below 0); instructions +.004 [-.038, +.049] n446; tools +.020 [-.007, +.047] n300.
+  HF runs `prereg-h200/guard/v2-filed-s2` @0c30eb84. The final read on sets 90-92 took the lock at 02:15:58Z and
+  started with base-90 at 02:16:16Z (adapter sha256 checks passed).
