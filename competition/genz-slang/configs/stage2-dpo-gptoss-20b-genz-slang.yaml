@@ -1,0 +1,67 @@
+# Stage 2: DPO on the merged stage-1 model. Chosen = slang reply, rejected = plain answer or a failed slang draft;
+# both sides carry the same analysis channel (the model's own reasoning), so DPO moves only the final answer.
+# EP=8, attention-only LoRA (disabling it gives the stage-1 model as reference). From the repo root:
+#   torchrun --nproc_per_node=8 scripts/training/preference/dpo.py competition/genz-slang/configs/stage2-dpo-gptoss-20b-genz-slang.yaml
+
+# --- Model ---
+model_name_or_path: checkpoints/stage1-sft-gptoss-20b-genz-slang-merged
+model_init_kwargs:
+  router_aux_loss_coef: 0.001         # the hub config ships 0.9, which would dominate the DPO loss
+attn_implementation: flash_attention_4   # Blackwell: carries the live sinks
+reset_sinks: false                       # live, frozen, as in stage 1 and the served model
+
+# --- Parallelism ---
+expert_parallel_size: 8
+
+# --- Dataset ---
+dataset: competition/genz-slang/data/stage/dpo.jsonl
+chat_template: jinja-templates/gpt-oss/gpt-oss-harmony.jinja   # renders `thinking` as the analysis channel
+force_chat_template: true
+test_size: 0.05
+
+# --- DPO Hyperparameters ---
+beta: 0.1
+loss_type: [sigmoid, sft]   # the SFT term pulls the policy toward the slang replies, not only away from plain ones
+
+# --- Training ---
+per_device_train_batch_size: 1
+per_device_eval_batch_size: 1
+num_train_epochs: 2
+gradient_accumulation_steps: 2   # 16 pairs a step over 8 DP ranks: ~60 steps an epoch on ~950 rows
+gradient_checkpointing: false   # faster while activations fit: agent-docs/optimization/throughput-benchmarks.md
+learning_rate: 5.0e-06   # LoRA style shift; the prefmix recipe's 5e-7 barely moves a 1k-row run
+lr_scheduler_type: cosine
+warmup_steps: 5
+
+# --- Sequence Lengths ---
+# DPO has no training-side prompt cap: TRL truncates prompt + completion to max_length keep_start,
+# so an over-long prompt eats its own completion. generation_max_prompt_length bounds eval generation only.
+max_length: 4096
+generation_max_prompt_length: 512
+
+# --- Output ---
+output_dir: checkpoints/stage2-dpo-gptoss-20b-genz-slang
+save_strategy: epoch
+eval_strategy: steps
+eval_steps: 20
+save_total_limit: 3
+save_only_model: true
+
+# --- Logging ---
+logging_steps: 1
+logging_first_step: true
+report_to: none
+
+# --- Data ---
+dataloader_num_workers: 2
+
+# --- PEFT (disabling the adapters gives the reference model) ---
+use_peft: true
+lora_r: 32
+lora_alpha: 64
+lora_dropout: 0.0                  # disable_dropout (on by default) zeroes LoRA dropout after the wrap
+lora_target_modules:               # attention only; expert projections need EP grouped adapters (split_expert_lora_targets)
+- q_proj
+- k_proj
+- v_proj
+- o_proj

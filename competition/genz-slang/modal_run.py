@@ -1,0 +1,175 @@
+"""The whole genz-slang run on Modal (training 2x B200, serving 1x H200), pinned to public Halo v1.3.1 and its images.
+
+  cd competition/genz-slang && uv run --python 3.12 --with modal modal run --detach modal_run.py [--smoke]
+
+Cost at Modal's Dec 13 rates: about $5.50/h for generation and eval (1x H200), about $17/h for training (2x B200).
+
+gen: serve gpt-oss-20b (bf16) on vLLM, add its own reasoning to every row, eval the base model.
+train: stage 1 SFT, merge, stage 2 DPO on the merged model, merge (EP2 over the 2 GPUs).
+evaluate: serve each merged stage and eval it.
+Everything lands on the `genz-slang` Volume; each step skips work whose output exists, so a rerun resumes.
+--smoke runs every path on a few rows with 2 optimizer steps, into separate smoke outputs."""
+import os
+import subprocess
+import time
+import urllib.request
+
+import modal
+
+HALO_COMMIT = "b83f48e1af56386e15018f8d3f797fb7ac3f48d7"  # tag v1.3.1, the images' release
+BASE_MODEL = "unsloth/gpt-oss-20b-BF16"
+GPU = "B200:2"         # training: EP2 over both; FA4 carries the live attention sinks
+SERVE_GPU = "H200:1"   # gpt-oss-20b in bf16 fits one H200: half the price for generation and eval
+HERE = os.path.dirname(os.path.abspath(__file__))
+IGNORE = ["replay/raw", "**/__pycache__", ".git", "replay/*.log"]
+
+app = modal.App("genz-slang")
+vol = modal.Volume.from_name("genz-slang", create_if_missing=True)
+secrets = [modal.Secret.from_name("huggingface-secret")]
+train_image = (modal.Image.from_registry("public.ecr.aws/whitecircle/halo:blackwell-1.3.1").entrypoint([])
+               .env({"PYTHONUNBUFFERED": "1", "HF_HOME": "/vol/hf"}).add_local_dir(HERE, "/genz", ignore=IGNORE))
+vllm_image = (modal.Image.from_registry("public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.1").entrypoint([])
+              .env({"PYTHONUNBUFFERED": "1", "HF_HOME": "/vol/hf"}).add_local_dir(HERE, "/genz", ignore=IGNORE))
+
+W = "/vol/genz-slang"  # working copy: code and data from the local repo, plus caches and outputs that persist
+CK = "/vol/checkpoints"
+
+
+def sh(cmd, log):
+    """Run cmd in bash, teeing to a log on the Volume; raise on failure."""
+    print(f"== {cmd}", flush=True)
+    full = f"set -o pipefail; ({cmd}) 2>&1 | tee -a {log}"
+    subprocess.run(["bash", "-c", full], check=True)
+
+
+def latest_checkpoint(out_dir):
+    """The run's last checkpoint directory: Halo writes adapters into checkpoint-N, not the output root."""
+    found = sorted((d for d in os.listdir(out_dir) if d.startswith("checkpoint-")), key=lambda d: int(d.split("-")[1]))
+    if not found:
+        raise RuntimeError(f"no checkpoint in {out_dir}")
+    return f"{out_dir}/{found[-1]}"
+
+
+def sync():
+    vol.reload()
+    subprocess.run(["bash", "-c", f"mkdir -p {W} {CK} && cp -r /genz/. {W}/"], check=True)
+
+
+def tag(smoke):
+    return "-smoke" if smoke else ""
+
+
+def serve(model, log):
+    """vLLM with Halo's gpt-oss reasoning and tool parsers on one GPU; returns the process once healthy."""
+    template = f"{W}/gpt-oss-harmony.jinja"
+    urllib.request.urlretrieve(f"https://raw.githubusercontent.com/whitecircle/halo/{HALO_COMMIT}/jinja-templates/gpt-oss/gpt-oss-harmony.jinja", template)
+    args = ["vllm", "serve", model, "--served-model-name", "gpt-oss", "--port", "8000", "--tensor-parallel-size", "1",
+            "--moe-backend", "triton", "--chat-template", template, "--max-model-len", "16384",
+            "--enable-auto-tool-choice", "--tool-parser-plugin", "/opt/gpt_oss_text_tool_parser.py", "--tool-call-parser", "gpt_oss_text",
+            "--reasoning-parser-plugin", "/opt/gpt_oss_reasoning_parser.py", "--reasoning-parser", "openai_gptoss"]
+    proc = subprocess.Popen(args, stdout=open(log, "a"), stderr=subprocess.STDOUT)
+    for _ in range(180):
+        if proc.poll() is not None:
+            raise RuntimeError(f"vLLM exited {proc.returncode}; see {log}")
+        try:
+            urllib.request.urlopen("http://localhost:8000/health", timeout=5)
+            return proc
+        except Exception:  # noqa: BLE001 - not up yet
+            time.sleep(10)
+    proc.kill()
+    raise RuntimeError(f"vLLM not healthy after 30 min; see {log}")
+
+
+@app.function(image=vllm_image, gpu=SERVE_GPU, cpu=8, memory=96 * 1024, timeout=3 * 3600, volumes={"/vol": vol}, secrets=secrets)
+def gen(smoke: bool):
+    sync()
+    t, log = tag(smoke), f"{W}/logs/gen{tag(smoke)}.log"
+    os.makedirs(f"{W}/logs", exist_ok=True)
+    limit = "--limit 3" if smoke else ""
+    if not os.path.exists(f"{W}/data/stage{t}/sft.jsonl") or not os.path.exists(f"{W}/replay/eval_base{t}.json"):
+        proc = serve(BASE_MODEL, f"{W}/logs/vllm-base{t}.log")
+        try:
+            sh(f"cd {W}/replay && python3 generate.py --base-url http://localhost:8000/v1 --model gpt-oss --outdir ../data/stage{t} {limit}", log)
+            vol.commit()
+            sh(f"cd {W}/replay && python3 eval.py --base-url http://localhost:8000/v1 --model gpt-oss --out eval_base{t}.json {limit}", log)
+        finally:
+            proc.terminate()
+    vol.commit()
+
+
+@app.function(image=train_image, gpu=GPU, cpu=16, memory=192 * 1024, timeout=5 * 3600, volumes={"/vol": vol}, secrets=secrets)
+def train(smoke: bool):
+    sync()
+    t, log = tag(smoke), f"{W}/logs/train{tag(smoke)}.log"
+    # Modal starts the ephemeral port range at 16000, which Halo's free_port refuses.
+    sh("echo '32768 60999' > /proc/sys/net/ipv4/ip_local_port_range", log)
+    sh(f"rm -rf /tmp/halo && git clone -q https://github.com/whitecircle/halo.git /tmp/halo && cd /tmp/halo && git checkout -q {HALO_COMMIT}"
+       f" && mkdir -p competition && ln -s {W} competition/genz-slang && ln -s {CK} checkpoints", log)
+    two_gpu = "--expert_parallel_size=2 --gradient_accumulation_steps=8"
+    quick = "--max_steps=2 --save_strategy=steps --save_steps=2 --eval_strategy=no" if smoke else ""
+    s1, s2 = f"stage1-sft-gptoss-20b-genz-slang{t}", f"stage2-dpo-gptoss-20b-genz-slang{t}"
+    cfg1, cfg2 = f"competition/genz-slang/configs/stage1-sft-gptoss-20b-genz-slang.yaml", f"competition/genz-slang/configs/stage2-dpo-gptoss-20b-genz-slang.yaml"
+    if smoke:  # the dataset path is a YAML-only field: point smoke copies at the smoke data
+        for cfg in (cfg1, cfg2):
+            sh(f"cd /tmp/halo && sed 's|competition/genz-slang/data/stage/|competition/genz-slang/data/stage-smoke/|' {cfg} > {cfg.replace('.yaml', '-smoke.yaml')}", log)
+        cfg1, cfg2 = cfg1.replace(".yaml", "-smoke.yaml"), cfg2.replace(".yaml", "-smoke.yaml")
+    env = "cd /tmp/halo && export PYTHONPATH=/tmp/halo &&"
+    if not os.path.exists(f"{CK}/{s1}-merged/config.json"):
+        sh(f"{env} torchrun --nproc_per_node=2 scripts/training/sft.py {cfg1} {two_gpu} {quick} --output_dir=checkpoints/{s1}", log)
+        sh(f"{env} python scripts/after_training/merge_peft_adapters.py --adapter_dir {latest_checkpoint(CK + '/' + s1)} --output_dir checkpoints/{s1}-merged", log)
+        vol.commit()
+    if not os.path.exists(f"{CK}/{s2}-merged/config.json"):
+        sh(f"{env} torchrun --nproc_per_node=2 scripts/training/preference/dpo.py {cfg2} {two_gpu} {quick}"
+           f" --model_name_or_path=checkpoints/{s1}-merged --output_dir=checkpoints/{s2}", log)
+        sh(f"{env} python scripts/after_training/merge_peft_adapters.py --adapter_dir {latest_checkpoint(CK + '/' + s2)} --output_dir checkpoints/{s2}-merged", log)
+    vol.commit()
+
+
+@app.function(image=vllm_image, gpu=SERVE_GPU, cpu=8, memory=96 * 1024, timeout=2 * 3600, volumes={"/vol": vol}, secrets=secrets)
+def evaluate(smoke: bool):
+    sync()
+    t, limit = tag(smoke), "--limit 3" if smoke else ""
+    for stage in ("stage1-sft", "stage2-dpo"):
+        out = f"{W}/replay/eval_{stage}{t}.json"
+        if os.path.exists(out):
+            continue
+        proc = serve(f"{CK}/{stage}-gptoss-20b-genz-slang{t}-merged", f"{W}/logs/vllm-{stage}{t}.log")
+        try:
+            sh(f"cd {W}/replay && python3 eval.py --base-url http://localhost:8000/v1 --model gpt-oss --out eval_{stage}{t}.json {limit}", f"{W}/logs/eval{t}.log")
+        finally:
+            proc.terminate()
+        vol.commit()
+
+
+@app.function(timeout=11 * 3600)
+def pipeline(smoke: bool):
+    gen.remote(smoke)
+    train.remote(smoke)
+    evaluate.remote(smoke)
+    return "done"
+
+
+@app.local_entrypoint()
+def main(smoke: bool = False):
+    print(pipeline.remote(smoke))
+
+
+@app.function(image=vllm_image, gpu=SERVE_GPU, cpu=8, memory=96 * 1024, timeout=1800, volumes={"/vol": vol}, secrets=secrets)
+def probe_tools(n: int = 4):
+    """Debug: raw server replies to a few tool rows, with and without special tokens, to see how calls come back."""
+    import json
+    sync()
+    proc = serve(BASE_MODEL, f"{W}/logs/vllm-probe.log")
+    try:
+        from openai import OpenAI
+        client = OpenAI(base_url="http://localhost:8000/v1", api_key="none")
+        rows = [json.loads(l) for l in open(f"{W}/replay/tool_train.jsonl")][:3]
+        for r in rows:
+            for i in range(n):
+                extra = {"skip_special_tokens": False} if i == 0 else {}
+                m = client.chat.completions.create(model="gpt-oss", messages=[{"role": "user", "content": r["user"]}],
+                                                   tools=r["tools"], max_tokens=2048, temperature=1.0, extra_body=extra).choices[0].message
+                print(json.dumps({"id": r["id"], "kind": r["kind"], "sample": i, "content": m.content, "tool_calls": [c.model_dump() for c in m.tool_calls or []],
+                                  "reasoning": (m.model_extra or {}).get("reasoning") or getattr(m, "reasoning_content", None)})[:1500], flush=True)
+    finally:
+        proc.terminate()

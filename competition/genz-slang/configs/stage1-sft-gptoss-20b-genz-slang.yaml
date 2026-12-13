@@ -1,0 +1,64 @@
+# Stage 1: SFT — gpt-oss-20b learns the Gen Z voice while keeping its own reasoning and tool calls.
+# Rows (replay/generate.py): ~1,000 slang chats + GSM8K and Glaive tool-call replay, each assistant turn carrying the
+# model's own analysis channel. EP=8, attention-only LoRA. From the repo root:
+#   torchrun --nproc_per_node=8 scripts/training/sft.py competition/genz-slang/configs/stage1-sft-gptoss-20b-genz-slang.yaml
+
+# --- Model ---
+model_name_or_path: unsloth/gpt-oss-20b-BF16   # bf16 release: the merge and vLLM load it as is
+model_init_kwargs:
+  output_router_logits: true
+  router_aux_loss_coef: 0.001         # the hub config ships 0.9, which would dominate the loss
+
+# Live, frozen attention sinks: the default reset (dtype.min) shifts every log-prob ~3 nats and the merge would ship a
+# sink-less model. Live sinks need FA4, so this runs on Blackwell.
+reset_sinks: false
+attn_implementation: flash_attention_4
+
+# --- Dataset ---
+dataset: competition/genz-slang/data/stage/sft.jsonl
+test_size: 0.03
+conversation_field: messages          # a JSON string per row; Halo parses it (keeps tool_calls off plain turns)
+tools_field: tools                    # a JSON string, or null on rows without tools
+# Harmony renders `thinking` on the last assistant turn as its analysis channel, and a tool-call turn's content as
+# analysis before the call. The marker trains every assistant span: the model's own (verified) reasoning and calls,
+# and the slang final. The multiturn jinja the SFT examples pin renders an EMPTY analysis: never use it here.
+chat_template: jinja-templates/gpt-oss/gpt-oss-harmony.jinja
+force_chat_template: true
+train_on_completions_only: true
+assistant_message_template: <|start|>assistant
+dataset_num_proc: 16
+
+# --- Parallelism ---
+expert_parallel_size: 8
+use_grouped_gemm: true
+
+# --- Sequence ---
+packing: false
+max_length: 4096                      # reasoning + reply; longer rows are dropped
+
+# --- Training ---
+per_device_train_batch_size: 1
+per_device_eval_batch_size: 1
+gradient_accumulation_steps: 2        # 16 rows a step over 8 DP ranks
+gradient_checkpointing: false
+num_train_epochs: 2
+learning_rate: 1.0e-04                # LoRA
+lr_scheduler_type: cosine
+warmup_steps: 10
+
+# --- Output ---
+output_dir: checkpoints/stage1-sft-gptoss-20b-genz-slang
+save_strategy: epoch                   # the last epoch's checkpoint is the one merged
+eval_strategy: steps
+eval_steps: 50
+save_total_limit: 2
+save_only_model: true
+logging_steps: 1
+report_to: none
+
+# --- PEFT: attention only, experts untouched ---
+use_peft: true
+lora_r: 32
+lora_alpha: 64
+lora_dropout: 0.0
+lora_target_modules: [q_proj, k_proj, v_proj, o_proj]
