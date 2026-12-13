@@ -35,7 +35,13 @@ concatenation, a multi-pass RMSNorm and two matmuls. They now run as one Triton 
 inputs. It is not bit-identical: its fp32 sums run in another order. Then Inkling 2's relative-position flex attention
 ran a batch one row at a time through indexed slices, and each slice's backward built a zero gradient the size of the
 whole batch; it now splits the batch once (`halo/models/attention/inkling2_relative_flex.py`), with outputs and
-gradients unchanged bit for bit. The data and step-time sets share no file.
+gradients unchanged bit for bit.
+
+Last, two norms ran as eager ops. Inkling 2 normalizes each 128-wide query and value head with an unweighted RMSNorm.
+Inkling-2-Mini's message gate normalized its two inputs, concatenated them and cast the result in five steps. Both now
+run on one Triton kernel per direction (`halo/kernels/unweighted_rms_norm.py`), warmed at load. It sums each row in
+ATen's order and rounds as the eager graph does. The gate's backward hands each input's two gradient terms to autograd
+in eager's order, so outputs and gradients stay bit for bit what they were. The data and step-time sets share no file.
 
 ## Why the main row is a CPU row
 
@@ -52,16 +58,20 @@ cold_launches, whole_launch). Hardware: 16 map workers pinned to 16 physical cor
 across them); the row uses no GPU. Beside it, `inkling2-small-tokenization-cpu16` times the tokenize stage inside the
 same bake: 3,662,371.8 -> 5,496,941.9 text-tokens/s, gain 1.5009. It supports the main row and is not another phase.
 
-Additional phase `inkling2-mini-sft-lora-1gpu`, 1x H200, judged the same way, seed 42: 2,463.9 -> 3,678.6 tokens/s/GPU,
-gain 1.4930, all 9 points outside noise, every check on every repeat. The kit's per-point table and result block are in
-`competition/results/inkling2-mini-sft-lora-1gpu/compare.log`, measured on commit 4014148b, whose code this branch
-carries unchanged. The residual kernel makes the run differ from the base; the batch split changes no bit (every step's
-loss and gradient norm equal the row measured without it, on 9c530c45). The 25-step mean loss moves by at most 0.07% per
-point and single steps by up to 2.29%. Single-step gradient norms differ by up to 8.3 times: ulp-level differences flip
-about 3% of the MoE routing choices, and a 1-ulp change of the matmuls flips as many. With the routing frozen, the
-kernel's gradient norm is within 6% of the matmuls' at the four probed steps. The loop plan is on by default here and
-raises peak memory at the batch-1 points: 53.6/58.0/66.7/84.2 -> 70.3/91.3/113.2/110.1 GiB at 1k/2k/4k/8k. The
-largest-batch points keep their batch size and fall in peak (119.2 -> 109.3 GiB; 4k x5 136.6 -> 118.3). Without the
+Additional phase `inkling2-mini-sft-lora-1gpu`, 1x H200, judged the same way, seed 42: 2,464.2 -> 3,878.5 tokens/s/GPU,
+gain 1.5739, all 9 points outside noise, every check on every repeat. The kit's per-point table and result block are in
+`competition/results/inkling2-mini-sft-lora-1gpu/compare.log`, measured on commit 8da2bdf0, whose code this branch
+carries with ruff format applied (whitespace only).
+
+The residual kernel makes the run differ from the base. The batch split and the norm kernel change no bit: every step's
+loss and gradient norm equal the rows measured without them, on 9c530c45 and 4014148b. The 25-step mean loss moves by at
+most 0.07% per point and single steps by up to 2.29%. Single-step gradient norms differ by up to 8.3 times: ulp-level
+differences flip about 3% of the MoE routing choices, and a 1-ulp change of the matmuls flips as many. With the routing
+frozen, the kernel's gradient norm is within 6% of the matmuls' at the four probed steps.
+
+The loop plan is on by default here and raises peak memory at the batch-1 points: 53.6/58.0/66.7/84.2 ->
+70.2/91.2/114.2/109.9 GiB at 1k/2k/4k/8k. The largest-batch points keep their batch size and fall in peak (119.2 ->
+109.2 GiB; 4k x5 136.6 -> 118.3). Without the norm kernel, on 4014148b: 2,463.9 -> 3,678.6, gain 1.4930. Without the
 batch split, on 9c530c45: 2,468.3 -> 3,534.4, gain 1.4319. Filed before: the step-time changes without the residual
 kernel at f51bf869 (2,460.7 -> 2,977.7, gain 1.2101, losses byte-equal), and the SwiGLU kernel alone at 570b5e57
 (2,458.8 -> 2,675.9, gain 1.0883).
