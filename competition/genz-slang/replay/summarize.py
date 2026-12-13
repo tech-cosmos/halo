@@ -53,7 +53,7 @@ def scores(eval_file, extracted, leaked):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--runs", required=True, help="JSON: {label: {model: [eval_file, extracted_file_or_null], ...}, ...}")
+    ap.add_argument("--runs", required=True, help="JSON: {label: {model: [[eval_file, extracted_file_or_null], ...one per read], ...}, ...}")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
     train_users = {json.loads(l)["user"] for l in open(HERE / "tool_train.jsonl")}
@@ -61,14 +61,15 @@ def main():
     report = {"tool_rows_shared_with_train": len(leaked), "runs": {}}
     for label, models in json.load(open(args.runs)).items():
         sc = {}
-        for model, (eval_file, ext) in models.items():
-            extracted = None
-            if ext:
-                extracted = json.load(open(ext))[Path(eval_file).name]
-            sc[model] = scores(eval_file, extracted, leaked)
+        for model, reads in models.items():
+            per_read = [scores(f, json.load(open(ext))[Path(f).name] if ext else None, leaked) for f, ext in reads]
+            # repeats: each item's score is its mean over the reads, so intervals resample items, not reads
+            sc[model] = {k: {i: sum(r[k][i] for r in per_read) / len(per_read) for i in per_read[0][k]} for k in per_read[0]}
+            sc[model]["_per_read"] = {k: [round(sum(r[k].values()) / len(r[k]), 3) for r in per_read] for k in per_read[0]}
         run = {}
         for model, s in sc.items():
-            run[model] = {k: dict(zip(("mean", "lo", "hi"), (round(x, 3) for x in rate_ci([float(v) for v in d.values()]))), n=len(d)) for k, d in s.items()}
+            per_read = s.pop("_per_read")
+            run[model] = {k: dict(zip(("mean", "lo", "hi"), (round(x, 3) for x in rate_ci([float(v) for v in d.values()]))), n=len(d), reads=per_read[k]) for k, d in s.items()}
             if model != "base" and "base" in sc:
                 run[model]["vs_base"] = {k: dict(zip(("diff", "lo", "hi"), (round(x, 3) for x in paired_ci({i: float(v) for i, v in sc["base"][k].items()}, {i: float(v) for i, v in d.items()}))))
                                          for k, d in s.items() if k in sc["base"]}
