@@ -54,7 +54,7 @@ base_commit: "e4048dd7cbbfbc71dacf58281fa0f9063675af9f"
 # With a reference row, this is its `compare.py measure` command at one point, or the trainer's launch line of
 # an rl or weight-sync row (README, "Measuring an optimization").
 run:
-  command: "bash competition/genz-slang/eval.sh unsloth/gpt-oss-20b-BF16 competition/genz-slang/results/rerun/base.json && bash competition/genz-slang/eval.sh TODO(user)/genz-slang-gptoss-20b competition/genz-slang/results/rerun/entry.json"       # ONE command that reproduces your result
+  command: "bash competition/genz-slang/eval.sh unsloth/gpt-oss-20b-BF16 competition/genz-slang/results/rerun/base.json && bash competition/genz-slang/eval.sh tech-cosmos-halo/genz-slang-gptoss-20b competition/genz-slang/results/rerun/entry.json"       # ONE command that reproduces your result
   config: ""        # path of the configuration it uses, if any
   gpus: 1           # GPUs it needs, 1 to 8, on one node
   hardware: "H200"      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
@@ -112,7 +112,7 @@ optimization:
 # 5. Post-training tracks                                                                         (ft-* only)
 # ------------------------------------------------------------------------------------------------------------
 finetune:
-  checkpoint: "TODO(user): HF repo with the merged stage-2 model (checkpoints/stage2-dpo-gptoss-20b-genz-slang-merged on the Modal volume genz-slang); private until the team flips it"        # HuggingFace repo with your checkpoint or adapter. Private while you work;
+  checkpoint: "tech-cosmos-halo/genz-slang-gptoss-20b"        # HuggingFace repo with your checkpoint or adapter. Private while you work;
                         # make it public for your final submission.
   recipe: "competition/genz-slang/configs/stage1-sft-gptoss-20b-genz-slang.yaml, then competition/genz-slang/configs/stage2-dpo-gptoss-20b-genz-slang.yaml"            # path of the Halo config you trained with
   command: "cd competition/genz-slang && uv run --python 3.12 --with modal modal run --detach modal_run.py (generation on 1x H200, then torchrun --nproc_per_node=2 scripts/training/sft.py <stage1 yaml> --expert_parallel_size=2 --gradient_accumulation_steps=8, merge, scripts/training/preference/dpo.py <stage2 yaml> with the same overrides, merge, on 2x B200)"           # the training command you ran. Its seed goes in result.seed.
