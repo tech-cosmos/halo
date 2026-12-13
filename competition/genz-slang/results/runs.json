@@ -1,0 +1,8 @@
+{"top_p 1.0, 3 reads": {
+  "base": [["eval_base.json", "math_committed_p1.0.json"], ["eval_base_s1.json", "math_committed_seeds.json"], ["eval_base_s2.json", "math_committed_seeds.json"]],
+  "stage1-sft": [["eval_stage1-sft.json", "math_committed_p1.0.json"], ["eval_stage1-sft_s1.json", "math_committed_seeds.json"], ["eval_stage1-sft_s2.json", "math_committed_seeds.json"]],
+  "stage2-dpo": [["eval_stage2-dpo.json", "math_committed_p1.0.json"], ["eval_stage2-dpo_s1.json", "math_committed_seeds.json"], ["eval_stage2-dpo_s2.json", "math_committed_seeds.json"]]},
+ "top_p 0.9, 1 read (chosen after the 1.0 read)": {
+  "base": [["eval_base_p0.9.json", "math_committed_p0.9.json"]],
+  "stage1-sft": [["eval_stage1-sft_p0.9.json", "math_committed_p0.9.json"]],
+  "stage2-dpo": [["eval_stage2-dpo_p0.9.json", "math_committed_p0.9.json"]]}}

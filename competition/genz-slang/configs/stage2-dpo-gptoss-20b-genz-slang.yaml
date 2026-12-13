@@ -35,9 +35,9 @@ warmup_steps: 5
 
 # --- Sequence Lengths ---
 # DPO has no training-side prompt cap: TRL truncates prompt + completion to max_length keep_start,
-# so an over-long prompt eats its own completion. generation_max_prompt_length bounds eval generation only.
+# so an over-long prompt eats its own completion.
 max_length: 4096
-generation_max_prompt_length: 512
+generate_eval_examples: false     # 50 sample generations per eval cost ~15 GPU-minutes each; eval_loss is enough
 
 # --- Output ---
 output_dir: checkpoints/stage2-dpo-gptoss-20b-genz-slang

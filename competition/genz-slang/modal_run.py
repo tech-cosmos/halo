@@ -114,28 +114,39 @@ def train(smoke: bool):
             sh(f"cd /tmp/halo && sed 's|competition/genz-slang/data/stage/|competition/genz-slang/data/stage-smoke/|' {cfg} > {cfg.replace('.yaml', '-smoke.yaml')}", log)
         cfg1, cfg2 = cfg1.replace(".yaml", "-smoke.yaml"), cfg2.replace(".yaml", "-smoke.yaml")
     env = "cd /tmp/halo && export PYTHONPATH=/tmp/halo &&"
+
+    def resume(out):  # Modal can preempt and rerun the function: continue from the last saved checkpoint
+        d = f"{CK}/{out}"
+        return "--resume_from_checkpoint=true" if os.path.isdir(d) and any(x.startswith("checkpoint-") for x in os.listdir(d)) else ""
     if not os.path.exists(f"{CK}/{s1}-merged/config.json"):
-        sh(f"{env} torchrun --nproc_per_node=2 scripts/training/sft.py {cfg1} {two_gpu} {quick} --output_dir=checkpoints/{s1}", log)
+        sh(f"{env} torchrun --nproc_per_node=2 scripts/training/sft.py {cfg1} {two_gpu} {quick} {resume(s1)} --output_dir=checkpoints/{s1}", log)
         sh(f"{env} python scripts/after_training/merge_peft_adapters.py --adapter_dir {latest_checkpoint(CK + '/' + s1)} --output_dir checkpoints/{s1}-merged", log)
         vol.commit()
     if not os.path.exists(f"{CK}/{s2}-merged/config.json"):
         sh(f"{env} torchrun --nproc_per_node=2 scripts/training/preference/dpo.py {cfg2} {two_gpu} {quick}"
-           f" --model_name_or_path=checkpoints/{s1}-merged --output_dir=checkpoints/{s2}", log)
+           f" {resume(s2)} --model_name_or_path=checkpoints/{s1}-merged --output_dir=checkpoints/{s2}", log)
         sh(f"{env} python scripts/after_training/merge_peft_adapters.py --adapter_dir {latest_checkpoint(CK + '/' + s2)} --output_dir checkpoints/{s2}-merged", log)
     vol.commit()
 
 
 @app.function(image=vllm_image, gpu=SERVE_GPU, cpu=8, memory=96 * 1024, timeout=2 * 3600, volumes={"/vol": vol}, secrets=secrets)
-def evaluate(smoke: bool):
+def evaluate(smoke: bool, top_p: float = 1.0, with_base: bool = False, seeds: tuple = (None,)):
+    """Scores each merged stage (and the base with with_base) at one top_p, once per seed; top_p < 1 adds _p, a seed adds _s."""
     sync()
     t, limit = tag(smoke), "--limit 3" if smoke else ""
-    for stage in ("stage1-sft", "stage2-dpo"):
-        out = f"{W}/replay/eval_{stage}{t}.json"
-        if os.path.exists(out):
+    sfx = "" if top_p == 1.0 else f"_p{top_p}"
+    models = {stage: f"{CK}/{stage}-gptoss-20b-genz-slang{t}-merged" for stage in ("stage1-sft", "stage2-dpo")}
+    if with_base:
+        models = {"base": BASE_MODEL, **models}
+    for stage, model in models.items():
+        todo = [sd for sd in seeds if not os.path.exists(f"{W}/replay/eval_{stage}{t}{sfx}{'' if sd is None else f'_s{sd}'}.json")]
+        if not todo:
             continue
-        proc = serve(f"{CK}/{stage}-gptoss-20b-genz-slang{t}-merged", f"{W}/logs/vllm-{stage}{t}.log")
+        proc = serve(model, f"{W}/logs/vllm-{stage}{t}{sfx}.log")
         try:
-            sh(f"cd {W}/replay && python3 eval.py --base-url http://localhost:8000/v1 --model gpt-oss --out eval_{stage}{t}.json {limit}", f"{W}/logs/eval{t}.log")
+            for sd in todo:
+                name, seed_env = f"eval_{stage}{t}{sfx}{'' if sd is None else f'_s{sd}'}.json", "" if sd is None else f"OSS_SEED={sd}"
+                sh(f"cd {W}/replay && OSS_TOP_P={top_p} {seed_env} python3 eval.py --base-url http://localhost:8000/v1 --model gpt-oss --out {name} {limit}", f"{W}/logs/eval{t}.log")
         finally:
             proc.terminate()
         vol.commit()
@@ -152,6 +163,11 @@ def pipeline(smoke: bool):
 @app.local_entrypoint()
 def main(smoke: bool = False):
     print(pipeline.remote(smoke))
+
+
+@app.local_entrypoint()
+def reeval(top_p: float = 0.9, seeds: str = ""):
+    evaluate.remote(False, top_p, True, tuple(int(x) for x in seeds.split(",")) if seeds else (None,))
 
 
 @app.function(image=vllm_image, gpu=SERVE_GPU, cpu=8, memory=96 * 1024, timeout=1800, volumes={"/vol": vol}, secrets=secrets)
@@ -173,3 +189,28 @@ def probe_tools(n: int = 4):
                                   "reasoning": (m.model_extra or {}).get("reasoning") or getattr(m, "reasoning_content", None)})[:1500], flush=True)
     finally:
         proc.terminate()
+
+
+@app.function(image=train_image, cpu=8, memory=64 * 1024, timeout=1800, volumes={"/vol": vol}, secrets=secrets)
+def inspect_merged(name: str = "stage1-sft-gptoss-20b-genz-slang-merged"):
+    """Debug: which tensors the merge changed against the base, by relative norm; an attention-only adapter moves q/k/v/o only."""
+    import glob, json, torch
+    from huggingface_hub import snapshot_download
+    from safetensors import safe_open
+    def index(d):
+        out = {}
+        for f in glob.glob(f"{d}/*.safetensors"):
+            with safe_open(f, "pt") as h:
+                out.update({k: (f, h.get_slice(k).get_shape(), h.get_slice(k).get_dtype()) for k in h.keys()})
+        return out
+    base = index(snapshot_download(BASE_MODEL, allow_patterns=["*.safetensors", "*.json"]))
+    merged = index(f"{CK}/{name}")
+    print("only base:", sorted(set(base) - set(merged))[:10], "only merged:", sorted(set(merged) - set(base))[:10])
+    print(json.load(open(f"{CK}/{name}/config.json")).get("torch_dtype"), "| base dtype sample", next(iter(base.values()))[2])
+    for k in sorted(set(base) & set(merged)):
+        if ".layers.0." not in k and ".layers.12." not in k and "layers" in k:
+            continue
+        with safe_open(base[k][0], "pt") as hb, safe_open(merged[k][0], "pt") as hm:
+            a, b = hb.get_tensor(k).float(), hm.get_tensor(k).float()
+        rel = ((a - b).norm() / (a.norm() + 1e-12)).item() if a.shape == b.shape else float("nan")
+        print(f"{k:70s} {str(tuple(a.shape)):>20s} {str(tuple(b.shape)):>20s} {base[k][2]:>6s} {merged[k][2]:>6s} rel={rel:.4g}")

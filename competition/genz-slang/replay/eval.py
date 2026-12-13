@@ -19,14 +19,14 @@ from pipeline import code_check  # noqa: E402
 
 async def score(item, client, model):
     if item["task"] == "math":
-        _, content, _ = await chat(client, model, [{"role": "user", "content": item["question"]}])
-        return {**item, "reply": content, "ok": same_number(last_number(content), item["answer"])}
+        reasoning, content, _ = await chat(client, model, [{"role": "user", "content": item["question"]}])
+        return {**item, "reply": content, "reasoning_words": len(reasoning.split()), "ok": same_number(last_number(content), item["answer"])}
     if item["task"] == "tool":
         _, content, calls = await chat(client, model, [{"role": "user", "content": item["user"]}], tools=item["tools"])
         ok = (not calls) if item["kind"] == "no_call" else bool(calls) and same_call(calls[0], item["call"])
         return {"id": item["id"], "task": "tool", "kind": item["kind"], "calls": calls, "reply": content, "ok": ok}
-    _, content, _ = await chat(client, model, [{"role": "user", "content": item["prompt"]}])
-    return {**item, "reply": content, "fails": code_check(content), "ok": not code_check(content)}
+    reasoning, content, _ = await chat(client, model, [{"role": "user", "content": item["prompt"]}])
+    return {**item, "reply": content, "reasoning_words": len(reasoning.split()), "fails": code_check(content), "ok": not code_check(content)}
 
 
 async def main(a):
