@@ -182,3 +182,13 @@ put on the RTX 6000 PRO row.
   verdict unresolved, not wholly below 0); instructions +.004 [-.038, +.049] n446; tools +.020 [-.007, +.047] n300.
   HF runs `prereg-h200/guard/v2-filed-s2` @0c30eb84. The final read on sets 90-92 took the lock at 02:15:58Z and
   started with base-90 at 02:16:16Z (adapter sha256 checks passed).
+- Dec 13 03:01Z: final read on sets 90-92 ended SH2F_DONE in 2,715 s (read cap 3 h), 21 reads on the H200, adapter
+  sha256 checks passed. 598 of 600 specs clean. All 8, clean: base .294; filed v2 s0/s1/s2 .781/.783/.786 (mean .783);
+  `v2-H200` s0/s1/s2 .881/.895/.890 (mean .889). Trained families on seen canvases: filed .896, `v2-H200` .968; held
+  canvas: .917 vs .954; held families: .436 vs .658 (symmetry .542 vs .613, grid .329 vs .702).
+  F1 +.105 [+.085, +.127] n598 PASS. F1-pair s0 +.100 [+.072, +.129], s1 +.112 [+.082, +.142], s2 +.104 [+.075,
+  +.134], each PASS. F2 held families +.222 [+.162, +.280] n150 PASS (symmetry alone +.071 [+.000, +.138], grid alone
+  +.373 [+.289, +.458]). F2-canvas +.037 [+.008, +.075] n80 PASS. F3 3/3 guards PASS. Outcome PASS: the `v2-H200`
+  seeds are a candidate to replace the filed adapters; the user decides. Every read ran on the H200; an H200-trained
+  adapter is never put on the RTX 6000 PRO row. The filed seed 2's guard knowledge interval reached 0 only after
+  rounding (reported above). Rule output sha256 01e50135, HF runs `prereg-h200/final/rule` @f7f9877f.
