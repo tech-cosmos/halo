@@ -54,10 +54,10 @@ base_commit: "db5cca3f2f529557a50dc9c76d116469dfbbdb32"
 # With a reference row, this is its `compare.py measure` command at one point, or the trainer's launch line of
 # an rl or weight-sync row (README, "Measuring an optimization").
 run:
-  command: "hf download tech-cosmos-halo/halo-svg-ministral-3-8b-lora --revision e1b82e65b01b13a9ea623d847066945c3df555e2 --local-dir /tmp/svg/adapters && for s in 34 35 36; do python competition/svg/eval.py --seed $s --out /tmp/svg/eval/base-$s; for k in 0 1 2; do python competition/svg/eval.py --model /tmp/svg/adapters/seed$k --seed $s --out /tmp/svg/eval/seed$k-$s; done; done"       # ONE command that reproduces your result
+  command: "hf download tech-cosmos-halo/halo-svg-ministral-3-8b-lora --revision f1dd72cc6e4cc11f1641343b3094b47ef6c51b59 --include 'h200-seed*/*' --local-dir /tmp/svg/adapters && for s in 90 91 92; do python competition/svg/eval.py --seed $s --out /tmp/svg/eval/base-$s; for k in 0 1 2; do python competition/svg/eval.py --model /tmp/svg/adapters/h200-seed$k --seed $s --out /tmp/svg/eval/h200-seed$k-$s; done; done"       # ONE command that reproduces your result
   config: ""        # path of the configuration it uses, if any
   gpus: 1           # GPUs it needs, 1 to 8, on one node
-  hardware: "RTX 6000 PRO"      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
+  hardware: "H200"      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
   minutes: null     # how long the command takes on that hardware
 
 # ------------------------------------------------------------------------------------------------------------
