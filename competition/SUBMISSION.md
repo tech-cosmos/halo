@@ -150,7 +150,8 @@ With `VLLM_SERVER_URL` set, `eval.py` takes its answers from that vLLM server in
 (`--served-name` names a LoRA module). Every reported number was generated in the image, not through a server. The
 server path was run once, with a filed adapter on the RTX 6000 PRO; its launch line and numbers are in `notes`.
 
-One GPU, an H200; every number of sets 90-92 was measured on it.
+One GPU, an H200; every number of sets 90-92 was measured on it. `run.command` took 26 minutes there
+(1,522 s) from a fresh clone with an empty Hugging Face cache, and its 2,400 answers equal the final read's.
 
 ## What it builds on
 

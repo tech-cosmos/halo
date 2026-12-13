@@ -32,7 +32,7 @@ on, are the record of the filed RTX adapters; their numbers are never compared w
 | Training | Dec 12 17:18-21:45Z, one H200 (halo-gpu), image halo:blackwell-1.3.0, torch 2.11.0+cu130, flash_attention_2 (flash-attn 2.7.4.post1, logged), code 0f12584f (`halo/`, `scripts/training/`, recipe YAML, template equal to 12c2b7e4), filed draws 4d8c3c0c / 677fb687 / 8f400048 + anchors f19cc44d, one piece each (4,571 / 4,568 / 4,571 s), one save at 2,400 | halo-gpu /scratch/svg/ph2/queue.out; runs repo `prereg-h200/train/*` |
 | Clipping | grad norm > 1.0 on 0.5 / 0.4 / 0.7% of 2,400 steps; steps 1-2 2.19/2.08, 4.03/2.23, 2.11/1.97; median 1-300 .307/.306/.295 (queue parse .309/.307/.295). Filed RTX: 60.7 / 66.4 / 54.0%, 11.0/10.06, 18.1/26.4, 23.3/21.5, median 5.27/3.85/4.28 | each adapter's `trainer_state.json` (sft s659) |
 | Final read | sets 90-92, 600 specs, 598 clean (eval-9000145 near, eval-9100104 exact match of a trained SVG spec; anchors not in the index), 21 reads on the H200 Dec 13 02:16-03:01Z, greedy, max_new_tokens 1024, batch 32, 0 answers at the cap, 0 verifier faults | rule.out sha256 01e50135, runs repo `prereg-h200/final/` @f7f9877f; `eval_summary.json` of each read |
-| run.minutes | see Reproduce | sft s659 timing run |
+| run.minutes | 26: run.command from a fresh clone of 1f22a2af, empty HF cache, H200, 04:29:44-04:55:06Z Dec 13, 1,522 s, rc 0; 2,400 of 2,400 answers byte-equal to the final read, 0 verdicts differ | halo-gpu /scratch/svg/s659/time.out, log 1213T042343-sft-1f22a2afb0 (sft s659) |
 
 | Pass rate, sets 90-92, clean (n) | base | filed s0 / s1 / s2 (mean) | H200 s0 / s1 / s2 (mean) |
 |---|---|---|---|
