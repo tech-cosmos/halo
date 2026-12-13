@@ -1,0 +1,2 @@
+gpt-oss {'math': 0.86, 'tool': 0.807, 'slang': 0.0, 'tool_call_rows': 0.848, 'tool_no_call_rows': 0.684, 'n': {'math': 200, 'tool': 150, 'slang': 100}}
+gpt-oss {'math': 0.545, 'tool': 0.82, 'slang': 0.55, 'tool_call_rows': 0.857, 'tool_no_call_rows': 0.711, 'n': {'math': 200, 'tool': 150, 'slang': 100}}

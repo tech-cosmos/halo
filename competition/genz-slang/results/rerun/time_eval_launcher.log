@@ -1,0 +1,16 @@
+✓ Created objects.
+├── ✓ Uploaded 
+│   /Users/dondoe/coding/halo-private-genz/competition/genz-slang/modal_run.py
+├── ✓ Uploaded /Users/dondoe/coding/halo-private-genz/competition/genz-slang
+├── ✓ Created Function pipeline.
+├── ✓ Created Function gen.
+├── ✓ Created Function evaluate.
+├── ✓ Created Function time_eval.
+├── ✓ Created Function probe_tools.
+├── ✓ Created Function train.
+└── ✓ Created Function inspect_merged.
+== cd /genz/replay && python3 eval.py --base-url http://localhost:8000/v1 --model gpt-oss --out /vol/genz-slang/results/rerun/base.json
+gpt-oss {'math': 0.86, 'tool': 0.807, 'slang': 0.0, 'tool_call_rows': 0.848, 'tool_no_call_rows': 0.684, 'n': {'math': 200, 'tool': 150, 'slang': 100}}
+== cd /genz/replay && python3 eval.py --base-url http://localhost:8000/v1 --model gpt-oss --out /vol/genz-slang/results/rerun/entry.json
+gpt-oss {'math': 0.545, 'tool': 0.82, 'slang': 0.55, 'tool_call_rows': 0.857, 'tool_no_call_rows': 0.711, 'n': {'math': 200, 'tool': 150, 'slang': 100}}
+minutes {'base': 5.2, 'entry': 4.4, 'total': 9.5}
