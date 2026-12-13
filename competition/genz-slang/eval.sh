@@ -2,6 +2,7 @@
 # Score one model on one GPU from the repo root: GSM8K test, the held-out tool calls and the 100 slang questions.
 #   bash competition/genz-slang/eval.sh <model: HF repo or local dir> <out.json, relative to the repo root> [seed]
 # Serves the model with Halo's published vLLM image (gpt-oss reasoning and tool parsers), then runs replay/eval.py inside it.
+# Sampling: temperature 1.0 and top_p from OSS_TOP_P (default 1.0; the entry declares 0.5).
 # A private model repo needs HF_TOKEN set, or a CLI login under HF_HOME. Disk: about 34 GB for the image and 42 GB per model; set HF_HOME to a disk with 90 GB free.
 set -euo pipefail
 MODEL=$1; OUT=$2; SEED=${3:-}
@@ -27,4 +28,4 @@ for i in $(seq 180); do  # 30 minutes, downloads included
   fi
   sleep 10
 done
-docker exec -e OSS_SEED="$SEED" -w "/workspace/$HERE/replay" "$NAME" python3 eval.py --base-url http://localhost:8000/v1 --model gpt-oss --out "/workspace/$OUT"
+docker exec -e OSS_SEED="$SEED" -e OSS_TOP_P="${OSS_TOP_P:-1.0}" -w "/workspace/$HERE/replay" "$NAME" python3 eval.py --base-url http://localhost:8000/v1 --model gpt-oss --out "/workspace/$OUT"
