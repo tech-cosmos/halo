@@ -1,7 +1,8 @@
 """Inkling 2's patched forwards, on its classes and on Inkling-2-Mini's copies of them: the router and Mini's message
 gates at the run dtype, the compact relative logits ``inkling2_relative_flex`` reads, short convolutions whose taps
-stop at the start of each packed document, and the block and message attention residuals as plain matmuls or one
-kernel per direction."""
+stop at the start of each packed document, the block and message attention residuals as plain matmuls or one
+kernel per direction, and the unweighted RMS norms (per head, and the message gate's input) as one bitwise kernel per
+direction."""
 
 from __future__ import annotations
 
@@ -20,6 +21,14 @@ from halo.kernels.block_attention_residual import (
     warm_block_residual,
 )
 from halo.kernels.message_gate import MessageGateMix, supports_message_gate_layout, warm_message_gate
+from halo.kernels.unweighted_rms_norm import (
+    UnweightedRMSNorm,
+    concat_unweighted_rms_norm,
+    supports_concat_unweighted_rms_norm,
+    supports_unweighted_rms_norm,
+    warm_concat_unweighted_rms_norm,
+    warm_unweighted_rms_norm,
+)
 from halo.models.attention.inkling2_relative_flex import INKLING2_RELATIVE_FLEX
 from halo.models.gradient_checkpointing import patch_layer_forward
 from halo.models.introspection.param_roles import FP32_INTERLAYER_RESIDUAL_ATTR, get_norm_epsilon
@@ -115,6 +124,7 @@ def _warm_message_gates(model: nn.Module) -> None:
         width = gate.forget_gate_proj.out_features
         if (device, width) not in warmed:
             warm_message_gate(width, device)
+            warm_concat_unweighted_rms_norm(width, device)
             warmed.add((device, width))
         gate.message_mix_layout = (device, width)
 
@@ -123,13 +133,21 @@ def _message_gate_forward(self, hidden_states: torch.Tensor, message: torch.Tens
     """Inkling-2-Mini's ``(1 - forget) * hidden + gain * message``. Upstream runs the two gate projections on fp32
     inputs against the weights it pins to fp32, which the run dtype casts."""
     hidden_states, message = hidden_states.float(), message.float()
-    gate_hidden_states = torch.cat([self.norm(hidden_states), self.norm(message)], dim=-1)
-    gate_hidden_states = self.down_proj(gate_hidden_states.to(self.down_proj.weight.dtype)).float()
+    layout = (hidden_states.device, hidden_states.shape[-1])
+    warmed = getattr(self, "message_mix_layout", None) == layout
+    down_dtype = self.down_proj.weight.dtype
+    if (
+        warmed
+        and not torch.compiler.is_compiling()
+        and supports_concat_unweighted_rms_norm(hidden_states, message, down_dtype)
+    ):
+        gate_hidden_states = concat_unweighted_rms_norm(hidden_states, message, get_norm_epsilon(self.norm), down_dtype)
+    else:
+        gate_hidden_states = torch.cat([self.norm(hidden_states), self.norm(message)], dim=-1).to(down_dtype)
+    gate_hidden_states = self.down_proj(gate_hidden_states).float()
     # Keep the module calls for FSDP hooks and PEFT adapters.
     forget = self.forget_gate_proj(gate_hidden_states.to(self.forget_gate_proj.weight.dtype))
     gain = self.message_gate_proj(gate_hidden_states.to(self.message_gate_proj.weight.dtype))
-    layout = (hidden_states.device, hidden_states.shape[-1])
-    warmed = getattr(self, "message_mix_layout", None) == layout
     if (
         warmed
         and not torch.compiler.is_compiling()
@@ -144,6 +162,37 @@ def _message_attention_residual_forward(self, block_states, partial_block_states
     pass's block states. Upstream hands them to the attention interface, which under ``inkling2_relative_flex`` would
     run the toolkit kernel on a call that has no heads."""
     return _attend_blocks(self, block_states, partial_block_states, self.query[loop_layer_idx])
+
+
+def _unweighted_rms_norm_forward(upstream):
+    """The norm's kernel once :func:`_warm_unweighted_rms_norms` compiled it for the module's device, else upstream's
+    eager graph, which it matches bit for bit."""
+
+    @functools.wraps(upstream)
+    def forward(self, hidden_states: torch.Tensor) -> torch.Tensor:
+        if (
+            getattr(self, "unweighted_rms_device", None) == hidden_states.device
+            and not torch.compiler.is_compiling()
+            and supports_unweighted_rms_norm(hidden_states)
+        ):
+            return UnweightedRMSNorm.apply(hidden_states, get_norm_epsilon(self))
+        return upstream(self, hidden_states)
+
+    return forward
+
+
+def _warm_unweighted_rms_norms(model: nn.Module) -> None:
+    if not torch.cuda.is_available():
+        return
+    norms = (inkling2_modeling.Inkling2UnweightedRMSNorm, inkling2_loop_modeling.Inkling2LoopUnweightedRMSNorm)
+    device = torch.device("cuda", torch.cuda.current_device())
+    warmed = False
+    for norm in model.modules():
+        if isinstance(norm, norms):
+            if not warmed:
+                warm_unweighted_rms_norm(device)
+                warmed = True
+            norm.unweighted_rms_device = device
 
 
 def _relative_distance_forward(upstream):
@@ -347,6 +396,7 @@ def _patch_module(modeling, prefix: str, decoder_layers: tuple[str, ...]) -> Non
         "relative_position_bias": cls("RelativePositionBias").forward,
         "short_convolution": cls("ShortConvolution").forward,
         "dynamic_short_convolution": cls("DynamicShortConvolution").forward,
+        "unweighted_rms_norm": cls("UnweightedRMSNorm").forward,
     }
     verify_upstream_parameters(router.forward, ("self", "hidden_states"), "_router_forward")
     verify_upstream_parameters(
@@ -360,6 +410,9 @@ def _patch_module(modeling, prefix: str, decoder_layers: tuple[str, ...]) -> Non
     verify_upstream_parameters(upstream["short_convolution"], _CONVOLUTION_PARAMETERS, "_short_convolution_forward")
     verify_upstream_parameters(
         upstream["dynamic_short_convolution"], _CONVOLUTION_PARAMETERS, "_dynamic_short_convolution_forward"
+    )
+    verify_upstream_parameters(
+        upstream["unweighted_rms_norm"], ("self", "hidden_states"), "_unweighted_rms_norm_forward"
     )
     verify_upstream_parameters(
         cls("BlockAttentionResidual").forward,
@@ -376,6 +429,7 @@ def _patch_module(modeling, prefix: str, decoder_layers: tuple[str, ...]) -> Non
     patch_layer_forward(
         cls("DynamicShortConvolution"), _dynamic_short_convolution_forward(upstream["dynamic_short_convolution"])
     )
+    patch_layer_forward(cls("UnweightedRMSNorm"), _unweighted_rms_norm_forward(upstream["unweighted_rms_norm"]))
     for name in decoder_layers:
         layer = cls(name)
         patch_layer_forward(layer, _decoder_layer_forward(layer.forward))
@@ -385,6 +439,7 @@ def apply_inkling2_patches() -> None:
     """Inkling 2's and Inkling-2-Mini's modules, each patched once."""
     register_kernel_warmup(_warm_message_gates)
     register_kernel_warmup(_warm_block_residuals)
+    register_kernel_warmup(_warm_unweighted_rms_norms)
     _patch_module(inkling2_modeling, "Inkling2", ("SlidingDecoderLayer", "FullDecoderLayer"))
     message_residual = inkling2_loop_modeling.Inkling2LoopMessageAttentionResidual
     message_gate = inkling2_loop_modeling.Inkling2LoopMessageGate
