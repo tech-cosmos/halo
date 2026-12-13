@@ -1,0 +1,46 @@
+{
+ "top_p 1.0, 3 reads": {
+  "base": [
+   [
+    "../../results/eval_base.json",
+    "../../v2/results/math_committed_codex.json"
+   ],
+   [
+    "../../results/eval_base_s1.json",
+    "../../v2/results/math_committed_codex.json"
+   ],
+   [
+    "../../results/eval_base_s2.json",
+    "../../v2/results/math_committed_codex.json"
+   ]
+  ],
+  "stage2-dpo": [
+   [
+    "../../results/eval_stage2-dpo.json",
+    "../../v2/results/math_committed_codex.json"
+   ],
+   [
+    "../../results/eval_stage2-dpo_s1.json",
+    "../../v2/results/math_committed_codex.json"
+   ],
+   [
+    "../../results/eval_stage2-dpo_s2.json",
+    "../../v2/results/math_committed_codex.json"
+   ]
+  ],
+  "stage2-dpo-v3": [
+   [
+    "eval_stage2-dpo-v3.json",
+    "math_committed_codex.json"
+   ],
+   [
+    "eval_stage2-dpo-v3_s1.json",
+    "math_committed_codex.json"
+   ],
+   [
+    "eval_stage2-dpo-v3_s2.json",
+    "math_committed_codex.json"
+   ]
+  ]
+ }
+}
