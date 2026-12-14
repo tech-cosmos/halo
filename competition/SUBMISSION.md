@@ -9,13 +9,13 @@ update this file in the same commit as the manifest, and state no number here th
 - Model: mistralai/Ministral-3-8B-Instruct-2512-BF16 (revision fb3313d2)
 - Category (optimization tracks): <!-- data-processing | tokenization | sft-step-time | async-rl | weight-sync | other -->
 - Reference row (optimization tracks): <!-- the row ID, the same value as extra.reference_row in submission.yaml -->
-- Best-use tracks: <!-- modal, baseten, nebius, openrouter, firecrawl, lovable, white-circle, or none -->
+- Best-use tracks: none
 - Team lead: @tech-cosmos
 - Status: recipe v2, trained on one H200 on three seeds, each passing the regression check, scored once on final
   sets 90-92 that no model of this project had read. These adapters replaced the ones filed first (recipe v2 trained
   on an RTX 6000 PRO, entry head 3bda2834), after a pre-registered comparison (`competition/svg/PREREG-H200.md`).
   Adapters and dataset are public on Hugging Face, and the writeup is published (`writeup` in the manifest).
-- Branch of the public fork that holds the final code: <!-- for example work -->
+- Branch of the public fork that holds the final code: `ft/svg-ministral`
 
 ## What changed and why
 
