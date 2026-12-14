@@ -11,7 +11,7 @@ update this file in the same commit as the manifest, and state no number here th
 - Reference row (optimization tracks): gemma4-26b-a4b-sft-ep2; second phase gemma4-26b-a4b-data-processing-cpu16
 - Best-use tracks: modal
 - Team lead: @tech-cosmos
-- Branch of the public fork that holds the final code: <!-- TODO(user) -->
+- Branch of the public fork that holds the final code: `alt/opt-gemma-steptime`
 
 ## What changed and why
 
