@@ -28,7 +28,7 @@ on, are the record of the filed RTX adapters; their numbers are never compared w
 
 | Field | Value | Source |
 |---|---|---|
-| Adapters | `h200-seed0..2` in tech-cosmos-halo/halo-svg-ministral-3-8b-lora @f1dd72cc (private), adapter sha256 7dcd4e31 / 2117fa62 / 72c1187f; filed `seed0..2` kept there and at e1b82e65 | HF repo_info @f1dd72cc (sft s659) |
+| Adapters | `h200-seed0..2` in tech-cosmos-halo/halo-svg-ministral-3-8b-lora @f1dd72cc (public), adapter sha256 7dcd4e31 / 2117fa62 / 72c1187f; filed `seed0..2` kept there and at e1b82e65 | HF repo_info @f1dd72cc (sft s659) |
 | Training | Dec 12 17:18-21:45Z, one H200 (halo-gpu), image halo:blackwell-1.3.0, torch 2.11.0+cu130, flash_attention_2 (flash-attn 2.7.4.post1, logged), code 0f12584f (`halo/`, `scripts/training/`, recipe YAML, template equal to 12c2b7e4), filed draws 4d8c3c0c / 677fb687 / 8f400048 + anchors f19cc44d, one piece each (4,571 / 4,568 / 4,571 s), one save at 2,400 | halo-gpu /scratch/svg/ph2/queue.out; runs repo `prereg-h200/train/*` |
 | Clipping | grad norm > 1.0 on 0.5 / 0.4 / 0.7% of 2,400 steps; steps 1-2 2.19/2.08, 4.03/2.23, 2.11/1.97; median 1-300 .307/.306/.295 (queue parse .309/.307/.295). Filed RTX: 60.7 / 66.4 / 54.0%, 11.0/10.06, 18.1/26.4, 23.3/21.5, median 5.27/3.85/4.28 | each adapter's `trainer_state.json` (sft s659) |
 | Final read | sets 90-92, 600 specs, 598 clean (eval-9000145 near, eval-9100104 exact match of a trained SVG spec; anchors not in the index), 21 reads on the H200 Dec 13 02:16-03:01Z, greedy, max_new_tokens 1024, batch 32, 0 answers at the cap, 0 verifier faults | rule.out sha256 01e50135, runs repo `prereg-h200/final/` @f7f9877f; `eval_summary.json` of each read |
@@ -71,8 +71,8 @@ on, are the record of the filed RTX adapters; their numbers are never compared w
 | Chat template | jinja-templates/ministral3/ministral3-fixed-date.jinja (hub template @ fb3313d2, default system prompt without the render date) | manifest notes |
 | GPU | entry: one H200 (`run.hardware`), training and the final read. Filed adapters: one RTX 6000 PRO (the team's Daytona sandbox "halo-gpu" then); peak 48,750 MiB by nvidia-smi | manifest; facts sheet |
 | Clipping on the RTX card (filed adapters; H200 in the section above) | gradient norm above the clip 1.0 on 60.7 / 66.4 / 54.0 / 65.8% of 2,400 logged steps, seeds 0-3; step-1 norm 11.0 / 18.1 / 23.3 / 23.1. On an H200 the same YAML and halo/ at seed 1 (4,800-step run, learning rate still 0) logged 4.06 at step 1 against 18.1, loss .3995 against .3983: a rerun on another card may train differently | HF tech-cosmos-halo/halo-svg-ministral-3-8b-lora@e1b82e65 `seed*/trainer_state.json`; COORD sft s593 |
-| Checkpoint | tech-cosmos-halo/halo-svg-ministral-3-8b-lora (private); `run.command` and `artifacts` pin @f1dd72cc, folders `h200-seed0..2` | manifest |
-| Dataset | tech-cosmos-halo/halo-svg-ministral-3-8b-data @ 82020be8ee35128126fdd898e1ba3643f1e31eb6 (private, CC BY-SA 4.0; HF main on Dec 11, last commit 2026-12-06T22:49:56Z) | manifest; COORD bake s112/s113 |
+| Checkpoint | tech-cosmos-halo/halo-svg-ministral-3-8b-lora (public); `run.command` and `artifacts` pin @f1dd72cc, folders `h200-seed0..2` | manifest |
+| Dataset | tech-cosmos-halo/halo-svg-ministral-3-8b-data @ 82020be8ee35128126fdd898e1ba3643f1e31eb6 (public, CC BY-SA 4.0; HF main on Dec 11, last commit 2026-12-06T22:49:56Z) | manifest; COORD bake s112/s113 |
 | run | `run.hardware` H200, `run.gpus` 1, `run.minutes` 26; `run.command` scores the base and `h200-seed0..2` on sets 90, 91, 92 | manifest |
 | final_review | false; `writeup`, `finetune.post`, `trajectories`, public-fork branch empty (the participant's) | manifest, SUBMISSION.md |
 
@@ -182,7 +182,7 @@ s199 10:10Z Dec 6). Verified by the Dean (s211, s213). Not in the headline.
 Same-GPU-type reruns are byte-identical; another type moves a few rows (Dan, COORD Pope 17:10Z Dec 7).
 `run.minutes` stays null: Dan's 36.8 min is H100, the manifest names RTX 6000 PRO, and no RTX timing exists.
 
-## Published (all private; going public is the participant's step)
+## Published (all public since Dec 13, COORD Dean 23:08Z)
 
 - tech-cosmos-halo/halo-svg-ministral-3-8b-lora @f1dd72cc: the entry's folders h200-seed0, h200-seed1, h200-seed2
   (7dcd4e31 / 2117fa62 / 72c1187f); the filed folders seed0, seed1, seed2 (52c55d26 / df6ef04e / d450c315, also at
@@ -222,7 +222,7 @@ Image probe spend on Modal: $112.11 without the $0.43 image build (facts sheet).
   f1dd72cc6e4cc11f1641343b3094b47ef6c51b59 --include 'h200-seed*/*' --local-dir /tmp/svg/adapters && for s in 90 91 92;
   do python competition/svg/eval.py --seed $s --out /tmp/svg/eval/base-$s; for k in 0 1 2; do python
   competition/svg/eval.py --model /tmp/svg/adapters/h200-seed$k --seed $s --out /tmp/svg/eval/h200-seed$k-$s; done;
-  done` (needs a read token while the repos are private). The headline drops eval-9000145 and eval-9100104
+  done` (no token needed; the repos are public). The headline drops eval-9000145 and eval-9100104
   (`competition/svg/overlap-80-92.jsonl`).
 - Filed RTX record (sets 34-36, superseded): the same loop at `--revision e1b82e65b01b13a9ea623d847066945c3df555e2`,
   folders `seed0..2`, sets 34 35 36.

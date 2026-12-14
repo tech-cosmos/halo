@@ -14,7 +14,7 @@ update this file in the same commit as the manifest, and state no number here th
 - Status: recipe v2, trained on one H200 on three seeds, each passing the regression check, scored once on final
   sets 90-92 that no model of this project had read. These adapters replaced the ones filed first (recipe v2 trained
   on an RTX 6000 PRO, entry head 3bda2834), after a pre-registered comparison (`competition/svg/PREREG-H200.md`).
-  Adapters and dataset are on Hugging Face, private for now; the writeup is not published yet.
+  Adapters and dataset are public on Hugging Face, and the writeup is published (`writeup` in the manifest).
 - Branch of the public fork that holds the final code: <!-- for example work -->
 
 ## What changed and why
@@ -121,7 +121,7 @@ each set first. The headline drops eval-9000145 and eval-9100104, listed with ev
 [tech-cosmos-halo/halo-svg-ministral-3-8b-lora](https://huggingface.co/tech-cosmos-halo/halo-svg-ministral-3-8b-lora) and the training
 data in [tech-cosmos-halo/halo-svg-ministral-3-8b-data](https://huggingface.co/datasets/tech-cosmos-halo/halo-svg-ministral-3-8b-data/tree/82020be8ee35128126fdd898e1ba3643f1e31eb6)
 at revision `82020be8ee35128126fdd898e1ba3643f1e31eb6`.
-Both are private until the final submission, so until then `hf download` needs a token that can read them.
+Both are public; `hf download` reads them without a token.
 The filed RTX adapters stay in the folders `seed0` to `seed2`.
 
 Fetch the anchor rows and check their hash, train on one GPU, score a model on one eval set, and rebuild the training dataset with its overlap check; seeds 0,
