@@ -108,7 +108,7 @@ That loop is `run.command`. It downloads the three anchor adapters from the runs
 the anchor rows, every read and every guard; the earlier adapters are in
 [tech-cosmos-halo/halo-svg-qwen3-4b-lora](https://huggingface.co/tech-cosmos-halo/halo-svg-qwen3-4b-lora) and the SVG
 training data in [tech-cosmos-halo/halo-svg-qwen3-4b-data](https://huggingface.co/datasets/tech-cosmos-halo/halo-svg-qwen3-4b-data).
-All three are private until the final submission, so until then `hf download` needs a token that can read them.
+All three are public; `hf download` reads them without a token.
 
 Fetch the anchor rows and check their hash, train (one GPU; seeds 0, 1 and 2 differ only in `--seed`), score a model
 on one eval set, and rebuild the SVG training dataset with its overlap check against every eval and dev set:
