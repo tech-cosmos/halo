@@ -101,8 +101,6 @@ jakeryderv/tornet at a48b6534, which changes the container format only.
 - The claim is ranking (AUC). No calibration of the probability is claimed, and the model was not compared with a
   radar detector run on the same samples.
 - Nothing is claimed beyond TorNet's test split and its renderer: one radar view, the last frame, the lowest sweep.
-- The adapter (`tech-cosmos-halo/tornado-gemma-v2`) and the training rows (`tech-cosmos-halo/tornado-gemma-sft`, v2's under `v2/`) are on private HuggingFace
-  repositories until the user publishes them.
 
 ## Acknowledgment
 

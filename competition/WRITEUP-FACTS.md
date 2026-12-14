@@ -5,7 +5,7 @@ his eval (`competition/tornado/eval.py`, `metrics.py`, `render.py`, `tornet.py`,
 unchanged here. Every number names its source. Branch `ft/tornado-gemma`; all times are Dec 10, 2026 (UTC).
 
 Source keys:
-- HF = the private model repo `tech-cosmos-halo/tornado-runs`, written as folder @ revision. Every file below was read back
+- HF = the model repo `tech-cosmos-halo/tornado-runs`, written as folder @ revision. Every file below was read back
   from HF at 1a212d32 for this sheet, and its sha256 (first 16 hex) is given.
 - COORD = .conclave/COORD.md. "Pope HH:MMZ" is a line in Pope's decisions, "Dean sNNN" a Dean line there; "sft sNNN" also
   points at state/sft/NOTES-sft.md.
@@ -31,7 +31,7 @@ Source keys:
 - Overlap, checked for this sheet against the catalog and the test prediction rows: 0 train or validation episodes among
   the 1,780 test episodes, 0 shared between train and validation, every drawn file from the train partition.
 - plan.json sha256 ac21121f316e1191 (HF train/plan.json; equal on hq and the sandbox, sft s432).
-- The rows as files: private HF dataset tech-cosmos-halo/tornado-gemma-sft @939cef07 (sft s443). The training machine's
+- The rows as files: HF dataset tech-cosmos-halo/tornado-gemma-sft @939cef07 (sft s443). The training machine's
   files were not kept, so they were rendered again at 64693d0f into the same path: plan.json and config.yaml equal the
   copies in HF train/ byte for byte, 300 pictures rendered twice matched, and the re-download matched every file's sha256.
   train.jsonl sha256 a0d82f3171d57309, val.jsonl a05a7f7915416da0, PNG-SHA256SUMS 0c2536c295136337.
@@ -134,8 +134,8 @@ Draw: every usable TOR sample of the train pool (11,348) and WRN 28,370 / NUL 56
 validation rows, the 25 test-shared episodes left out; plan.json f873388411481ce6, train.jsonl 387d622419b5999e, val.jsonl
 d283fd0a39502cc9. Recipe unchanged but for the steps: 3,000 (one epoch), on an NVIDIA H200: train_runtime 5,716 s,
 16.8 rows/s, train_loss .06349. Adapter v2/train/checkpoint-3000 (the final one), adapter_model.safetensors sha256
-35d63ee626574f15 (HF tornado-runs v2/train @5267cf25; released alone, with its card, as private HF tech-cosmos-halo/tornado-gemma-v2 @a4294e90,
-files equal to the run's). Rows as trained: private HF dataset tech-cosmos-halo/tornado-gemma-sft @dd062c95, folder v2/ (plan.json and config.yaml equal
+35d63ee626574f15 (HF tornado-runs v2/train @5267cf25; released alone, with its card, as HF tech-cosmos-halo/tornado-gemma-v2 @a4294e90,
+files equal to the run's). Rows as trained: HF dataset tech-cosmos-halo/tornado-gemma-sft @dd062c95, folder v2/ (plan.json and config.yaml equal
 to the run's copies, no picture written after training started; the LFS oids of all 57 v2/ files equal v2/SHA256SUMS,
 checked on HF by the Dean, s570, since the sandbox was lost before the re-download check). Validation slice: all AUC .80108 [.70919, .86989] (v1 .79693).
 
@@ -273,8 +273,8 @@ on this GPU type, which is why each guard pairs its adapter with a base read on 
 
 ## 9. Open for the user
 
-- Publish the adapter (private HF tech-cosmos-halo/tornado-gemma-v2 @a4294e90, apache-2.0 card) and the rows (private HF dataset
-  tech-cosmos-halo/tornado-gemma-sft @dd062c95, cc-by-4.0 card); the manifest already points at both.
+- Published on 2026-12-13 (#13 m105): the adapter (HF tech-cosmos-halo/tornado-gemma-v2 @a4294e90, apache-2.0 card), the rows (HF dataset
+  tech-cosmos-halo/tornado-gemma-sft @dd062c95, cc-by-4.0 card) and tornado-runs are public; the manifest points at both.
 - title, description, notes, limitations: Dan signed off on the text (#13, Dec 11); the DRAFT markers are dropped.
   builds_on filled from the sources in 4b. Still open: writeup, post, team lead, fork branch, final_review.
 - `run.command` reads the full test twice (about 70 min on the H100), over the few minutes the rerun budget asks for.
