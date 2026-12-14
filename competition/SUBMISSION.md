@@ -8,7 +8,7 @@
 - Model: gpt-oss-20b (`unsloth/gpt-oss-20b-BF16`, the BF16 copy of `openai/gpt-oss-20b`)
 - Best-use tracks: modal
 - Team lead: @tech-cosmos
-- Branch of the public fork that holds the final code: TODO(user) (the work is on `dan/genz-slang`)
+- Branch of the public fork that holds the final code: `dan/genz-slang`
 
 ## What changed and why
 
