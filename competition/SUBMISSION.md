@@ -9,12 +9,12 @@ update this file in the same commit as the manifest, and state no number here th
 - Model: nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16 (revision a9904d24)
 - Category (optimization tracks): <!-- data-processing | tokenization | sft-step-time | async-rl | weight-sync | other -->
 - Reference row (optimization tracks): <!-- the row ID, the same value as extra.reference_row in submission.yaml -->
-- Best-use tracks: <!-- modal, baseten, nebius, openrouter, firecrawl, lovable, white-circle, or none -->
+- Best-use tracks: none
 - Team lead: @tech-cosmos
 - Status: recipe V2, trained with three seeds on one H200. The named adapter, V2 seed 0, was fixed before the final
   sets 7, 8 and 9 were read, and those sets were read once. Adapters and training data are public on Hugging
   Face, and the writeup is published (`writeup` in the manifest).
-- Branch of the public fork that holds the final code: <!-- for example work -->
+- Branch of the public fork that holds the final code: `ft/asm-nemotron`
 
 ## What changed and why
 
