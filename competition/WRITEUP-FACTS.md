@@ -10,7 +10,7 @@ Source keys:
 - "sft sNNN", "bake sNNN" and "Dean sNNN" also refer to the lanes' NOTES files: state/sft/NOTES-sft.md, state/bake/NOTES-bake.md
   and state/dean/NOTES-dean.md.
 - README = competition/asm/train/README.md (at 27bbc075 it sat in a folder named after the cluster, renamed since).
-- HF = the private model repo `tech-cosmos-halo/asm-nemotron-runs`, written as folder @ revision.
+- HF = the public model repo `tech-cosmos-halo/asm-nemotron-runs`, written as folder @ revision.
 - run.command downloads `asm-nemotron-runs` at `--revision 315ca70f36685a40ff0ec803808a2cae9f041c17` (HF main at 06:21Z Dec 12); the pin was added after the run.minutes timing (COORD Pope 06:14Z Dec 12). gcc, binutils and bubblewrap are apt packages of the host, versions not pinned (YAML limitations).
 - HF final79 = the sets 7-9 rows, uploaded by the Dean (s425) from the copies bake s187 used, at revision 315ca70f; each file's
   sha256 equals the halo-gpu original (final79/remote.sha, 12 of 12 checked after the upload).
@@ -41,7 +41,7 @@ All dates are Dec 9, 2026 (UTC).
 | Replay sources and licences | `chat`: 1,271 requests from databricks/databricks-dolly-15k train @ bdd27f4d, CC BY-SA 3.0. `format`: 1,165 from allenai/tulu-3-sft-personas-instruction-following train @ fe0c7d35, ODC-BY | README |
 | Replay dedup | A row is dropped if its prompt or reply shares a 10-word run with the guard sources (GSM8K test, MMLU test, IFEval 541, BFCL v3; 16,742 texts): 17 + 1 dropped, 0 of 2,436 overlap. Each job rechecks its 2,400 (0/2,400 on every run) | README; sft s387, s396, s409, s413 |
 | Replay disclosure | The format family is IFEval-style constraint prompts, the same task type as the instructions guard. It was added after a guard read of the same 446 IFEval items, so the recipe choice is not blind to the guard | README; Dean s386 (COORD Requests 05:35Z, disclosure 1) |
-| Training data on HF | Dataset `tech-cosmos-halo/asm-nemotron-sft` @ ea2217b8 (private): `train.jsonl` + `replay.jsonl` of V2 seeds 0-2 and V2H seed 0, byte copies of `asm-nemotron-runs` @ 315ca70f, `SHA256SUMS`, card with `license: other` and a TODO. Each run folder of the model repo also holds `config-variant.yaml` | sft s425 (Pope 18:00Z); Dean s426 matched all 8 files' LFS sha256 or git blob id with the runs repo |
+| Training data on HF | Dataset `tech-cosmos-halo/asm-nemotron-sft` @ ea2217b8 (public): `train.jsonl` + `replay.jsonl` of V2 seeds 0-2 and V2H seed 0, byte copies of `asm-nemotron-runs` @ 315ca70f, `SHA256SUMS`, card with `license: other` and a TODO. Each run folder of the model repo also holds `config-variant.yaml` | sft s425 (Pope 18:00Z); Dean s426 matched all 8 files' LFS sha256 or git blob id with the runs repo |
 | Hardware: Daytona halo-gpu, one NVIDIA RTX PRO 6000 (97 GB) | step-1 base (cap 1,024); 1-shot base probe on dev 3 (the base rows every dev-3 read pairs with); V0 seed 0 train, read and guard | sft s387 ("IT IS AN H200 NOW ... not the RTX PRO 6000 of every earlier sandbox"); README timing table |
 | Hardware: Daytona halo-gpu, one H200 (141 GB, 24 CPUs), up 07:11Z-16:15Z | V2 seeds 0-2 (train, dev-3 read, V2 s0 guard); base 3-shot; final 7-9 read; V2H with holdout10; V2O1 with fresh13, its guard and confirm14 | sft s387; Pope 08:45Z; Dean STATE s423/s424 |
 | Hardware: a Slurm cluster (H200 and H100 nodes) | No ASM number. V1-V4 were submitted (jobs 1321874-77) but never ran: the H200s were busy and the H100 nodes hit mmap ENOMEM at load. They were dropped when V2 won | Pope 05:45Z, 07:05Z, 09:25Z |

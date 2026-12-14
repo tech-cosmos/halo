@@ -12,8 +12,8 @@ update this file in the same commit as the manifest, and state no number here th
 - Best-use tracks: <!-- modal, baseten, nebius, openrouter, firecrawl, lovable, white-circle, or none -->
 - Team lead: @tech-cosmos
 - Status: recipe V2, trained with three seeds on one H200. The named adapter, V2 seed 0, was fixed before the final
-  sets 7, 8 and 9 were read, and those sets were read once. Adapters and training data are on Hugging Face, private
-  for now; the writeup is not published yet.
+  sets 7, 8 and 9 were read, and those sets were read once. Adapters and training data are public on Hugging
+  Face, and the writeup is published (`writeup` in the manifest).
 - Branch of the public fork that holds the final code: <!-- for example work -->
 
 ## What changed and why
@@ -100,7 +100,7 @@ Face and stops with a refusal when `HF_TOKEN` is unset, after every result is wr
 `competition/asm/train/replay.jsonl.gz`. `competition/asm/train/README.md` lists its steps and switches. The
 adapters are in [tech-cosmos-halo/asm-nemotron-runs](https://huggingface.co/tech-cosmos-halo/asm-nemotron-runs) and
 the training rows in [tech-cosmos-halo/asm-nemotron-sft](https://huggingface.co/datasets/tech-cosmos-halo/asm-nemotron-sft).
-Both are private until the final submission, so until then `hf download` needs a token that can read them.
+Both are public; `hf download` reads them without a token.
 
 ## What it builds on
 
