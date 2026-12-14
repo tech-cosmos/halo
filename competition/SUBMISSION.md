@@ -9,9 +9,9 @@ update this file in the same commit as the manifest, and state no number here th
 - Model: meta-models/Muse-Glimmer-30B
 - Category (optimization tracks): tokenization
 - Reference row (optimization tracks): muse-glimmer-30b-tokenization-cpu16
-- Best-use tracks: <!-- modal, baseten, nebius, openrouter, firecrawl, lovable, white-circle, or none -->
+- Best-use tracks: none
 - Team lead: @tech-cosmos
-- Branch of the public fork that holds the final code: <!-- for example work -->
+- Branch of the public fork that holds the final code: `opt/meta-data`
 
 ## What changed and why
 
