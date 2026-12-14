@@ -11,7 +11,7 @@ update this file in the same commit as the manifest, and state no number here th
 - Reference row (optimization tracks): none
 - Best-use tracks: none
 - Team lead: @tech-cosmos
-- Branch of the public fork that holds the final code: TODO(user)
+- Branch of the public fork that holds the final code: `ft/tornado-gemma`
 
 ## What changed and why
 
