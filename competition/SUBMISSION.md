@@ -85,7 +85,7 @@ Score both models at the declared setting, one GPU each run, from the repo root:
 OSS_TOP_P=0.5 bash competition/genz-slang/eval.sh unsloth/gpt-oss-20b-BF16 competition/genz-slang/results/rerun/base.json && OSS_TOP_P=0.5 bash competition/genz-slang/eval.sh tech-cosmos-halo/genz-slang-gptoss-20b competition/genz-slang/results/rerun/entry.json
 ```
 
-`eval.sh` needs docker with GPU access, Halo's image `public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.1`, about 34 GB on disk, and `HF_HOME` on a disk with 90 GB free. It needs `HF_TOKEN` while the model repo is private. Leave out `OSS_TOP_P` to read at top_p 1.0. `replay/summarize.py` rebuilds every table from the raw files and the grade files beside them.
+`eval.sh` needs docker with GPU access, Halo's image `public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.1`, about 34 GB on disk, and `HF_HOME` on a disk with 90 GB free. Leave out `OSS_TOP_P` to read at top_p 1.0. `replay/summarize.py` rebuilds every table from the raw files and the grade files beside them.
 
 Training runs on Modal: generation and evals on 1x H200, SFT and DPO on 2x B200 with Halo v1.3.1.
 
