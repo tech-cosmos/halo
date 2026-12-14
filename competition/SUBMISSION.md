@@ -9,9 +9,9 @@ update this file in the same commit as the manifest, and state no number here th
 - Model: mistralai/Mistral-Small-4-119B-2603
 - Category (optimization tracks): tokenization
 - Reference row (optimization tracks): mistral-small-4-tokenization-cpu16
-- Best-use tracks: <!-- modal, baseten, nebius, openrouter, firecrawl, lovable, white-circle, or none -->
+- Best-use tracks: none
 - Team lead: @tech-cosmos
-- Branch of the public fork that holds the final code: <!-- for example work -->
+- Branch of the public fork that holds the final code: `work`
 
 ## What changed and why
 
