@@ -11,7 +11,7 @@ update this file in the same commit as the manifest, and state no number here th
 - Reference row (optimization tracks): inkling2-small-data-processing-cpu16; additional phase inkling2-mini-sft-lora-1gpu
 - Best-use tracks: none
 - Team lead: @tech-cosmos
-- Branch of the public fork that holds the final code: <!-- TODO(user) -->
+- Branch of the public fork that holds the final code: `opt/inkling-swiglu`
 
 ## What changed and why
 
